@@ -10,6 +10,11 @@ Everything the campaign does turned out to be data-driven — no scripting engin
 no code injection needed for level edits. You edit, the toolchain repacks the
 game archive and rebuilds the ISO, and the result runs in any PSX emulator.
 
+> **Just want to play with the engine fixes** (no black screen with many units,
+> 5 buddies per team)? You don't need the editor: follow the
+> **[player patch guide](docs/PATCH_GUIDE.md)**. It's one script that patches
+> your own dump.
+
 ## Features
 
 - **Drag & drop editing** of every placeable element, on top of a rendered

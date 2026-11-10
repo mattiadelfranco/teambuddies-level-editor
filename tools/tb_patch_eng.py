@@ -429,7 +429,16 @@ def patch_game():
     else:
         print("ERRORE: GAME.BIN in stato sconosciuto e manca .orig")
         sys.exit(1)
+    patch_game_data(d)
+    open(GAME, "wb").write(d)
+    print(f"GAME.BIN patchato (buddies per team: {MAX_BUDDIES}; "
+          f"preload unità: {PRELOAD_SLOTS} voci; pool unità: {POOL2_CAP} slot "
+          f"@{P2_NEWBASE:#x})")
 
+
+def patch_game_data(d):
+    """Applica D/E/G a un GAME.BIN vanilla (bytearray, modificato in place).
+    Usata anche da tb_easypatch, che lavora direttamente dentro la ISO."""
     # D) slti/sltiu r,count,4 -> MAX_BUDDIES
     for a in BUDDY_CAP_GAME:
         w = _gw(d, a)
@@ -492,10 +501,23 @@ def patch_game():
     struct.pack_into("<I", d, 0x800e4384 - GAME_BASE,
                      ADDIU("s0", "a0", POOL2_CAP * POOL2_STRIDE))
 
-    open(GAME, "wb").write(d)
-    print(f"GAME.BIN patchato (buddies per team: {MAX_BUDDIES}; "
-          f"preload unità: {PRELOAD_SLOTS} voci; pool unità: {POOL2_CAP} slot "
-          f"@{P2_NEWBASE:#x})")
+
+SYS = os.path.join(ROOT, "teambudd/estratto/SYS.BIN")
+SYS_BASE = 0x80038f80
+
+
+def patch_sys_data(d):
+    """Arena heap -ARENA_STEAL su un SYS.BIN (bytearray, in place).
+    Ritorna False se era gia' patchato."""
+    off = 0x8003d41c - SYS_BASE
+    w = struct.unpack_from("<I", d, off)[0]
+    new = ADDIU("a0", "a0", -ARENA_STEAL)
+    if w == new:
+        return False
+    AND_A0_A0_A1 = (R["a0"] << 21) | (R["a1"] << 16) | (R["a0"] << 11) | 0x24
+    assert w == AND_A0_A0_A1, f"istruzione arena inattesa: {w:#x}"
+    struct.pack_into("<I", d, off, new)
+    return True
 
 
 def patch_sys():
@@ -503,18 +525,10 @@ def patch_sys():
     (FUN_8003d3f0): l'and di allineamento (size &= ~3) diventa
     addiu size, size, -ARENA_STEAL. Le size passate sono gia' allineate.
     In-place e idempotente (SYS.BIN e' anche toccato da tb_mission)."""
-    SYS = os.path.join(ROOT, "teambudd/estratto/SYS.BIN")
-    SYS_BASE = 0x80038f80
     d = bytearray(open(SYS, "rb").read())
-    off = 0x8003d41c - SYS_BASE
-    w = struct.unpack_from("<I", d, off)[0]
-    new = ADDIU("a0", "a0", -ARENA_STEAL)
-    if w == new:
+    if not patch_sys_data(d):
         print("SYS.BIN già patchato (arena) : ok")
         return
-    AND_A0_A0_A1 = (R["a0"] << 21) | (R["a1"] << 16) | (R["a0"] << 11) | 0x24
-    assert w == AND_A0_A0_A1, f"istruzione arena inattesa: {w:#x}"
-    struct.pack_into("<I", d, off, new)
     open(SYS, "wb").write(d)
     print(f"SYS.BIN patchato (arena -{ARENA_STEAL:#x}: fine <= {P2_NEWBASE:#x})")
 
@@ -523,6 +537,17 @@ def state(d):
     ok_v = all(struct.unpack_from("<I", d, a - BASE)[0] == w for a, w in VANILLA_CHECK)
     ok_p = all(struct.unpack_from("<I", d, a - BASE)[0] == w for a, w in PATCH_CHECK) and _buddies_patched(d)
     return "vanilla" if ok_v else ("patched" if ok_p else "sconosciuto")
+
+
+def patch_eng_data(d_orig):
+    """ENG.BIN patchato (bytearray nuovo) a partire da un ENG.BIN vanilla."""
+    d = bytearray(d_orig)
+    # verifica di sanità: le word 'originali' riusate devono esistere dove previsto
+    assert orig(d_orig, 0x800a835c) == 0x86420008, "layout inatteso (lh v0,0x8(s2))"
+    assert orig(d_orig, 0x800a88d8) == 0x254a0001, "layout inatteso (addiu t2,t2,1)"
+    for start, ws in build_patches(d_orig):
+        struct.pack_into(f"<{len(ws)}I", d, start - BASE, *ws)
+    return d
 
 
 def main():
@@ -557,12 +582,7 @@ def main():
     else:
         print("ERRORE: ENG.BIN in stato sconosciuto e manca .orig")
         sys.exit(1)
-    d = bytearray(d_orig)
-    # verifica di sanità: le word 'originali' riusate devono esistere dove previsto
-    assert orig(d_orig, 0x800a835c) == 0x86420008, "layout inatteso (lh v0,0x8(s2))"
-    assert orig(d_orig, 0x800a88d8) == 0x254a0001, "layout inatteso (addiu t2,t2,1)"
-    for start, ws in build_patches(d_orig):
-        struct.pack_into(f"<{len(ws)}I", d, start - BASE, *ws)
+    d = patch_eng_data(d_orig)
     open(ENG, "wb").write(d)
     print(f"ENG.BIN patchato (team f8 lista extra + no-tetto team + buddies {MAX_BUDDIES})")
     patch_game()

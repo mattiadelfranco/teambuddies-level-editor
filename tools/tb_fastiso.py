@@ -132,6 +132,13 @@ def locate(f, name):
     return lba, size
 
 
+def read_file(iso_path, name):
+    """Contenuto (user data) del file `name` dentro la ISO 2352."""
+    with open(iso_path, "rb") as f:
+        lba, size = locate(f, name)
+        return _user(f, lba, (size + DATA - 1) // DATA)[:size]
+
+
 # -------------------------------------------------------------------- patch --
 def patch_file(iso_path, name, new_data, log=print):
     """Riscrive nel posto del file `name` i soli settori il cui user data

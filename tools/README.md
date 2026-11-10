@@ -141,6 +141,18 @@ In-place MIPS patch to the engine overlay: repurposes the unused `f8` field of
 PND extra-list records as a forced team (0 = vanilla behaviour). Applied
 automatically by the editor's build step. Details in FORMATS.md.
 
+## tb_easypatch.py — engine patch for players
+
+```
+python3 tools/tb_easypatch.py "Team Buddies (Europe).cue" [-o out.bin]
+python3 tools/tb_easypatch.py            # interactive: asks for the file
+```
+
+Standalone: needs neither `setup.py` nor mkpsxiso. Checks the image is a clean
+SCES-02986, copies it, and applies the same ENG/GAME/SYS patches as
+`tb_patch_eng.py` straight inside the copy with `tb_fastiso` (17 sectors),
+then writes a matching `.cue`. User guide: [docs/PATCH_GUIDE.md](../docs/PATCH_GUIDE.md).
+
 ## render_ground.py — render a level's terrain
 
 ```
