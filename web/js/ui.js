@@ -150,19 +150,24 @@ export function initUI(onViewMode) {
     // the PC port's custom level package: the saved level (save first), with a name and an author
     if (store.dirty && !confirm('This level has unsaved changes: the package takes the saved level. Export anyway?')) return;
     const lvl = (document.querySelector('#level option:checked') || {}).textContent || store.entry;
-    const name = prompt('Level name (shown in the game)', localStorage.getItem('tbmapName:' + store.entry) || lvl);
+    // a level imported from a package (the launcher's Edit) or exported before: that package's name, author, battle
+    // types and id, so the export replaces it in the game
+    let saved = {};
+    try { saved = await (await fetch('/api/tbmap/' + store.entry)).json(); } catch (e) { saved = {}; }
+    const name = prompt('Level name (shown in the game)',
+      saved.name || localStorage.getItem('tbmapName:' + store.entry) || lvl);
     if (name === null) return;
-    const author = prompt('Author', localStorage.getItem('tbmapAuthor') || '');
+    const author = prompt('Author', saved.author || localStorage.getItem('tbmapAuthor') || '');
     if (author === null) return;
     const modes = prompt('Battle types (empty = all the base map has): deathmatch, bombball, domination, capture',
-      localStorage.getItem('tbmapModes:' + store.entry) || '');
+      (saved.modes || []).join(', ') || localStorage.getItem('tbmapModes:' + store.entry) || '');
     if (modes === null) return;
     localStorage.setItem('tbmapName:' + store.entry, name);
     localStorage.setItem('tbmapAuthor', author);
     localStorage.setItem('tbmapModes:' + store.entry, modes);
     store.say('exporting .tbmap…');
     try {
-      const r = await api.exportTbmap({ entry: store.entry, name, author,
+      const r = await api.exportTbmap({ entry: store.entry, name, author, id: saved.id || '',
         modes: modes.split(/[ ,]+/).map(m => m.trim().toLowerCase()).filter(Boolean) });
       store.say('✓ ' + r.path + ' (' + Math.round(r.bytes / 1024) + ' KB)'
         + (r.copied ? '\ncopied to the game: ' + r.copied : '\nput it in the maps folder next to the PC game')

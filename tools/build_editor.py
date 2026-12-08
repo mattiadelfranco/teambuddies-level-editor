@@ -7,9 +7,11 @@ UI di modifica. L'editor parla col server locale (tools/editor_server.py).
 import struct, glob, os, sys, json, subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIND = os.path.join(ROOT, "teambudd/dat_estratto/bind")
-VIEWER = os.path.join(ROOT, "teambudd/viewer.html")
-OUT = os.path.join(ROOT, "teambudd/editor.html")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tb_paths import DATA, PORT_MAPS  # noqa: E402
+BIND = os.path.join(DATA, "dat_estratto/bind")
+VIEWER = os.path.join(DATA, "viewer.html")
+OUT = os.path.join(DATA, "editor.html")
 
 # catalogo dello spazio-62 (sezione s6) = entry DAT 958: BIND con 62 ST*.BIN,
 # uno per slot della tabella DAT_80119b00 IN ORDINE (FUN_800834bc li scorre in
@@ -37,7 +39,7 @@ S6_NAMES = {
 # questa tabella 1:1 (il builder FUN_80093a44 la copia in DAT_800bffb0, 0x48/slot).
 # NB la vecchia mappa "tipo = toy+26" era un'illusione da coincidenze di nomi.
 STATICS_NAMES = {}
-_sd = open(os.path.join(ROOT, "teambudd/dat_estratto/bind/0953/STATICS.BIN"), "rb").read()
+_sd = open(os.path.join(DATA, "dat_estratto/bind/0953/STATICS.BIN"), "rb").read()
 for _i in range(int.from_bytes(_sd[4:8], "little")):
     _n = _sd[0xc + _i*0x40: 0xc + _i*0x40 + 0x20].split(b"\0")[0].decode("latin-1").strip()
     STATICS_NAMES[_i] = _n
@@ -48,7 +50,7 @@ EXTRA_VANILLA = [113, 116, 117, 121, 122, 123, 124, 125, 127, 128, 129, 133]
 def parse_extra(folder):
     """s0/s6 del PLD + lista extra e istanze del PND per un livello (da mods/ se presente)."""
     entry = os.path.basename(folder)
-    mod = os.path.join(ROOT, "teambudd/mods", entry)
+    mod = os.path.join(DATA, "mods", entry)
     is_mod = os.path.isdir(mod)
     if is_mod:
         folder = mod
@@ -116,9 +118,9 @@ def parse_extra(folder):
 
 # rigenera i terreni dei livelli modificati (da mods/) prima del viewer;
 # grounds_vanilla conserva i render originali per il ripristino
-GR = os.path.join(ROOT, "teambudd/grounds")
-GRV = os.path.join(ROOT, "teambudd/grounds_vanilla")
-MODS = os.path.join(ROOT, "teambudd/mods")
+GR = os.path.join(DATA, "grounds")
+GRV = os.path.join(DATA, "grounds_vanilla")
+MODS = os.path.join(DATA, "mods")
 if not os.path.isdir(GRV):
     import shutil
     shutil.copytree(GR, GRV)
@@ -149,9 +151,9 @@ for folder in sorted(glob.glob(os.path.join(BIND, "*"))):
 # config casse per-zona (LEVELS.BIN, BIND 0955 - versione moddata se presente):
 # per missione (= entry-512) la lista di voci 40B [t0,t1,i0,i1,g0,g1,r0,r1,a0,a1];
 # le zone s3 oltre il count girano coi default del motore (funzionanti)
-_lvp = os.path.join(ROOT, "teambudd/mods/0955/LEVELS.BIN")
+_lvp = os.path.join(DATA, "mods/0955/LEVELS.BIN")
 if not os.path.exists(_lvp):
-    _lvp = os.path.join(ROOT, "teambudd/dat_estratto/bind/0955/LEVELS.BIN")
+    _lvp = os.path.join(DATA, "dat_estratto/bind/0955/LEVELS.BIN")
 _lv = open(_lvp, "rb").read()
 _nrec = struct.unpack_from("<H", _lv, 0)[0]
 _tab = 4 + _nrec * 0x80
@@ -170,33 +172,33 @@ for _m in range(_nrec):
 # nello spazio-180); nomi set dai file compagni N_BT_*.BIN, nomi toy IT da
 # toy_names_it.txt (estratti dalla entry DAT 0016)
 import re as _re
-_c53 = os.path.join(ROOT, "teambudd/mods/0953")
+_c53 = os.path.join(DATA, "mods/0953")
 if not os.path.isdir(_c53):
-    _c53 = os.path.join(ROOT, "teambudd/dat_estratto/bind/0953")
+    _c53 = os.path.join(DATA, "dat_estratto/bind/0953")
 RECIPES = {}
 _setnames = {}
-for _f in os.listdir(os.path.join(ROOT, "teambudd/dat_estratto/bind/0953")):
+for _f in os.listdir(os.path.join(DATA, "dat_estratto/bind/0953")):
     _m2 = _re.match(r"(\d+)_BT_(.+)\.BIN$", _f)
     if _m2:
         _setnames[int(_m2.group(1))] = _m2.group(2)
 for _n in range(41):
     _p = os.path.join(_c53, f"{_n}_CRATECONTENTS.BIN")
     if not os.path.exists(_p):
-        _p = os.path.join(ROOT, f"teambudd/dat_estratto/bind/0953/{_n}_CRATECONTENTS.BIN")
+        _p = os.path.join(DATA, f"dat_estratto/bind/0953/{_n}_CRATECONTENTS.BIN")
     _d2 = open(_p, "rb").read()
     _cn = struct.unpack_from("<I", _d2, 0)[0]
     RECIPES[_n] = {"name": _setnames.get(_n, ""),
                    "pairs": [list(struct.unpack_from("<2H", _d2, 4 + _k * 4)) for _k in range(min(_cn, 6))]}
 TOYNAMES = {}
-for _ln in open(os.path.join(ROOT, "teambudd/toy_names_it.txt")):
+for _ln in open(os.path.join(DATA, "toy_names_it.txt")):
     _m2 = _re.match(r"\s*(\d+)\s+(.+)$", _ln)
     if _m2:
         TOYNAMES[int(_m2.group(1))] = _m2.group(2).strip()
 
 # numero team per missione (entry 0956, moddata se presente)
-_p56 = os.path.join(ROOT, "teambudd/mods/0956.bin")
+_p56 = os.path.join(DATA, "mods/0956.bin")
 if not os.path.exists(_p56):
-    _p56 = os.path.join(ROOT, "teambudd/dat_estratto/raw/0956.bin")
+    _p56 = os.path.join(DATA, "dat_estratto/raw/0956.bin")
 _d56 = open(_p56, "rb").read()
 MTEAMS = {m: struct.unpack_from("<I", _d56, 8 + m * 8)[0] for m in range(struct.unpack_from("<I", _d56, 0)[0])}
 

@@ -71,6 +71,23 @@ the same (`POST /api/export_tbmap`); with `TB_PORT_MAPS=<the game's maps folder>
 straight there. Mission settings kept outside the level's files (zone config, crate recipes, team count) and the
 engine patch's turret teams do not travel in a package.
 
+## For the PC port's launcher: prepare.py, package_release.py
+
+The PC port's launcher downloads the editor (a release asset of this repository: `teambuddies-editor-<version>-<system>.zip`,
+with its own Python 3.12, numpy and Pillow), has the game write the disc's files the editor reads
+(`TeamBuddies --editor-data <dir>`, no mkpsxiso), runs `tools/prepare.py` (unpacks BUDDIES.DAT, draws the terrains)
+and starts `editor_server.py` with `TB_EDITOR_DATA=<dir>` and `TB_PORT_MAPS=<the game's maps folder>`: Export .tbmap
+writes there, Build ISO is hidden, `?level=0518` opens a level.
+
+The launcher's Edit (Maps page) runs `tools/tb_tbmap.py --import <file.tbmap>`: the package's level becomes the edit
+of its base map (`mods/<entry>/`, with its manifest as `tbmap.json` and its texture pictures), and the next Export
+keeps its id, name and author, so it replaces the same map in the game. An edit of that level from another package is
+kept in `mods-kept/`.
+
+```
+python3 tools/package_release.py 0.1.1        # dist/: one zip per system + SHA256SUMS.txt
+```
+
 ## tb_lod.py — parse .LOD models
 
 ```

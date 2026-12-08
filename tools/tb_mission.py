@@ -1,3 +1,4 @@
+import sys
 """Team Buddies - mission script (DAT entry 559+missione, res id 0x22f+m).
 
 Formato (reversato da ENG FUN_8006fda8 + handler, 6 ago 2026):
@@ -27,9 +28,11 @@ import struct
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-MODS = os.path.join(ROOT, "teambudd/mods")
-DAT_ORIG = os.path.join(ROOT, "teambudd/estratto/BUDDIES.DAT.orig")
-SYS_BIN = os.path.join(ROOT, "teambudd/estratto/SYS.BIN")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tb_paths import DATA, PORT_MAPS  # noqa: E402
+MODS = os.path.join(DATA, "mods")
+DAT_ORIG = os.path.join(DATA, "estratto/BUDDIES.DAT.orig")
+SYS_BIN = os.path.join(DATA, "estratto/SYS.BIN")
 ENTRY_BASE = 558          # slot s -> DAT entry 558+s (settore della
                           # tabella risorse SYS 0x800450e4, id 0x22f+m; la
                           # colonna size della tabella DAT è sfasata di 1:

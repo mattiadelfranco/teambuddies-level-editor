@@ -17,9 +17,11 @@ Uso: python3 tools/tb_swap_slot.py <src_entry> <dst_entry>     (es. 0512 0518)
 import csv, os, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIND = os.path.join(ROOT, "teambudd/dat_estratto/bind")
-MODS = os.path.join(ROOT, "teambudd/mods")
-MANIFEST = os.path.join(ROOT, "teambudd/dat_estratto/manifest.tsv")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tb_paths import DATA, PORT_MAPS  # noqa: E402
+BIND = os.path.join(DATA, "dat_estratto/bind")
+MODS = os.path.join(DATA, "mods")
+MANIFEST = os.path.join(DATA, "dat_estratto/manifest.tsv")
 
 
 def inner_names(idx):

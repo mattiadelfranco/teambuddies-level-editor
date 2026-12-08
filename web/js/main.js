@@ -108,7 +108,13 @@ async function boot() {
   });
 
   setMode('2d');
-  await store.load(store.cat.levels[0].entry);
+  // ?level=NNNN (the launcher's Edit on a map) opens that level
+  const want = new URLSearchParams(location.search).get('level');
+  const first = store.cat.levels.find(l => l.entry === want) || store.cat.levels[0];
+  if (want && first.entry === want) { const sel = document.getElementById('level'); if (sel) sel.value = want; }
+  await store.load(first.entry);
+  // for the PC port's launcher: no ISO to build, the package goes to the game
+  try { const c = await (await fetch('/api/config')).json(); if (c.port) document.getElementById('build').style.display = 'none'; } catch (e) {}
 }
 
 boot().catch(e => {
