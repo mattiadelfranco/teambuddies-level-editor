@@ -57,6 +57,20 @@ world-coordinate picking (click the ground to copy tile coordinates), and the
 same editing operations in both views. Layer toggles (ground texture,
 heightmap, AI paths, objects, PLD sections) work in 2D and 3D.
 
+## tb_tbmap.py — export a level for the PC port
+
+```
+python3 tools/tb_tbmap.py 0518 --name "Flat Quarry" --author Mattia --modes deathmatch
+```
+
+Writes `teambudd/export/<id>.tbmap`: the level as it is now (the mod if there is one) as a custom level package
+for [the PC port](https://github.com/mattiadelfranco/team-buddies-revival-pc) (its `docs/CUSTOM_LEVELS.md`): a
+zip with `manifest.json` and the level's files. The port shows it in BATTLE SELECT in place of the level's own map,
+at any size, without rebuilding the ISO and without the engine patch. The editor's **📦 Export .tbmap** button does
+the same (`POST /api/export_tbmap`); with `TB_PORT_MAPS=<the game's maps folder>` set for the server, a copy goes
+straight there. Mission settings kept outside the level's files (zone config, crate recipes, team count) and the
+engine patch's turret teams do not travel in a package.
+
 ## tb_lod.py — parse .LOD models
 
 ```

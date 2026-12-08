@@ -1,4 +1,5 @@
 // Panel + top bar wiring. All mutations go through store.apply.
+import { api } from './api.js';
 import { store, ZONE_PRESETS } from './store.js';
 import * as It from './items.js';
 import { modelColor } from './view2d.js';
@@ -144,6 +145,29 @@ export function initUI(onViewMode) {
       const j = await (await fetch('/api/build', { method: 'POST', body: '{}' })).json();
       store.say((j.ok ? '✓ ISO ready (teambudd/rebuild.cue)' : 'BUILD ERROR') + '\n' + (j.log || []).join('\n'));
     } catch (e) { store.say('BUILD ERROR: ' + e.message); }
+  };
+  $('export').onclick = async () => {
+    // the PC port's custom level package: the saved level (save first), with a name and an author
+    if (store.dirty && !confirm('This level has unsaved changes: the package takes the saved level. Export anyway?')) return;
+    const lvl = (document.querySelector('#level option:checked') || {}).textContent || store.entry;
+    const name = prompt('Level name (shown in the game)', localStorage.getItem('tbmapName:' + store.entry) || lvl);
+    if (name === null) return;
+    const author = prompt('Author', localStorage.getItem('tbmapAuthor') || '');
+    if (author === null) return;
+    const modes = prompt('Battle types (empty = all the base map has): deathmatch, bombball, domination, capture',
+      localStorage.getItem('tbmapModes:' + store.entry) || '');
+    if (modes === null) return;
+    localStorage.setItem('tbmapName:' + store.entry, name);
+    localStorage.setItem('tbmapAuthor', author);
+    localStorage.setItem('tbmapModes:' + store.entry, modes);
+    store.say('exporting .tbmap…');
+    try {
+      const r = await api.exportTbmap({ entry: store.entry, name, author,
+        modes: modes.split(/[ ,]+/).map(m => m.trim().toLowerCase()).filter(Boolean) });
+      store.say('✓ ' + r.path + ' (' + Math.round(r.bytes / 1024) + ' KB)'
+        + (r.copied ? '\ncopied to the game: ' + r.copied : '\nput it in the maps folder next to the PC game')
+        + (r.warnings || []).map(w => '\nnote: ' + w).join(''));
+    } catch (e) { store.say('EXPORT ERROR: ' + e.message); }
   };
   $('v2d').onclick = () => onViewMode('2d');
   $('v3d').onclick = () => onViewMode('3d');
