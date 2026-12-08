@@ -858,8 +858,8 @@ def _build_3d(model_files, tim_files, pose=None):
                 for pr in part["prims"]:
                     idx, uv = pr["idx"], pr["uv"]
                     P, N, U = acc[bool(uv and tex)]
-                    # quad in ordine PERIMETRALE (non strip) -> ventaglio
-                    tris = [(0, 1, 2)] if len(idx) == 3 else [(0, 1, 2), (0, 2, 3)]
+                    # the game's order: a quad is the strip (0, 1, 2), (1, 2, 3) (wound as (2, 1, 3))
+                    tris = [(0, 1, 2)] if len(idx) == 3 else [(0, 1, 2), (2, 1, 3)]
                     for tri in tris:
                         for k in tri:
                             x, y, z = verts[idx[k]]

@@ -1,7 +1,8 @@
 // 3D view (WebGL1, no deps). Same store/items as the 2D view.
 // Engine facts baked in: heights h/8 tiles positive up; instances and extra
 // at tile (x/8, 64-z/8); models come placed part by part as the game places
-// them (server: tb_lod.placed), turned by the instance's +14 (instYaw).
+// them (server: tb_lod.placed), turned by the instance's +14 (instYaw), and the
+// screen's x flipped (vp) so the view is the game's way round.
 import { store } from './store.js';
 import { items, moveItem, heightAt } from './items.js';
 import { api, b64u8 } from './api.js';
@@ -394,10 +395,13 @@ function items3() {
   return items().map(it => ({ ...it, tx: it.x / 8, tz: it.z / 8 }));
 }
 
-// the object's turn (PND +14, 4096 a turn) about the up axis as the game makes it (Ry with the game's y down:
-// x' = cos x + sin z, z' = -sin x + cos z); the shader turns by uRot the other way, so the angle is negated
+// the object's turn as the game makes it (ENG 800A5AC8 reads it, 80073950 builds the matrix from it negated):
+// R = Ry(-t) = x' = x cos t - z sin t, z' = x sin t + z cos t, which is this shader's turn by +t; t = PND +14, or
+// 2048 - (+14) when |+12| > 500
 function instYaw(r1) {
-  return -(((r1 >>> 16) & 0xfff) / 4096) * 6.2832;
+  let t = (r1 >>> 16) & 0xfff;
+  if (Math.abs((r1 << 16) >> 16) > 500) t = (2048 - t) & 0xfff;
+  return t / 4096 * 6.2832;
 }
 
 function frame() {
