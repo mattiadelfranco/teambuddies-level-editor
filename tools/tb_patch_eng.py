@@ -44,9 +44,11 @@ Backup automatico in ENG.BIN.orig. Idempotente.
 import struct, sys, os, shutil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENG = os.path.join(ROOT, "teambudd/estratto/ENG.BIN")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tb_paths import DATA, PORT_MAPS  # noqa: E402
+ENG = os.path.join(DATA, "estratto/ENG.BIN")
 BASE = 0x80051954
-GAME = os.path.join(ROOT, "teambudd/estratto/GAME.BIN")
+GAME = os.path.join(DATA, "estratto/GAME.BIN")
 GAME_BASE = 0x800c4240
 MAX_BUDDIES = 5   # 1-6 (limite fisico: 6 slot nel team struct)
 BUDDY_CAP_ENG = [0x800738f0, 0x800924b8, 0x800927ec]
@@ -502,7 +504,7 @@ def patch_game_data(d):
                      ADDIU("s0", "a0", POOL2_CAP * POOL2_STRIDE))
 
 
-SYS = os.path.join(ROOT, "teambudd/estratto/SYS.BIN")
+SYS = os.path.join(DATA, "estratto/SYS.BIN")
 SYS_BASE = 0x80038f80
 
 

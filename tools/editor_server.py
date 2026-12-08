@@ -21,11 +21,13 @@ import tb_mission
 import tb_tbmap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIND = os.path.join(ROOT, "teambudd/dat_estratto/bind")
-MODS = os.path.join(ROOT, "teambudd/mods")
-DAT = os.path.join(ROOT, "teambudd/estratto/BUDDIES.DAT")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tb_paths import DATA, PORT_MAPS  # noqa: E402
+BIND = os.path.join(DATA, "dat_estratto/bind")
+MODS = os.path.join(DATA, "mods")
+DAT = os.path.join(DATA, "estratto/BUDDIES.DAT")
 DAT_ORIG = DAT + ".orig"
-MANIFEST = os.path.join(ROOT, "teambudd/dat_estratto/manifest.tsv")
+MANIFEST = os.path.join(DATA, "dat_estratto/manifest.tsv")
 WEB = os.path.join(ROOT, "web")
 MIME = {".html": "text/html; charset=utf-8", ".css": "text/css",
         ".js": "text/javascript", ".png": "image/png", ".svg": "image/svg+xml"}
@@ -332,7 +334,7 @@ def apply_recipes(set_idx, pairs):
     return {"ok": True, "set": int(set_idx)}
 
 
-RAW = os.path.join(ROOT, "teambudd/dat_estratto/raw")
+RAW = os.path.join(DATA, "dat_estratto/raw")
 
 
 def _raw_mod(idx):
@@ -978,7 +980,7 @@ def api_global3d(dat):
     return out
 
 
-GROUNDS3D = os.path.join(ROOT, "teambudd/grounds3d")
+GROUNDS3D = os.path.join(DATA, "grounds3d")
 
 
 def ground3d_png(entry, px=64):
@@ -1004,8 +1006,8 @@ def ground3d_png(entry, px=64):
 
 
 DAT_DEV = DAT + ".dev"           # base a slot espansi (tools/tb_expand.py)
-ISO_BIN = os.path.join(ROOT, "teambudd/rebuild.bin")
-ESTRATTO = os.path.join(ROOT, "teambudd/estratto")
+ISO_BIN = os.path.join(DATA, "rebuild.bin")
+ESTRATTO = os.path.join(DATA, "estratto")
 
 
 def _slot_headroom(base):
@@ -1098,7 +1100,7 @@ def build_iso():
         return {"ok": False, "log": log}
     r = subprocess.run([mk, "-y",
                         "-o", "rebuild.bin", "-c", "rebuild.cue", "teambuddies.xml"],
-                       cwd=os.path.join(ROOT, "teambudd"), capture_output=True, text=True)
+                       cwd=DATA, capture_output=True, text=True)
     ok = "successfully" in r.stdout
     log.append(r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr[-200:])
     if ok:
@@ -1134,6 +1136,9 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
+        self.path = self.path.split("?", 1)[0]   # ?level=NNNN is the page's own (main.js)
+        if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
+            return self._json({"port": bool(PORT_MAPS)})
         if self.path in ("/", "/editor"):
             return self._file(os.path.join(WEB, "index.html"))
         if self.path.startswith(("/js/", "/css/")) or self.path == "/editor.css":
@@ -1237,6 +1242,8 @@ class H(BaseHTTPRequestHandler):
                 # (ground3d_png invalida sul mtime del PND moddato)
                 self._json(res)
             elif self.path == "/api/build":
+                if PORT_MAPS:   # for the PC port's launcher: no ISO to build (no mkpsxiso there)
+                    return self._json({"ok": False, "log": ["The PC port plays your levels as .tbmap: use Export .tbmap."]})
                 self._json(build_iso())
             elif self.path == "/api/export_tbmap":
                 # the level as a .tbmap for the PC port (tb_tbmap.py); TB_PORT_MAPS: the port's maps/ folder, where a
@@ -1244,9 +1251,9 @@ class H(BaseHTTPRequestHandler):
                 r = tb_tbmap.export(str(body["entry"]), None, body.get("name", ""), body.get("author", ""),
                                     body.get("version", "1.0.0"), body.get("id", ""), body.get("modes") or [],
                                     body.get("description", ""))
-                port = os.environ.get("TB_PORT_MAPS", "")
-                if port and os.path.isdir(port):
-                    dst = os.path.join(port, os.path.basename(r["path"]))
+                if PORT_MAPS:   # straight into the game's maps folder: the launcher and BATTLE SELECT have it at once
+                    os.makedirs(PORT_MAPS, exist_ok=True)
+                    dst = os.path.join(PORT_MAPS, os.path.basename(r["path"]))
                     shutil.copy2(r["path"], dst)
                     r["copied"] = dst
                 self._json(r)

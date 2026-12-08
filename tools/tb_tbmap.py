@@ -22,9 +22,11 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIND = os.path.join(ROOT, "teambudd/dat_estratto/bind")
-MODS = os.path.join(ROOT, "teambudd/mods")
-EXPORT = os.path.join(ROOT, "teambudd/export")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tb_paths import DATA, PORT_MAPS  # noqa: E402
+BIND = os.path.join(DATA, "dat_estratto/bind")
+MODS = os.path.join(DATA, "mods")
+EXPORT = os.path.join(DATA, "export")
 MODES = ("deathmatch", "bombball", "domination", "capture")
 ORDER = (".TIM", "TIM.BND", "MDL.BND", ".PLD", ".PND", ".CL2", ".PTH")   # the order the game reads them in
 
@@ -74,7 +76,7 @@ def export(entry, out_path=None, name="", author="", version="1.0.0", mod_id="",
     warnings = []
     if folder.startswith(BIND):
         warnings.append("the level has no edits: the package is the game's own level")
-    if os.path.exists(os.path.join(ROOT, "teambudd/estratto/ENG.BIN.orig")):
+    if os.path.exists(os.path.join(DATA, "estratto/ENG.BIN.orig")):
         warnings.append("turret teams (engine patch) are not in the PC port: placed turrets take the nearest base's team")
     out_path = out_path or os.path.join(EXPORT, mod_id + ".tbmap")
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)

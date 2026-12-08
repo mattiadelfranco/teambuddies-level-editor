@@ -23,10 +23,12 @@ Then run:  python3 tools/editor_server.py  ->  http://localhost:8787
 import argparse, glob, os, shutil, struct, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tb_paths import DATA, PORT_MAPS  # noqa: E402
 MKPSXISO_DIR = os.path.join(ROOT, "mkpsxiso")
 MKPSXISO = os.path.join(MKPSXISO_DIR, "build/mkpsxiso")
 DUMPSXISO = os.path.join(MKPSXISO_DIR, "build/dumpsxiso")
-TB = os.path.join(ROOT, "teambudd")
+TB = DATA
 ESTRATTO = os.path.join(TB, "estratto")
 DAT = os.path.join(ESTRATTO, "BUDDIES.DAT")
 DAT_ESTRATTO = os.path.join(TB, "dat_estratto")

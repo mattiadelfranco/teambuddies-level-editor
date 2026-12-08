@@ -28,8 +28,10 @@ import os, struct, sys
 
 SECTOR = 2048
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "teambudd/estratto/BUDDIES.DAT.orig")
-OUT = os.path.join(ROOT, "teambudd/estratto/BUDDIES.DAT.dev")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tb_paths import DATA, PORT_MAPS  # noqa: E402
+SRC = os.path.join(DATA, "estratto/BUDDIES.DAT.orig")
+OUT = os.path.join(DATA, "estratto/BUDDIES.DAT.dev")
 LEVELS = range(512, 560)
 
 

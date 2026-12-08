@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import sys
 """
 Team Buddies - Shared level/catalog parsing for the editor server.
 
@@ -22,9 +23,11 @@ import shutil
 import struct
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIND = os.path.join(ROOT, "teambudd/dat_estratto/bind")
-RAW = os.path.join(ROOT, "teambudd/dat_estratto/raw")
-MODS = os.path.join(ROOT, "teambudd/mods")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tb_paths import DATA, PORT_MAPS  # noqa: E402
+BIND = os.path.join(DATA, "dat_estratto/bind")
+RAW = os.path.join(DATA, "dat_estratto/raw")
+MODS = os.path.join(DATA, "mods")
 
 
 def _b64(b):
