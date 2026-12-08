@@ -64,6 +64,15 @@ def saved_manifest(entry):
         return {}
 
 
+def package_id(path):
+    """a .tbmap file's id ("" when it can't be read)"""
+    try:
+        with zipfile.ZipFile(path) as z:
+            return str(json.loads(z.read("manifest.json").decode("utf-8")).get("id", ""))
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        return ""
+
+
 def unbind(data):
     """a BIND's files: [(name, bytes)]"""
     if data[:4] != b"BIND":

@@ -1259,6 +1259,11 @@ class H(BaseHTTPRequestHandler):
                     dst = os.path.join(PORT_MAPS, os.path.basename(r["path"]))
                     shutil.copy2(r["path"], dst)
                     r["copied"] = dst
+                    for f in os.listdir(PORT_MAPS):   # the same package under another file name: this replaces it
+                        p = os.path.join(PORT_MAPS, f)
+                        if f.lower().endswith(".tbmap") and p != dst and tb_tbmap.package_id(p) == r["manifest"]["id"]:
+                            os.remove(p)
+                            r.setdefault("replaced", []).append(f)
                 self._json(r)
             elif self.path == "/api/import_cell":
                 for k in ("dst", "src"):
