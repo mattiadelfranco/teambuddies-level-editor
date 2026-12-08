@@ -137,6 +137,38 @@ def slug(s):
     return s or "level"
 
 
+def edit_folder(entry):
+    """the level's edit (mods/<entry>/), made from the game's files when there is none yet"""
+    entry = str(entry).zfill(4)
+    dst = os.path.join(MODS, entry)
+    if not (os.path.isdir(dst) and any(f.endswith(".PND") for f in os.listdir(dst))):
+        if os.path.exists(dst):
+            shutil.rmtree(dst)
+        shutil.copytree(os.path.join(BIND, entry), dst)
+    return dst
+
+
+def settings(entry, s, loading=None, loading_clear=False):
+    """Format 2's settings of the level from the Export dialog: "battles", "crates" and "music" as given (empty or
+    None: the base map's, the key goes) into its tbmap.json, and loading.png (PNG bytes; loading_clear: none)"""
+    dst = edit_folder(entry)
+    man = saved_manifest(entry)
+    for key in ("battles", "crates", "music"):
+        v = s.get(key)
+        if v in (None, [], ""):
+            man.pop(key, None)
+        else:
+            man[key] = v
+    json.dump(man, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    png = os.path.join(dst, "loading.png")
+    if loading:
+        if loading[:8] != b"\x89PNG\r\n\x1a\n":
+            raise ValueError("the loading picture must be a PNG")
+        open(png, "wb").write(loading)
+    elif loading_clear and os.path.exists(png):
+        os.remove(png)
+
+
 def export(entry, out_path=None, name="", author="", version="", mod_id="", modes=None, description="",
            textures=None):
     """Writes the package; returns {"ok", "path", "bytes", "warnings"}"""

@@ -1251,6 +1251,10 @@ class H(BaseHTTPRequestHandler):
             elif self.path == "/api/export_tbmap":
                 # the level as a .tbmap for the PC port (tb_tbmap.py); TB_PORT_MAPS: the port's maps/ folder, where a
                 # copy goes too
+                if "battles" in body:   # the Export dialog: format 2's settings first (tbmap.json, loading.png)
+                    tb_tbmap.settings(str(body["entry"]), body,
+                                      base64.b64decode(body["loading"]) if body.get("loading") else None,
+                                      bool(body.get("loadingClear")))
                 r = tb_tbmap.export(str(body["entry"]), None, body.get("name", ""), body.get("author", ""),
                                     body.get("version", ""), body.get("id", ""), body.get("modes") or [],
                                     body.get("description", ""))
