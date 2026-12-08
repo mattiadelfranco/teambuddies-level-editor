@@ -1139,6 +1139,9 @@ class H(BaseHTTPRequestHandler):
         self.path = self.path.split("?", 1)[0]   # ?level=NNNN is the page's own (main.js)
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
             return self._json({"port": bool(PORT_MAPS)})
+        if self.path.startswith("/api/tbmap/"):   # the package this level was imported from / exported as ({} none)
+            entry = self.path.split("/")[-1]
+            return self._json(tb_tbmap.saved_manifest(entry) if entry.isdigit() else {})
         if self.path in ("/", "/editor"):
             return self._file(os.path.join(WEB, "index.html"))
         if self.path.startswith(("/js/", "/css/")) or self.path == "/editor.css":
@@ -1249,7 +1252,7 @@ class H(BaseHTTPRequestHandler):
                 # the level as a .tbmap for the PC port (tb_tbmap.py); TB_PORT_MAPS: the port's maps/ folder, where a
                 # copy goes too
                 r = tb_tbmap.export(str(body["entry"]), None, body.get("name", ""), body.get("author", ""),
-                                    body.get("version", "1.0.0"), body.get("id", ""), body.get("modes") or [],
+                                    body.get("version", ""), body.get("id", ""), body.get("modes") or [],
                                     body.get("description", ""))
                 if PORT_MAPS:   # straight into the game's maps folder: the launcher and BATTLE SELECT have it at once
                     os.makedirs(PORT_MAPS, exist_ok=True)

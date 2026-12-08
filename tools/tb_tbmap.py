@@ -8,6 +8,12 @@ folder and offers it in BATTLE SELECT in place of a base map, at any size: no IS
 
     python3 tools/tb_tbmap.py <entry> <out.tbmap> --name "Flat Quarry" --author Mattia [--id ...] [--version 1.0.0]
                               [--modes deathmatch,capture] [--description ...] [--textures DIR]
+    python3 tools/tb_tbmap.py --import <file.tbmap>      (prints the entry it went to)
+
+Import puts a package's level back into the editor as the edit of its base map (mods/<entry>/, with the package's
+manifest as tbmap.json and its textures/): the next export keeps its id, name and author, so it replaces the same
+package in the game. An edit of that entry from another package (or none) is kept as mods-kept/<entry>-<time>/; the
+same package's edit is left as it is (work since the last export is not lost).
 
 The level is the edited one (teambudd/mods/<entry>/) when there is one, else the game's (dat_estratto/bind/<entry>).
 Its base map is the level's own BATTLE SELECT map: entry 512 + n is map n (0-45). Edits kept outside the level's
@@ -18,7 +24,10 @@ import argparse
 import json
 import os
 import re
+import shutil
+import struct
 import sys
+import time
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,12 +56,71 @@ def level_files(entry):
     return folder, out
 
 
+def saved_manifest(entry):
+    """the manifest of the package this level was imported from or last exported as ({} none)"""
+    try:
+        return json.load(open(os.path.join(MODS, str(entry).zfill(4), "tbmap.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def unbind(data):
+    """a BIND's files: [(name, bytes)]"""
+    if data[:4] != b"BIND":
+        raise ValueError("level.bind is not a BIND")
+    n, = struct.unpack_from("<I", data, 4)
+    out = []
+    for i in range(n):
+        name = data[8 + 40 * i:8 + 40 * i + 32].split(b"\0", 1)[0].decode("ascii", "replace")
+        at, size = struct.unpack_from("<II", data, 8 + 40 * i + 32)
+        if at + size > len(data):
+            raise ValueError("level.bind is damaged")
+        out.append((name, data[at:at + size]))
+    return out
+
+
+def import_(path):
+    """the package's level as the edit of its base map; returns {"entry", "manifest", "kept"}"""
+    with zipfile.ZipFile(path) as z:
+        manifest = json.loads(z.read("manifest.json").decode("utf-8"))
+        base = manifest.get("base")
+        if not isinstance(base, int) or not 0 <= base <= 45:
+            raise ValueError("the package names no base map (0-45)")
+        names = z.namelist()
+        if "level.bind" in names:
+            files = unbind(z.read("level.bind"))
+        else:
+            files = [(n.split("/", 1)[1], z.read(n)) for n in names
+                     if n.startswith("level/") and n.count("/") == 1 and not n.endswith("/")]
+        pics = [(n.split("/", 1)[1], z.read(n)) for n in names if re.fullmatch(r"textures/[0-9a-f]{16}\.png", n)]
+    for f, _ in files:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", f):
+            raise ValueError(f"unexpected file in the package: {f}")
+    entry = f"{512 + base:04d}"
+    dst = os.path.join(MODS, entry)
+    kept = ""
+    if os.path.isdir(dst):
+        if saved_manifest(entry).get("id") == manifest.get("id"):
+            return {"entry": entry, "manifest": manifest, "kept": ""}   # this package's own edit: left as it is
+        kept = os.path.join(DATA, "mods-kept", entry + "-" + time.strftime("%Y%m%d-%H%M%S"))
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        os.replace(dst, kept)
+    os.makedirs(os.path.join(dst, "textures") if pics else dst, exist_ok=True)
+    for f, b in files:
+        open(os.path.join(dst, f), "wb").write(b)
+    for f, b in pics:
+        open(os.path.join(dst, "textures", f), "wb").write(b)
+    json.dump(manifest, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    level_files(entry)   # the 7 files the game reads are all there
+    return {"entry": entry, "manifest": manifest, "kept": kept}
+
+
 def slug(s):
     s = re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
     return s or "level"
 
 
-def export(entry, out_path=None, name="", author="", version="1.0.0", mod_id="", modes=None, description="",
+def export(entry, out_path=None, name="", author="", version="", mod_id="", modes=None, description="",
            textures=None):
     """Writes the package; returns {"ok", "path", "bytes", "warnings"}"""
     entry = str(entry).zfill(4)
@@ -60,7 +128,15 @@ def export(entry, out_path=None, name="", author="", version="1.0.0", mod_id="",
     if not 0 <= n <= 45:
         raise ValueError(f"level {entry} is not one of the game's BATTLE SELECT maps (entries 0512-0557)")
     folder, files = level_files(entry)
-    name = name.strip() or files[3].rsplit(".", 1)[0].title()
+    saved = saved_manifest(entry) if not folder.startswith(BIND) else {}   # imported or exported before: same package
+    name = name.strip() or saved.get("name", "") or files[3].rsplit(".", 1)[0].title()
+    author = author.strip() or saved.get("author", "")
+    mod_id = mod_id.strip() or saved.get("id", "")
+    description = description or saved.get("description", "")
+    version = version or saved.get("version", "")
+    modes = modes if [m for m in (modes or []) if m] else saved.get("modes", [])
+    if textures is None and os.path.isdir(os.path.join(folder, "textures")):
+        textures = os.path.join(folder, "textures")
     author = author.strip() or "unknown"
     mod_id = mod_id.strip() or f"{slug(author)}.{slug(name)}"
     if not re.fullmatch(r"[a-z0-9._-]+", mod_id):
@@ -92,17 +168,25 @@ def export(entry, out_path=None, name="", author="", version="1.0.0", mod_id="",
                     pics += 1
     if pics:
         warnings.append(f"{pics} texture pictures included")
+    if not folder.startswith(BIND):   # the next export (and the launcher's Edit) knows it as this package
+        json.dump(manifest, open(os.path.join(folder, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     return {"ok": True, "path": out_path, "bytes": os.path.getsize(out_path), "manifest": manifest, "warnings": warnings}
 
 
 def main(argv):
+    if len(argv) == 3 and argv[1] == "--import":
+        r = import_(argv[2])
+        print(r["entry"])
+        if r["kept"]:
+            print("note: the earlier edit of this level is kept in", r["kept"], file=sys.stderr)
+        return
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("entry")
     p.add_argument("out", nargs="?")
     p.add_argument("--name", default="")
     p.add_argument("--author", default="")
     p.add_argument("--id", default="")
-    p.add_argument("--version", default="1.0.0")
+    p.add_argument("--version", default="")
     p.add_argument("--modes", default="")
     p.add_argument("--description", default="")
     p.add_argument("--textures")
