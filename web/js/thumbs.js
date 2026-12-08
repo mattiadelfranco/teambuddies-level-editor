@@ -91,6 +91,7 @@ function fitVP(batches) {
     for (let k = 0; k < 4; k++) sum += P[k * 4 + cc] * V[rr * 4 + k];
     o[rr * 4 + cc] = sum;
   }
+  o[0] = -o[0]; o[4] = -o[4]; o[8] = -o[8]; o[12] = -o[12];   // the game's way round, as view3d's vp
   return o;
 }
 

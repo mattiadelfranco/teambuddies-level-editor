@@ -31,7 +31,7 @@ function saveCam() {
   localStorage.e3yaw = E3.cam.yaw; localStorage.e3pitch = E3.cam.pitch;
   localStorage.e3dist = E3.cam.dist;
 }
-export function rotateCam(d) { E3.cam.yaw += d; saveCam(); }
+export function rotateCam(d) { E3.cam.yaw -= d; saveCam(); }   // the view is turned the game's way round (vp)
 export function gameCam() { E3.cam.yaw = Math.PI; E3.cam.pitch = 0.85; saveCam(); }
 
 // ---------------------------------------------------------------- setup ----
@@ -42,7 +42,7 @@ export function init3d(canvas, statusPos) {
   if (mm) mm.onclick = e => {
     const r = mm.getBoundingClientRect();
     E3.cam.tx = Math.max(0, Math.min(64, (e.clientX - r.left) / r.width * 64));
-    E3.cam.tz = Math.max(0, Math.min(64, (e.clientY - r.top) / r.height * 64));
+    E3.cam.tz = Math.max(0, Math.min(64, (1 - (e.clientY - r.top) / r.height) * 64));   // z up (drawMinimap)
     mmLast = 0;
   };
   const gl = canvas.getContext('webgl', { antialias: true });
@@ -315,8 +315,13 @@ function vp(w, h) {
   const fov = 0.9, n = 0.5, fa = 600, t = Math.tan(fov / 2), a = w / h;
   const p = new Float32Array([1 / (t * a), 0, 0, 0, 0, 1 / t, 0, 0,
     0, 0, -(fa + n) / (fa - n), -1, 0, 0, -2 * fa * n / (fa - n), 0]);
-  E3.eye = [ex, ey, ez]; E3.fwd = f; E3.right = s; E3.up = u; E3.tanF = t; E3.aspect = a;
-  return mMul(p, V);
+  // The scene's y is the game's turned up (its RAM has y down): a mirror image of the game's world. Turned back here:
+  // the screen's x flipped (the PlayStation's GTE: right-handed, y down; every rotation the game makes has a positive
+  // determinant), so the 3D view shows the levels the way round the game does; screen right is then -s.
+  const m = mMul(p, V);
+  m[0] = -m[0]; m[4] = -m[4]; m[8] = -m[8]; m[12] = -m[12];
+  E3.eye = [ex, ey, ez]; E3.fwd = f; E3.right = [-s[0], -s[1], -s[2]]; E3.up = u; E3.tanF = t; E3.aspect = a;
+  return m;
 }
 function project(p, m, w, h) {
   const cx = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12];
@@ -598,7 +603,9 @@ function drawMinimap() {
   mmLast = now;
   const x = mm.getContext('2d'), s = 160 / 64;
   const gc = TL.groundCanvas();
+  x.setTransform(1, 0, 0, 1, 0, 0);
   x.clearRect(0, 0, 160, 160);
+  x.setTransform(1, 0, 0, -1, 0, 160);   // z up, as the 2D view and the game have the level
   if (gc) x.drawImage(gc, 0, 0, 160, 160);
   else { x.fillStyle = '#1c2b1c'; x.fillRect(0, 0, 160, 160); }
   const c = E3.cam;
@@ -611,6 +618,7 @@ function drawMinimap() {
   x.strokeStyle = '#000'; x.stroke();
   x.fillStyle = '#fff';
   x.beginPath(); x.arc(c.tx * s, c.tz * s, 3, 0, 7); x.fill();
+  x.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 function drapedRing(cx, cz, r, col) {
@@ -749,7 +757,7 @@ function input() {
     moved += Math.abs(dx) + Math.abs(dy); sx = mx; sy = my;
     const cam = E3.cam;
     if (mode === 'orbit') {
-      cam.yaw -= dx * 0.008;
+      cam.yaw += dx * 0.008;   // the view's x is flipped (vp): the scene still follows the drag
       cam.pitch = Math.max(0.15, Math.min(1.45, cam.pitch + dy * 0.006));
       saveCam();
     } else if (mode === 'pan') {
