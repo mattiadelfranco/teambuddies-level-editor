@@ -466,8 +466,19 @@ function render() {
         }
       }
     } else if (it.k === 's6') {
-      drawMesh(E3.gizmo.cone, it.tx, heightAt(it.tx, it.tz), it.tz, 0,
-        [0.98, 0.79, 0.14, isSel ? 1 : 0.85], null, true);
+      // the unit's own model (its global entry, catalog s6Models), as the game places its parts; a cone while it
+      // loads or when the type has none (dummies)
+      const y = heightAt(it.tx, it.tz);
+      const type = store.ed.s6 ? store.ed.s6.records[it.i][0] : -1;
+      const dat = store.cat.s6Models && store.cat.s6Models[type];
+      const gm = dat ? globalMesh(dat) : null;
+      if (gm) {
+        for (const b of gm)
+          drawMesh(b, it.tx, y, it.tz, 0, b.col, b.tex ? GLB.texs.get(b.tex) : null, true);
+        if (isSel) drawMesh(E3.gizmo.cone, it.tx, y + 1.2, it.tz, 0, [0.98, 0.79, 0.14, 0.9], null, true);
+      } else {
+        drawMesh(E3.gizmo.cone, it.tx, y, it.tz, 0, [0.98, 0.79, 0.14, isSel ? 1 : 0.85], null, true);
+      }
     } else if (it.k === 'tr') {
       // spawn yaw = (-rot)^0x800 -> rot+0x800 in our Y-up frame
       const yaw = (((it.rot & 4095) + 2048) & 4095) / 4096 * 6.2832;
