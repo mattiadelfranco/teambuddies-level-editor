@@ -82,6 +82,18 @@ instructions rewritten in place inside the engine overlay, no code cave needed.
 `python3 tools/tb_patch_eng.py --revert` restores the vanilla binary.
 Verified on real gameplay: a team-1 auto turret ignores you and fires at enemies.
 
+## Custom levels for the PC port (.tbmap)
+
+The [PC port](https://github.com/mattiadelfranco/team-buddies-revival-pc) plays levels from `.tbmap` files, no ISO
+to rebuild: **Export .tbmap** (or `tools/tb_tbmap.py <entry> <out.tbmap>`) packs the saved level with a name, an
+author and its battle types. A `.tbmap` is a zip holding `manifest.json` (id, name, author, `base`: the game's map
+it stands in for, entry 512 + base here; `modes`), the level's 7 files in `level/` (TIM, TIM.BND, MDL.BND, PLD, PND,
+CL2, PTH) and optional `textures/<hash>.png` pictures. `tools/tb_tbmap.py --import <file.tbmap>` brings one back as
+the edit of its base map, and the next export keeps its id, so it replaces the same package in the game.
+
+The port's launcher runs this editor itself (its Editor page downloads a release with its own Python); see
+[tools/README.md](tools/README.md). The whole format: [docs/TBMAP_FORMAT.md](docs/TBMAP_FORMAT.md).
+
 ## Repository layout
 
 ```
