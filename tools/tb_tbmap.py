@@ -10,6 +10,9 @@ folder and offers it in BATTLE SELECT in place of a base map, at any size: no IS
                               [--modes deathmatch,capture] [--description ...] [--textures DIR]
     python3 tools/tb_tbmap.py --import <file.tbmap>      (prints the entry it went to)
 
+Format 2 (battles, crates, music, rules/, units/, loading.png) comes from the level's folder: tbmap.json's
+"battles", "crates" and "music" keys and the files mods/<entry>/rules/<type>.bin, units/ST*.BIN, loading.png.
+
 Import puts a package's level back into the editor as the edit of its base map (mods/<entry>/, with the package's
 manifest as tbmap.json and its textures/): the next export keeps its id, name and author, so it replaces the same
 package in the game. An edit of that entry from another package (or none) is kept as mods-kept/<entry>-<time>/; the
@@ -102,6 +105,8 @@ def import_(path):
             files = [(n.split("/", 1)[1], z.read(n)) for n in names
                      if n.startswith("level/") and n.count("/") == 1 and not n.endswith("/")]
         pics = [(n.split("/", 1)[1], z.read(n)) for n in names if re.fullmatch(r"textures/[0-9a-f]{16}\.png", n)]
+        # format 2: the battles' rules, the unit stats and the loading picture travel with the level
+        extra = [(n, z.read(n)) for n in names if re.fullmatch(r"(rules/[a-z]+\.bin|units/[A-Za-z0-9_]+\.BIN|loading\.png)", n)]
     for f, _ in files:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", f):
             raise ValueError(f"unexpected file in the package: {f}")
@@ -119,6 +124,9 @@ def import_(path):
         open(os.path.join(dst, f), "wb").write(b)
     for f, b in pics:
         open(os.path.join(dst, "textures", f), "wb").write(b)
+    for n, b in extra:
+        os.makedirs(os.path.dirname(os.path.join(dst, n)), exist_ok=True)
+        open(os.path.join(dst, n), "wb").write(b)
     json.dump(manifest, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     level_files(entry)   # the 7 files the game reads are all there
     return {"entry": entry, "manifest": manifest, "kept": kept}
@@ -158,6 +166,24 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
                 "description": description, "base": n}
     if modes:
         manifest["modes"] = modes
+    # format 2 (the port's docs/TBMAP_FORMAT.md): battles, crates and music from the level's tbmap.json (edited by
+    # hand or kept from an imported package); rules/, units/ and loading.png from the level's folder
+    for key in ("battles", "crates", "music"):
+        if key in saved:
+            manifest[key] = saved[key]
+            manifest["format"] = 2
+    if "battles" in manifest:
+        manifest.pop("modes", None)
+    extra = []
+    if not folder.startswith(BIND):
+        for sub, pat in (("rules", r"(deathmatch|bombball|domination|capture)\.bin"), ("units", r"ST[A-Z0-9_]+\.BIN")):
+            d = os.path.join(folder, sub)
+            if os.path.isdir(d):
+                extra += [(sub + "/" + f, os.path.join(d, f)) for f in sorted(os.listdir(d)) if re.fullmatch(pat, f)]
+        if os.path.exists(os.path.join(folder, "loading.png")):
+            extra.append(("loading.png", os.path.join(folder, "loading.png")))
+    if extra:
+        manifest["format"] = 2
     warnings = []
     if folder.startswith(BIND):
         warnings.append("the level has no edits: the package is the game's own level")
@@ -170,6 +196,8 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         z.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
         for f in files:
             z.write(os.path.join(folder, f), "level/" + f)
+        for arc, path in extra:
+            z.write(path, arc)
         if textures and os.path.isdir(textures):
             for f in sorted(os.listdir(textures)):
                 if re.fullmatch(r"[0-9a-f]{16}\.png", f):
