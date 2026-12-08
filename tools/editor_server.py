@@ -19,6 +19,7 @@ import tb_level
 import tb_fastiso
 import tb_mission
 import tb_tbmap
+import tb_walls
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -661,7 +662,9 @@ def apply_edits(entry, edits):
     # heightmap 65x65 s16 (base64 LE): dimensione fissa -> scrittura in place.
     # Applicata PRIMA delle pedane, così lo spianamento sotto le pedane
     # spostate lavora sul terreno scolpito. MAX/MINHEIGHTS le ricalcola il
-    # motore al load (FUN_800aa4b0); il PTH NON viene rigenerato.
+    # motore al load (FUN_800aa4b0). Zone map, CL2 and PLD block 7 follow the new heights: _rebuild_walls.
+    _, _, off_hm0, _ = _tiles_layout(d)
+    hm_before = bytes(d[off_hm0:off_hm0 + 65 * 65 * 2])   # for the walls (_rebuild_walls) after the save
     if "hm" in edits:
         hm = base64.b64decode(edits["hm"])
         if len(hm) != 65 * 65 * 2:
@@ -776,7 +779,45 @@ def apply_edits(entry, edits):
     # al PND (né anello dipinto né spianamento) — l'anello vanilla è decorazione
     # e resta dov'è; la zona funziona ovunque la si metta.
     open(pnd_path, "wb").write(d)
-    return {"ok": True}
+    _, _, off_hm1, _ = _tiles_layout(d)
+    walls = _rebuild_walls(dst, hm_before, bytes(d[off_hm1:off_hm1 + 65 * 65 * 2]))
+    return {"ok": True, "walls": walls}
+
+
+def _rebuild_walls(dst, hm_before, hm_after):
+    """The heights changed (sculpting, pads levelled): the zone map's no-go cells, the collision lines (.CL2) and the
+    avoidance outlines (PLD block 7) made again from the terrain, as the PC port makes them (tb_walls.py), so units
+    stop at the new cliffs and walk where old ones were. Untouched heights: the files are left as they are."""
+    if hm_before == hm_after:
+        return None
+    pth_path = next((os.path.join(dst, f) for f in os.listdir(dst) if f.endswith(".PTH")), None)
+    cl2_path = next((os.path.join(dst, f) for f in os.listdir(dst) if f.endswith(".CL2")), None)
+    pld_path = next((os.path.join(dst, f) for f in os.listdir(dst) if f.endswith(".PLD")), None)
+    if not (pth_path and cl2_path and pld_path):
+        return None
+    old = struct.unpack("<%dh" % (65 * 65), hm_before)
+    new = struct.unpack("<%dh" % (65 * 65), hm_after)
+    pth = bytearray(open(pth_path, "rb").read())
+    zm = tb_walls.zone_map(bytes(pth[:16384]), old, new)
+    pld = bytearray(open(pld_path, "rb").read())
+    offs = list(struct.unpack_from("<17I", pld, 8))
+    o0 = offs[0] + 8
+    n0 = struct.unpack_from("<I", pld, o0)[0]
+    s16 = lambda v: v - 65536 if v >= 32768 else v
+    seeds = [((s16(x) + 16384) // 256, (s16(z) + 16384) // 256)
+             for x, z in (struct.unpack_from("<2H", pld, o0 + 4 + 8 * i) for i in range(min(n0, 16)))]
+    cl2, b7, _free = tb_walls.walls_build(zm, seeds, tb_walls.heights_ram(new))
+    pth[:16384] = zm
+    open(pth_path, "wb").write(pth)
+    open(cl2_path, "wb").write(cl2)
+    o7, end7 = offs[7] + 8, offs[8] + 8
+    delta = len(b7) - (end7 - o7)
+    pld[o7:end7] = b7
+    if delta:
+        offs = [v + delta if v > offs[7] else v for v in offs]
+        struct.pack_into("<17I", pld, 8, *offs)
+    open(pld_path, "wb").write(pld)
+    return {"lines": struct.unpack_from("<I", cl2, 0)[0], "noGo": sum(1 for b in zm if b & 0x10)}
 
 
 # ---------------------------------------------------------------- vista 3D --
