@@ -146,34 +146,7 @@ export function initUI(onViewMode) {
       store.say((j.ok ? '✓ ISO ready (teambudd/rebuild.cue)' : 'BUILD ERROR') + '\n' + (j.log || []).join('\n'));
     } catch (e) { store.say('BUILD ERROR: ' + e.message); }
   };
-  $('export').onclick = async () => {
-    // the PC port's custom level package: the saved level (save first), with a name and an author
-    if (store.dirty && !confirm('This level has unsaved changes: the package takes the saved level. Export anyway?')) return;
-    const lvl = (document.querySelector('#level option:checked') || {}).textContent || store.entry;
-    // a level imported from a package (the launcher's Edit) or exported before: that package's name, author, battle
-    // types and id, so the export replaces it in the game
-    let saved = {};
-    try { saved = await (await fetch('/api/tbmap/' + store.entry)).json(); } catch (e) { saved = {}; }
-    const name = prompt('Level name (shown in the game)',
-      saved.name || localStorage.getItem('tbmapName:' + store.entry) || lvl);
-    if (name === null) return;
-    const author = prompt('Author', saved.author || localStorage.getItem('tbmapAuthor') || '');
-    if (author === null) return;
-    const modes = prompt('Battle types (empty = all the base map has): deathmatch, bombball, domination, capture',
-      (saved.modes || []).join(', ') || localStorage.getItem('tbmapModes:' + store.entry) || '');
-    if (modes === null) return;
-    localStorage.setItem('tbmapName:' + store.entry, name);
-    localStorage.setItem('tbmapAuthor', author);
-    localStorage.setItem('tbmapModes:' + store.entry, modes);
-    store.say('exporting .tbmap…');
-    try {
-      const r = await api.exportTbmap({ entry: store.entry, name, author, id: saved.id || '',
-        modes: modes.split(/[ ,]+/).map(m => m.trim().toLowerCase()).filter(Boolean) });
-      store.say('✓ ' + r.path + ' (' + Math.round(r.bytes / 1024) + ' KB)'
-        + (r.copied ? '\ncopied to the game: ' + r.copied : '\nput it in the maps folder next to the PC game')
-        + (r.warnings || []).map(w => '\nnote: ' + w).join(''));
-    } catch (e) { store.say('EXPORT ERROR: ' + e.message); }
-  };
+  $('export').onclick = () => exportDialog();
   $('v2d').onclick = () => onViewMode('2d');
   $('v3d').onclick = () => onViewMode('3d');
 
@@ -619,4 +592,96 @@ function refreshInspector() {
     store.apply(() => { err = It.deleteSel(); });
     if (err) store.say(err);
   };
+}
+
+
+// ---- Export .tbmap: the package for the PC port, with format 2's settings (docs/TBMAP_FORMAT.md) ----
+// The BATTLE SELECT maps that have each battle type (the game's map table; record types 1 death match, 2 capture,
+// 3 domination, 4 bomb ball): the rules a custom level's battle can take, and what its base map offers.
+const BT = [
+  { key: 'deathmatch', label: 'Death Match', maps: [0, 6, 8, 11, 17, 21, 25, 31] },
+  { key: 'bombball', label: 'Bomb Ball', maps: [34, 42, 43, 44] },
+  { key: 'domination', label: 'Domination', maps: [35, 36, 37, 45] },
+  { key: 'capture', label: 'Capture', maps: [38, 39, 40, 41] },
+];
+const MUSIC = ['Track 1', 'Track 2', 'Track 3', 'Track 4', 'Track 5', 'Track 6', 'Track 7', 'Track 8'];
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function exportDialog() {
+  if (store.dirty && !confirm('This level has unsaved changes: the package takes the saved level. Export anyway?')) return;
+  const base = (+store.entry) - 512;
+  if (!(base >= 0 && base <= 45)) { store.say('EXPORT ERROR: only the BATTLE SELECT maps (0512-0557) can be exported'); return; }
+  const lvl = (document.querySelector('#level option:checked') || {}).textContent || store.entry;
+  // a level imported from a package (the launcher's Edit) or exported before: that package's settings and id, so the
+  // export replaces it in the game
+  let saved = {};
+  try { saved = await (await fetch('/api/tbmap/' + store.entry)).json(); } catch (e) { saved = {}; }
+  const levels = (store.cat.levels || []);
+  const mapName = m => { const l = levels.find(x => +x.entry === 512 + m); return (l ? l.name : 'map ' + m); };
+  const toys = store.cat.toyNames || {};
+  const toyOpts = v => Object.keys(toys).map(t => `<option value="${t}"${+t === v ? ' selected' : ''}>${esc(toys[t])}</option>`).join('');
+  const sb = saved.battles || [];
+  const crates = saved.crates || null;
+  // the TOYS row's first choice (0_BT_PARK_AREA.BIN): where a level's own crates start
+  const PARK = [[38, 112], [39, 113], [28, 104], [40, 114], [30, 106], [2, 3]];
+  const cr = crates || PARK;
+  const d = document.createElement('dialog');
+  d.className = 'xdlg';
+  d.innerHTML = `<form method="dialog">
+    <h3>Export .tbmap</h3>
+    <label>Name <input name="name" value="${esc(saved.name || localStorage.getItem('tbmapName:' + store.entry) || lvl)}"></label>
+    <label>Author <input name="author" value="${esc(saved.author || localStorage.getItem('tbmapAuthor') || '')}"></label>
+    <label>Description <input name="description" value="${esc(saved.description || '')}"></label>
+    <h4>Battles <small>none ticked: the base map's (${esc(mapName(base))})</small></h4>
+    ${BT.map(t => {
+      const b = sb.find(x => x.type === t.key);
+      return `<div class="xrow"><label class="xchk"><input type="checkbox" name="bt_${t.key}"${b ? ' checked' : ''}> ${t.label}</label>
+        players <select name="pl_${t.key}">${[2, 3, 4, 5, 6].map(n => `<option${(b ? b.players || 4 : 4) === n ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        rules of <select name="ru_${t.key}"><option value="">the base map's</option>${t.maps.map(m =>
+          `<option value="${m}"${b && b.rules === m ? ' selected' : ''}>${esc(mapName(m))}</option>`).join('')}</select></div>`;
+    }).join('')}
+    <h4>Music</h4>
+    <select name="music"><option value="">the base map's</option>${MUSIC.map((m, i) =>
+      `<option value="${i}"${saved.music === i ? ' selected' : ''}>${m}</option>`).join('')}</select>
+    <h4><label class="xchk"><input type="checkbox" name="crates_on"${crates ? ' checked' : ''}> Crates of its own</label>
+      <small>in place of the TOYS row's choice</small></h4>
+    <div class="xcrates">${[0, 1, 2, 3, 4, 5].map(i => `<div class="xrow">${i + 1}
+      <select name="cn_${i}"${crates ? '' : ' disabled'}>${toyOpts(cr[i][0])}</select>
+      mega <select name="cm_${i}"${crates ? '' : ' disabled'}>${toyOpts(cr[i][1])}</select></div>`).join('')}</div>
+    <h4>Loading picture <small>any size, shown at 640 x 512</small></h4>
+    <input type="file" name="loading" accept="image/png">
+    <label class="xchk"><input type="checkbox" name="loading_clear"> remove the one it has</label>
+    <p class="xnote">Rules scripts (rules/&lt;type&gt;.bin) and unit stats (units/ST*.BIN) come from the level's folder.</p>
+    <menu><button value="cancel">Cancel</button><button value="ok" class="primary">Export</button></menu>
+  </form>`;
+  document.body.appendChild(d);
+  const fe = d.querySelector('form').elements;
+  fe.crates_on.onchange = () => d.querySelectorAll('.xcrates select').forEach(x => { x.disabled = !fe.crates_on.checked; });
+  d.showModal();
+  const res = await new Promise(r => d.addEventListener('close', () => r(d.returnValue), { once: true }));
+  const f = d.querySelector('form').elements;
+  d.remove();
+  if (res !== 'ok') return;
+  const battles = BT.filter(t => f['bt_' + t.key].checked).map(t => {
+    const b = { type: t.key, players: +f['pl_' + t.key].value };
+    if (f['ru_' + t.key].value !== '') b.rules = +f['ru_' + t.key].value;
+    return b;
+  });
+  const opts = {
+    entry: store.entry, name: f.name.value, author: f.author.value, description: f.description.value,
+    id: saved.id || '', battles, music: f.music.value === '' ? null : +f.music.value,
+    crates: f.crates_on.checked ? [0, 1, 2, 3, 4, 5].map(i => [+f['cn_' + i].value, +f['cm_' + i].value]) : null,
+    loadingClear: f.loading_clear.checked,
+  };
+  const file = f.loading.files && f.loading.files[0];
+  if (file) opts.loading = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(file); });
+  localStorage.setItem('tbmapName:' + store.entry, opts.name);
+  localStorage.setItem('tbmapAuthor', opts.author);
+  store.say('exporting .tbmap…');
+  try {
+    const r = await api.exportTbmap(opts);
+    store.say('✓ ' + r.path + ' (' + Math.round(r.bytes / 1024) + ' KB, format ' + r.manifest.format + ')'
+      + (r.copied ? '\ncopied to the game: ' + r.copied : '\nput it in the maps folder next to the PC game')
+      + (r.warnings || []).map(w => '\nnote: ' + w).join(''));
+  } catch (e) { store.say('EXPORT ERROR: ' + e.message); }
 }

@@ -151,3 +151,18 @@ select { max-width: 200px; }
 .msf input { width: 74px; }
 .msf input:disabled { opacity: .45; }
 .msdirty { outline: 1px solid #f9ca24; }
+
+/* ---- Export .tbmap dialog ---- */
+dialog.xdlg { background: #1b1f26; color: #e6e9ee; border: 1px solid #2a3038; border-radius: 10px; padding: 16px 20px;
+  max-width: 560px; max-height: 86vh; overflow: auto; }
+dialog.xdlg::backdrop { background: rgba(0, 0, 0, .55); }
+.xdlg h3 { margin: 0 0 10px; }
+.xdlg h4 { margin: 14px 0 6px; font-size: 13px; }
+.xdlg h4 small, .xdlg .xnote { color: #9aa4b0; font-weight: 400; font-size: 11px; }
+.xdlg label { display: flex; gap: 8px; align-items: center; margin: 4px 0; font-size: 12px; }
+.xdlg label input:not([type=checkbox]) { flex: 1; }
+.xdlg .xrow { display: flex; gap: 6px; align-items: center; margin: 3px 0; font-size: 12px; }
+.xdlg .xchk { min-width: 120px; }
+.xdlg select { max-width: 190px; }
+.xdlg menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 14px 0 0; }
+.xdlg button.primary { background: #2563eb; border-color: #2563eb; }
