@@ -22,6 +22,7 @@ export const api = {
   groundUrl: entry => '/ground3d/' + entry + '.png?v=' + Date.now(),
   save: (entry, edits) => j('/api/save', { method: 'POST', body: JSON.stringify({ entry, edits }) }),
   build: () => j('/api/build', { method: 'POST', body: '{}' }),
+  exportTbmap: opts => j('/api/export_tbmap', { method: 'POST', body: JSON.stringify(opts) }),
 };
 
 export function b64i16(s) {

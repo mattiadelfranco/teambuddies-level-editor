@@ -6,6 +6,7 @@ Serve l'editor HTML e applica le modifiche ai file di gioco:
   GET  /            -> editor.html (rigenerato a ogni avvio da build_editor.py)
   POST /api/save    -> salva le modifiche di un livello in mods/<entry>/
   POST /api/build   -> repack di tutti i livelli modificati + rebuild ISO
+  POST /api/export_tbmap -> il livello come .tbmap per il port PC (tb_tbmap.py), in teambudd/export/
 
 Uso:  python3 tools/editor_server.py   (poi apri http://localhost:8787)
 """
@@ -17,6 +18,7 @@ import tb_lod
 import tb_level
 import tb_fastiso
 import tb_mission
+import tb_tbmap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIND = os.path.join(ROOT, "teambudd/dat_estratto/bind")
@@ -1236,6 +1238,18 @@ class H(BaseHTTPRequestHandler):
                 self._json(res)
             elif self.path == "/api/build":
                 self._json(build_iso())
+            elif self.path == "/api/export_tbmap":
+                # the level as a .tbmap for the PC port (tb_tbmap.py); TB_PORT_MAPS: the port's maps/ folder, where a
+                # copy goes too
+                r = tb_tbmap.export(str(body["entry"]), None, body.get("name", ""), body.get("author", ""),
+                                    body.get("version", "1.0.0"), body.get("id", ""), body.get("modes") or [],
+                                    body.get("description", ""))
+                port = os.environ.get("TB_PORT_MAPS", "")
+                if port and os.path.isdir(port):
+                    dst = os.path.join(port, os.path.basename(r["path"]))
+                    shutil.copy2(r["path"], dst)
+                    r["copied"] = dst
+                self._json(r)
             elif self.path == "/api/import_cell":
                 for k in ("dst", "src"):
                     e = str(body.get(k, ""))
