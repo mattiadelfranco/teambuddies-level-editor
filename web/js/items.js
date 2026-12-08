@@ -13,7 +13,9 @@ export function items() {
   const st = store.ed, l = store.lvl, cat = store.cat, out = [];
   if (!st) return out;
   st.s0.forEach((p, i) => out.push({
-    k: 's0', i, x: t2w(p[0]), z: t2w(p[1]),
+    // the record's x, z are the CORNER of the pad's one-tile square (GAME 800E2F24: [x, x + 512) x [z, z + 512), its
+    // centre x + 256; the file's w, h are replaced by 512): the marker sits at the centre, half a tile on
+    k: 's0', i, x: t2w(p[0]) + 4, z: t2w(p[1]) + 4,
     lbl: 'pad/spawn ' + (i + 1), col: '#ff4757',
   }));
   st.s3.forEach((p, i) => out.push({
@@ -49,9 +51,9 @@ export function items() {
 // move an item to canvas world (wx, wz); mutates store.ed (call via store.apply)
 export function moveItem(it, wx, wz) {
   const st = store.ed;
-  if (it.k === 's0') {
-    st.s0[it.i][0] = snapOdd(w2raw(wx));
-    st.s0[it.i][1] = snapOdd(w2raw(wz));
+  if (it.k === 's0') {   // the marker is the pad's centre, the record its corner (items)
+    st.s0[it.i][0] = snapOdd(w2raw(wx - 4));
+    st.s0[it.i][1] = snapOdd(w2raw(wz - 4));
   } else if (it.k === 'cz') {
     st.s3[it.i][0] = Math.max(4, Math.min(59, Math.round(wx / 8)));
     st.s3[it.i][1] = Math.max(4, Math.min(59, Math.round(wz / 8)));

@@ -458,7 +458,10 @@ function render() {
     const isSel = sel && sel.k === it.k && sel.i === it.i;
     if (it.k === 's0') {
       const tc = TCOLS[it.i % TCOLS.length];
-      drapedQuad(it.tx, it.tz, 2, [tc[0] / 255, tc[1] / 255, tc[2] / 255, isSel ? 0.75 : 0.45]);
+      // the pad's square as the game has it: one tile around its centre (what a unit or crate must be on),
+      // light unless selected (the painted 2 x 2 pad shows through)
+      drapedQuadRect(it.tx - 0.5, it.tz - 0.5, it.tx + 0.5, it.tz + 0.5,
+        [tc[0] / 255, tc[1] / 255, tc[2] / 255, isSel ? 0.6 : 0.3]);
     } else if (it.k === 'cz') {
       drapedQuad(it.tx, it.tz, 4, [1, 0.62, 0.1, isSel ? 0.5 : 0.22]);
     } else if (it.k === 'tp') {

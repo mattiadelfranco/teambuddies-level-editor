@@ -187,7 +187,8 @@ function drawMarkers(m) {
     if (it.k === 's0') {
       ctx.fillStyle = 'rgba(255,71,87,0.22)'; ctx.strokeStyle = 'rgba(255,71,87,0.9)';
       ctx.lineWidth = 1.5 / scale;
-      ctx.fillRect(it.x - 16, it.z - 16, 32, 32); ctx.strokeRect(it.x - 16, it.z - 16, 32, 32);
+      // the pad's one-tile square around its centre, as the game has it (items: s0)
+      ctx.fillRect(it.x - 4, it.z - 4, 8, 8); ctx.strokeRect(it.x - 4, it.z - 4, 8, 8);
     } else if (it.k === 'cz') {
       ctx.fillStyle = 'rgba(255,159,26,0.12)'; ctx.strokeStyle = 'rgba(255,159,26,0.9)';
       ctx.lineWidth = 1.5 / scale;
