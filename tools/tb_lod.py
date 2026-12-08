@@ -12,6 +12,7 @@ Formato .LOD (reversato 28 lug 2026, validato su tutti i 121 modelli dei livelli
           char[28] nome bound  u32 0  u32 gsz
   I byte dopo il primo NUL dei campi nome sono spazzatura dell'exporter.
 
+  geometria = draw stream (_parse_geo: the game's own reading, ENG 800AFBF8). Notes below are the first guesses:
   geometria = stream di tag u32 [u16 code][u16 aux], terminato da 0x00000000.
   code: campi [6][5][5]: f0=(code>>10)/4-1, f1=((code>>5)&31)/2-1, f2=(code&31)-1
   - aux bit15=0: seguono 36B = 3 vertici+normali caricati in un BUFFER A 15 SLOT:
@@ -73,43 +74,40 @@ def parse_lod(d):
 
 
 def _parse_geo(d, geo, gsz):
+    """A part's draw stream as the game reads it (ENG 800AFBF8; its Gouraud twin 800AFFB4): u32 words, ending at 0.
+    Fields f0..f3 = bits 0-5, 6-11, 12-17, 18-23 (64 slots; slot 0 unused, f3 = 0: a triangle).
+    Bit 31 clear: 40 bytes loading three vertices: V0 = s16 +4, +6, +36 into slot f0, V1 = +8, +10, +16 into f1,
+    V2 = +12, +14, +18 into f2 (normals: the editor's reading of +20..+35, for its shading only).
+    Bit 31 set: a polygon on f0, f1, f2 (and f3): GPU vertices 0..3 in that order, drawn as the triangles (0, 1, 2) and
+    (1, 2, 3); bit 30: textured, u, v bytes at +4..+11 for f0, f1, f2, f3 (12 bytes, else 4)."""
     o, end = geo, geo + gsz
-    slots = [0] * 15                    # indice nel vertex array per slot
+    slots = [0] * 64                    # vertex index per slot
     verts, norms, prims = [], [], []
     while o + 4 <= end:
-        code, aux = struct.unpack_from("<HH", d, o)
+        w, = struct.unpack_from("<I", d, o)
         o += 4
-        if code == 0 and aux == 0:
+        if w == 0:
             break
-        f0 = (code >> 10) // 4 - 1
-        f1 = ((code >> 5) & 31) // 2 - 1
-        f2 = (code & 31) - 1
-        if not (aux & 0x8000):
+        f = [w & 63, (w >> 6) & 63, (w >> 12) & 63, (w >> 18) & 63]
+        if not w & 0x80000000:
             p = struct.unpack_from("<18h", d, o)
             o += 36
             a0, b0, a1, b1, a2, b2, c1, c2, n1c, n2c, \
                 n0a, n0b, n1a, n1b, n2a, n2b, c0, n0c = p
-            for slot, v, n in ((f2, (a0, b0, c0), (n0a, n0b, n0c)),
-                               (f1, (a1, b1, c1), (n1a, n1b, n1c)),
-                               (f0, (a2, b2, c2), (n2a, n2b, n2c))):
-                if 0 <= slot < 15:
-                    slots[slot] = len(verts)
-                    verts.append(v)
-                    norms.append(n)
+            for slot, v, n in ((f[0], (a0, b0, c0), (n0a, n0b, n0c)),
+                               (f[1], (a1, b1, c1), (n1a, n1b, n1c)),
+                               (f[2], (a2, b2, c2), (n2a, n2b, n2c))):
+                slots[slot] = len(verts)
+                verts.append(v)
+                norms.append(n)
         else:
+            order = f[:4] if f[3] else f[:3]
             uv = None
-            if aux & 0x4000:
-                uv = struct.unpack_from("<8B", d, o)
+            if w & 0x40000000:
+                b = struct.unpack_from("<8B", d, o)
                 o += 8
-            v1 = ((aux & 0xff) >> 2) - 1
-            f = [f0, v1, f1, f2] if v1 >= 0 else [f0, f1, f2]
-            if any(i < 0 or i > 14 for i in f):
-                continue                # tag anomalo: salta
-            idx = [slots[i] for i in f]
-            uvp = None
-            if uv is not None:
-                uvp = [(uv[2 * k], uv[2 * k + 1]) for k in range(len(f))]
-            prims.append({"idx": idx, "uv": uvp})
+                uv = [(b[2 * k], b[2 * k + 1]) for k in range(len(order))]   # uv k belongs to slot f[k]
+            prims.append({"idx": [slots[i] for i in order], "uv": uv})
     return {"verts": verts, "norms": norms, "prims": prims}
 
 
