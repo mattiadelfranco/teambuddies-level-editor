@@ -148,8 +148,9 @@ into either view:
 
 ## Known limitations to state in the UI
 
-- PTH (AI paths) and s7 patrols are not regenerated for new layouts.
-- CL2 semantics still unknown (never needed so far).
+- Edited heights: the zone map's no-go cells, the collision lines (CL2) and the avoidance outlines (PLD block 7) are
+  made again on save (tools/tb_walls.py, the PC port's algorithm). Its walls follow the half-cell grid (steps where
+  the game's own levels have diagonal lines); levels whose heights were not touched keep the game's own.
 - Editing the animation queue beyond pad/water remapping is out of scope.
 - The residual "green smears" on steep slopes are the engine's own art
   stretching (same in the real game); revisit only if a real divergence from
