@@ -25,7 +25,7 @@ Formato .LOD (reversato 28 lug 2026, validato su tutti i 121 modelli dei livelli
   Assi modello: a=verticale (positivo=su), b/c orizzontali; unita' = 1/64 di
   unita' dato mondo (1 tile = 512 unita' modello).
 """
-import struct, os, io
+import math, struct, os, io
 
 
 def _cstr(b):
@@ -56,6 +56,7 @@ def parse_lod(d):
             if m != 0x48:
                 raise ValueError(f"atteso part (0x48) a 0x{o:x}, trovato 0x{m:x}")
             h = o + 4
+            w0, w1 = struct.unpack_from("<II", d, h)
             color, = struct.unpack_from("<I", d, h + 8)
             bbox = struct.unpack_from("<3h2x3h2x", d, h + 12)
             tex = _cstr(d[h + 28:h + 36])
@@ -64,6 +65,7 @@ def parse_lod(d):
             part["tex"] = None if tex in ("no_tex!", "") else tex
             part["color"] = ((color >> 0) & 255, (color >> 8) & 255, (color >> 16) & 255)
             part["bbox"] = bbox
+            part["w0"], part["w1"] = w0, w1
             lod["parts"].append(part)
             o = h + 72 + gsz
         out["lods"].append(lod)
@@ -109,6 +111,41 @@ def _parse_geo(d, geo, gsz):
                 uvp = [(uv[2 * k], uv[2 * k + 1]) for k in range(len(f))]
             prims.append({"idx": idx, "uv": uvp})
     return {"verts": verts, "norms": norms, "prims": prims}
+
+
+def _sbits(v, n):
+    v &= (1 << n) - 1
+    return v - (1 << n) if v >> (n - 1) else v
+
+
+def part_transform(w0, w1):
+    """A part's place in its model, as the game sets it up (ENG 800AF284, then 800AE990: the angles negated, the
+    matrix Rz * Ry * Rx): w0 bytes 2, 1, 0 are the angles about x, y, z in 1/256 of a turn; the offset is three
+    13-bit signed fields (x: w0 bit 30, w0 bits 24-29, w1 bits 26-31; y: w1 bits 13-25; z: w1 bits 0-12).
+    Returns (3x3 matrix, offset) in the game's frame (y down)."""
+    tau = 2 * math.pi
+    ax = -(((w0 >> 16) & 255) << 4) % 4096 / 4096 * tau
+    ay = -(((w0 >> 8) & 255) << 4) % 4096 / 4096 * tau
+    az = -((w0 & 255) << 4) % 4096 / 4096 * tau
+    cx, sx, cy, sy, cz, sz = math.cos(ax), math.sin(ax), math.cos(ay), math.sin(ay), math.cos(az), math.sin(az)
+    rx = ((1, 0, 0), (0, cx, -sx), (0, sx, cx))
+    ry = ((cy, 0, sy), (0, 1, 0), (-sy, 0, cy))
+    rz = ((cz, -sz, 0), (sz, cz, 0), (0, 0, 1))
+    def mul(a, b):
+        return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+    m = mul(rz, mul(ry, rx))
+    t = (_sbits(((w0 >> 30) & 1) << 12 | ((w0 >> 24) & 63) << 6 | (w1 >> 26), 13), _sbits(w1 >> 13, 13), _sbits(w1, 13))
+    return m, t
+
+
+def placed(part):
+    """the part's vertices and normals placed in its model, y up (the game's y is down): x, y, z in model units
+    (512 = a tile)"""
+    m, t = part_transform(part.get("w0", 0), part.get("w1", 0))
+    def xf(v, off):
+        r = [m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2] + (t[i] if off else 0) for i in range(3)]
+        return (r[0], -r[1], r[2])
+    return [xf(v, True) for v in part["verts"]], [xf(n, False) for n in part["norms"]]
 
 
 def best_lod(model):

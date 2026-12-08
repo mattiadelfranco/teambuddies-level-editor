@@ -806,6 +806,7 @@ def _build_3d(model_files, tim_files, pose=None):
                 continue
             batches = []
             for part in tb_lod.best_lod(m)["parts"]:
+                verts, norms = tb_lod.placed(part)   # each part where the game puts it (part_transform)
                 tex = part["tex"].upper() if part["tex"] else None
                 if tex not in out["tex"]:
                     tex = None
@@ -820,11 +821,11 @@ def _build_3d(model_files, tim_files, pose=None):
                     tris = [(0, 1, 2)] if len(idx) == 3 else [(0, 1, 2), (0, 2, 3)]
                     for tri in tris:
                         for k in tri:
-                            a, b, c = part["verts"][idx[k]]
-                            na, nb, nc = part["norms"][idx[k]]
-                            # assi: a=verticale -> y; scala 1/512 = tile
-                            P += [round(b / 512, 4), round(a / 512, 4), round(c / 512, 4)]
-                            N += [round(nb / 4096, 3), round(na / 4096, 3), round(nc / 4096, 3)]
+                            x, y, z = verts[idx[k]]
+                            nx, ny, nz = norms[idx[k]]
+                            # model units, y up; 512 = a tile
+                            P += [round(x / 512, 4), round(y / 512, 4), round(z / 512, 4)]
+                            N += [round(nx / 4096, 3), round(ny / 4096, 3), round(nz / 4096, 3)]
                             if uv:
                                 U += [round((uv[k][0] + .5) / tw, 4),
                                       round((uv[k][1] + .5) / th, 4)]
@@ -972,10 +973,8 @@ def api_global3d(dat):
     # posa di riposo nello spazio modello, quindi la trasformazione osso va
     # applicata come DELTA rispetto a una bind pose ancora da identificare.
     # Le anteprime restano statiche (rese gia' buone); vedi docs/FORMATS.md.
-    def pose(lod_bytes):
-        return _pose_turret(lod_bytes)
-
-    out = _build_3d(models, tims, pose=pose)
+    # the parts are placed as the game places them (tb_lod.placed): no hand-made pose any more
+    out = _build_3d(models, tims)
     _3D_CACHE[key] = out
     return out
 
