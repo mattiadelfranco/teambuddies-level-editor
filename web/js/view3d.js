@@ -4,7 +4,7 @@
 // them (server: tb_lod.placed), turned by the instance's +14 (instYaw), and the
 // screen's x flipped (vp) so the view is the game's way round.
 import { store } from './store.js';
-import { items, moveItem, heightAt } from './items.js';
+import { items, moveItem, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
 import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
@@ -34,6 +34,17 @@ function saveCam() {
 }
 export function rotateCam(d) { E3.cam.yaw -= d; saveCam(); }   // the view is turned the game's way round (vp)
 export function gameCam() { E3.cam.yaw = Math.PI; E3.cam.pitch = 0.85; saveCam(); }
+
+// moving around the map without the minimap: the arrow keys slide the view (along the screen, as far as the zoom
+// shows), Q / E turn it, + / - zoom (main.js calls these in 3D)
+export function slideCam(right, fwd) {
+  const cam = E3.cam, k = cam.dist * 0.08;
+  if (!E3.right || !E3.fwd) return;
+  const fx = E3.fwd[0], fz = E3.fwd[2], fl = Math.hypot(fx, fz) || 1;
+  cam.tx = Math.max(0, Math.min(64, cam.tx + (E3.right[0] * right + fx / fl * fwd) * k));
+  cam.tz = Math.max(0, Math.min(64, cam.tz + (E3.right[2] * right + fz / fl * fwd) * k));
+}
+export function zoomCam(f) { E3.cam.dist = Math.max(4, Math.min(160, E3.cam.dist * f)); saveCam(); }
 
 // ---------------------------------------------------------------- setup ----
 export function init3d(canvas, statusPos) {
@@ -453,9 +464,8 @@ function render() {
     }
   }
   // gizmos
-  const sel = store.sel;
   for (const it of list) {
-    const isSel = sel && sel.k === it.k && sel.i === it.i;
+    const isSel = isSelected(it);
     if (it.k === 's0') {
       const tc = TCOLS[it.i % TCOLS.length];
       // the pad's square as the game has it: one tile around its centre (what a unit or crate must be on),
@@ -524,10 +534,9 @@ function render() {
       drawMesh(E3.gizmo.cone, tx, heightAt(tx, tz), tz, 0, rgb, null, true);
     }
   }
-  // selection beacon
-  if (sel) {
-    const it = list.find(o => o.k === sel.k && o.i === sel.i);
-    if (it) {
+  // selection beacon (each selected item)
+  for (const it of list) {
+    if (isSelected(it)) {
       const y = heightAt(it.tx, it.tz);
       drawMesh(E3.gizmo.box, it.tx, y, it.tz, 0, [1, 1, 1, 0.35], null, false);
       gl.depthMask(false);
@@ -550,6 +559,12 @@ function render() {
     gl.depthMask(false);
     drapedQuadRect(x0, z0, x1, z1,
       TL.T.mode === 'copy' ? [0, 0.82, 0.83, 0.3] : [1, 1, 1, 0.25]);
+    gl.depthMask(true);
+  }
+  if (E3.selA && E3.selB) {   // the Select tool's rectangle (Shift+drag from empty ground)
+    gl.depthMask(false);
+    drapedQuadRect(Math.min(E3.selA[0], E3.selB[0]), Math.min(E3.selA[1], E3.selB[1]),
+      Math.max(E3.selA[0], E3.selB[0]), Math.max(E3.selA[1], E3.selB[1]), [0.55, 0.75, 1, 0.3]);
     gl.depthMask(true);
   }
   drawMinimap();
@@ -673,7 +688,7 @@ function input() {
   c.addEventListener('mousedown', e => {
     const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     sx = mx; sy = my; moved = 0;
-    if (e.button === 1 || e.shiftKey) { mode = 'pan'; return; }
+    if (e.button === 1) { mode = 'pan'; return; }
     if (e.button === 2) {
       if (CAT.pending) { CAT.cancel(); return; }   // right-click stops placing
       mode = 'orbit'; return;
@@ -725,12 +740,25 @@ function input() {
       return;
     }
     const it = pick3(mx, my);
-    if (it) {
+    if (it && e.shiftKey) {           // Shift+click: in or out of the selection
+      store.apply(() => toggleSelected(it), 'select');
+    } else if (it && isSelected(it) && store.group.length > 1) {   // one of several: they all move
+      const py = it.k === 'in' ? (it.alt || 0) / 8 : heightAt(it.tx, it.tz);
+      const g0 = groundHit(mx, my, c.clientWidth, c.clientHeight, py);
+      if (g0) {
+        mode = 'gmove';
+        store.beginGesture();
+        E3.drag = { group: selectionStart(), g0, py };
+      }
+    } else if (it) {
       mode = 'move';
       store.beginGesture();           // one undo step per marker drag
       E3.drag = { it, py: it.k === 'in' ? (it.alt || 0) / 8 : heightAt(it.tx, it.tz) };
-      store.apply(s => { s.sel = { k: it.k, i: it.i }; }, 'select');
-    } else mode = 'orbit';
+      store.apply(s => { s.sel = { k: it.k, i: it.i }; s.group = []; }, 'select');
+    } else if ((e.shiftKey || e.altKey) && store.tool === 'select') {   // Shift+drag from empty ground: select what is in the rectangle
+      const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
+      if (g && isFinite(g[0])) { mode = 'selbox'; E3.selY = heightAt(g[0], g[1]); E3.selA = g; E3.selB = g; E3.selAdd = false; }
+    } else mode = 'pan';              // dragging the ground moves over the map (right button: turns it)
   });
   window.addEventListener('mousemove', e => {
     if (!E3.on || !E3.vp || !E3.tanF) return;
@@ -757,6 +785,19 @@ function input() {
     if (mode === 'tilerect') {
       const g = groundHit(mx, my, c.clientWidth, c.clientHeight, E3.rectY);
       if (g && isFinite(g[0])) E3.rectB = g;
+      return;
+    }
+    if (mode === 'selbox') {
+      const g = groundHit(mx, my, c.clientWidth, c.clientHeight, E3.selY);
+      if (g && isFinite(g[0])) E3.selB = [Math.max(0, Math.min(64, g[0])), Math.max(0, Math.min(64, g[1]))];
+      return;
+    }
+    if (mode === 'gmove' && E3.drag) {
+      const g = groundHit(mx, my, c.clientWidth, c.clientHeight, E3.drag.py);
+      if (g && isFinite(g[0])) {
+        const d = E3.drag;
+        store.apply(() => moveSelectionBy(d.group, (g[0] - d.g0[0]) * 8, (g[1] - d.g0[1]) * 8));
+      }
       return;
     }
     if (!mode) return;
@@ -796,8 +837,20 @@ function input() {
       mode = null;
       return;
     }
-    if (mode === 'move') store.endGesture();
-    if (mode === 'orbit' && moved < 5 && E3.on && e.target === c) {
+    if (mode === 'selbox') {
+      const a = E3.selA, b = E3.selB;
+      E3.selA = E3.selB = null;
+      mode = null;
+      if (a && b) {
+        let n = 0;
+        store.apply(() => { n = selectRect(a[0] * 8, a[1] * 8, b[0] * 8, b[1] * 8, e.shiftKey, store.view.layers.obj); }, 'select');
+        store.say(n ? `${n} selected: drag one to move them all, or use Duplicate / Delete in the Inspector` : 'nothing in the rectangle');
+      }
+      return;
+    }
+    if (mode === 'move' || mode === 'gmove') store.endGesture();
+    if (mode === 'pan' && moved < 5 && E3.on && e.target === c && store.sel) store.apply(() => clearSelection(), 'select');
+    if (mode === 'pan' && moved < 5 && E3.on && e.target === c) {
       const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
       const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
       if (g) {
@@ -810,6 +863,11 @@ function input() {
       }
     }
     mode = null; E3.drag = null;
+  });
+  c.addEventListener('dblclick', e => {   // double-click on the ground: the view goes there
+    const r = c.getBoundingClientRect();
+    const g = groundHit(e.clientX - r.left, e.clientY - r.top, c.clientWidth, c.clientHeight);
+    if (g && isFinite(g[0])) { E3.cam.tx = Math.max(0, Math.min(64, g[0])); E3.cam.tz = Math.max(0, Math.min(64, g[1])); }
   });
   c.addEventListener('wheel', e => {
     e.preventDefault();
