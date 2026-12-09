@@ -9,6 +9,7 @@ import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
 import * as AI from './aiwalk.js';
 import { PA, setRect } from './playarea.js';
+import { openFor } from './ctxmenu.js';
 
 const W = 512;
 const SEC_COLORS = ['#ff4757', '#ffa502', '#2ed573', '#1e90ff', '#e84393',
@@ -305,7 +306,10 @@ export function init2d(canvas, statusPos, tipEl) {
 
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
-    if (CAT.pending) CAT.cancel();    // right-click stops placing
+    if (CAT.pending) { CAT.cancel(); return; }   // right-click stops placing
+    if (store.tool !== 'select') return;
+    const [wx, wz] = evtWorld(e);
+    openFor(e.clientX, e.clientY, pick(wx, wz));   // what can be done to it
   });
 
   cv.addEventListener('mousedown', e => {

@@ -9,6 +9,7 @@ import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
+import { openFor } from './ctxmenu.js';
 
 const TCOLS = [[231, 76, 60], [52, 152, 219], [46, 204, 113], [241, 196, 15],
   [155, 89, 182], [230, 126, 34], [26, 188, 156], [149, 165, 166]];
@@ -849,6 +850,10 @@ function input() {
       return;
     }
     if (mode === 'move' || mode === 'gmove') store.endGesture();
+    if (mode === 'orbit' && e.button === 2 && moved < 5 && E3.on && e.target === c && store.tool === 'select') {
+      const r = c.getBoundingClientRect();   // a right-click that did not turn the view: the marker's menu
+      openFor(e.clientX, e.clientY, pick3(e.clientX - r.left, e.clientY - r.top));
+    }
     if (mode === 'pan' && moved < 5 && E3.on && e.target === c && store.sel) store.apply(() => clearSelection(), 'select');
     if (mode === 'pan' && moved < 5 && E3.on && e.target === c) {
       const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;

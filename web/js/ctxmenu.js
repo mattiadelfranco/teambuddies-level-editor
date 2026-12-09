@@ -1,0 +1,75 @@
+// Right-click on a marker (2D and 3D): a menu with what can be done to it, or to everything selected when it is one of
+// them; on empty ground, the selection's own entries.
+import { store } from './store.js';
+import * as It from './items.js';
+
+let el = null;
+
+export function closeMenu() { if (el) { el.remove(); el = null; } }
+
+function show(x, y, entries) {
+  closeMenu();
+  el = document.createElement('div');
+  el.className = 'ctxmenu';
+  for (const e of entries) {
+    if (e === '-') { el.appendChild(document.createElement('hr')); continue; }
+    const b = document.createElement('button');
+    b.textContent = e.label;
+    if (e.danger) b.className = 'danger';
+    b.onclick = ev => { ev.stopPropagation(); closeMenu(); e.run(); };
+    el.appendChild(b);
+  }
+  document.body.appendChild(el);
+  const r = el.getBoundingClientRect();
+  el.style.left = Math.min(x, innerWidth - r.width - 6) + 'px';
+  el.style.top = Math.min(y, innerHeight - r.height - 6) + 'px';
+}
+
+window.addEventListener('mousedown', e => { if (el && !el.contains(e.target)) closeMenu(); }, true);
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+window.addEventListener('blur', closeMenu);
+
+const say = err => { if (err) store.say(err); };
+
+function del() {
+  const list = It.selection();
+  if (list.some(s => s.k === 's0') && !confirm(list.length > 1
+    ? `Delete ${list.length} items, pads among them? Teams are bound to pad order.`
+    : 'Delete this pad? Teams are bound to pad order — prefer deleting the last one.')) return;
+  let err;
+  store.apply(() => { err = It.deleteSelection(); });
+  say(err);
+}
+
+// the items like this one: the same kind, and the same model / unit type / turret type
+function likeThis(it) {
+  const st = store.ed;
+  const key = o => o.k === 'in' ? st.inst[o.i][0] : o.k === 's6' ? st.s6.records[o.i][0] : o.k === 'tr' ? st.extra[o.i][5] : 0;
+  const k = key(it);
+  return It.items().filter(o => o.k === it.k && key(o) === k && (o.k !== 'in' || store.view.layers.obj));
+}
+
+// x, y: the page position of the click; it: the item under it (null: empty ground)
+export function openFor(x, y, it) {
+  if (it && !It.isSelected(it)) store.apply(s => { s.sel = { k: it.k, i: it.i }; s.group = []; }, 'select');
+  const n = It.selection().length;
+  const what = n > 1 ? ` (${n})` : '';
+  const entries = [];
+  if (n) {
+    entries.push({ label: '⧉ Duplicate' + what, run: () => store.apply(() => It.duplicateSelection()) });
+    entries.push({ label: '🗑 Delete' + what, danger: true, run: del });
+    entries.push('-');
+  }
+  if (it) {
+    const like = likeThis(it);
+    if (like.length > 1)
+      entries.push({ label: `Select all like this (${like.length})`, run: () => store.apply(s => {
+        s.group = like.map(o => ({ k: o.k, i: o.i })); s.sel = { k: it.k, i: it.i };
+      }, 'select') });
+  }
+  if (n) entries.push({ label: 'Deselect', run: () => store.apply(() => It.clearSelection(), 'select') });
+  if (!entries.length) return false;
+  if (entries[entries.length - 1] === '-') entries.pop();
+  show(x, y, entries);
+  return true;
+}
