@@ -131,6 +131,9 @@ def import_(path):
         open(os.path.join(dst, n), "wb").write(b)
     json.dump(manifest, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     level_files(entry)   # the 7 files the game reads are all there
+    if isinstance(manifest.get("zones"), list):   # its crate zones' settings back into the edit's LEVELS.BIN
+        import editor_server
+        editor_server.apply_zonecfg(int(entry) - 512, [list(map(int, r)) for r in manifest["zones"]])
     return {"entry": entry, "manifest": manifest, "kept": kept}
 
 
@@ -225,6 +228,10 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2
+    zones = zone_rows(entry) if not folder.startswith(BIND) else None
+    if zones is not None:   # format 2: the crate zones' own settings (the base map's LEVELS.BIN row block)
+        manifest["zones"] = zones
+        manifest["format"] = 2
     if isinstance(saved.get("made_from"), int):   # the game's level it was made from (a story level: not its base)
         manifest["made_from"] = saved["made_from"]
     if "battles" in manifest:
@@ -269,6 +276,28 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     if not folder.startswith(BIND):   # the next export (and the launcher's Edit) knows it as this package
         json.dump(manifest, open(os.path.join(folder, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     return {"ok": True, "path": out_path, "bytes": os.path.getsize(out_path), "manifest": manifest, "warnings": warnings}
+
+
+def _levels_rows(path, mission):
+    """the crate zones' settings of a mission (= BATTLE SELECT map) in a LEVELS.BIN: its rows of 10 ints"""
+    lv = open(path, "rb").read()
+    nrec = struct.unpack_from("<H", lv, 0)[0]
+    tab = 4 + nrec * 0x80
+    n1, n2 = struct.unpack_from("<II", lv, tab)
+    t3 = tab + 12 + n1 * 28 + n2 * 4
+    cnt, start = struct.unpack_from("<II", lv, 4 + mission * 0x80 + 0x74)
+    return [list(struct.unpack_from("<4I2i4I", lv, t3 + (start + k) * 40)) for k in range(min(cnt, 255))]
+
+
+def zone_rows(entry):
+    """the level's own crate zone settings ("zones" in the manifest): the rows of LEVELS.BIN for its map when the edit
+    changed them, else None (the base map's)"""
+    n = int(entry) - 512
+    mod = os.path.join(MODS, "0955", "LEVELS.BIN")
+    if not os.path.exists(mod):
+        return None
+    rows = _levels_rows(mod, n)
+    return rows if rows != _levels_rows(os.path.join(BIND, "0955", "LEVELS.BIN"), n) else None
 
 
 def free_id(want, folder):

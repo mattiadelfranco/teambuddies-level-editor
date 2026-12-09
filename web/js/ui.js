@@ -514,11 +514,6 @@ function zoneInspector(F, note, zi) {
   note.style.color = '';
   note.textContent = 'Each crate falls on a random spot of the zone (its tiles). The computer\'s buddies go to the '
     + 'nearest zone that has crates. The game keeps at most 40 crates on the map in all.';
-  if (cfg.map && cfg.map.entry) {   // the PC port's launcher: where the zones are counts, their timing not yet
-    note.style.color = '#ffd166';
-    note.textContent += ' PC game: where the zone is works; how many crates and how often is not applied yet — '
-      + 'it plays with the base map\'s timing for now.';
-  }
   const num = (id, lo, hi) => { const n = parseFloat($(id).value); return isNaN(n) ? lo : Math.max(lo, Math.min(hi, n)); };
   const read = () => {
     const r = new Array(10).fill(0);
