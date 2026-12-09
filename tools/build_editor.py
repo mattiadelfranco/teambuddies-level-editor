@@ -8,7 +8,7 @@ import struct, glob, os, sys, json, subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 VIEWER = os.path.join(DATA, "viewer.html")
 OUT = os.path.join(DATA, "editor.html")
@@ -50,7 +50,7 @@ EXTRA_VANILLA = [113, 116, 117, 121, 122, 123, 124, 125, 127, 128, 129, 133]
 def parse_extra(folder):
     """s0/s6 del PLD + lista extra e istanze del PND per un livello (da mods/ se presente)."""
     entry = os.path.basename(folder)
-    mod = os.path.join(DATA, "mods", entry)
+    mod = os.path.join(MODS, entry)
     is_mod = os.path.isdir(mod)
     if is_mod:
         folder = mod
@@ -120,7 +120,6 @@ def parse_extra(folder):
 # grounds_vanilla conserva i render originali per il ripristino
 GR = os.path.join(DATA, "grounds")
 GRV = os.path.join(DATA, "grounds_vanilla")
-MODS = os.path.join(DATA, "mods")
 if not os.path.isdir(GRV):
     import shutil
     shutil.copytree(GR, GRV)
@@ -151,7 +150,7 @@ for folder in sorted(glob.glob(os.path.join(BIND, "*"))):
 # config casse per-zona (LEVELS.BIN, BIND 0955 - versione moddata se presente):
 # per missione (= entry-512) la lista di voci 40B [t0,t1,i0,i1,g0,g1,r0,r1,a0,a1];
 # le zone s3 oltre il count girano coi default del motore (funzionanti)
-_lvp = os.path.join(DATA, "mods/0955/LEVELS.BIN")
+_lvp = os.path.join(MODS, "0955/LEVELS.BIN")
 if not os.path.exists(_lvp):
     _lvp = os.path.join(DATA, "dat_estratto/bind/0955/LEVELS.BIN")
 _lv = open(_lvp, "rb").read()
@@ -172,7 +171,7 @@ for _m in range(_nrec):
 # nello spazio-180); nomi set dai file compagni N_BT_*.BIN, nomi toy IT da
 # toy_names_it.txt (estratti dalla entry DAT 0016)
 import re as _re
-_c53 = os.path.join(DATA, "mods/0953")
+_c53 = os.path.join(MODS, "0953")
 if not os.path.isdir(_c53):
     _c53 = os.path.join(DATA, "dat_estratto/bind/0953")
 RECIPES = {}
@@ -196,7 +195,7 @@ for _ln in open(os.path.join(DATA, "toy_names_it.txt")):
         TOYNAMES[int(_m2.group(1))] = _m2.group(2).strip()
 
 # numero team per missione (entry 0956, moddata se presente)
-_p56 = os.path.join(DATA, "mods/0956.bin")
+_p56 = os.path.join(MODS, "0956.bin")
 if not os.path.exists(_p56):
     _p56 = os.path.join(DATA, "dat_estratto/raw/0956.bin")
 _d56 = open(_p56, "rb").read()

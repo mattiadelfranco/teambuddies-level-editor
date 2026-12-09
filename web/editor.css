@@ -166,3 +166,6 @@ dialog.xdlg::backdrop { background: rgba(0, 0, 0, .55); }
 .xdlg select { max-width: 190px; }
 .xdlg menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 14px 0 0; }
 .xdlg button.primary { background: #2563eb; border-color: #2563eb; }
+
+/* the launcher's editor: the custom map's name in place of the level list */
+#mapname { font-weight: 600; margin-left: 8px; white-space: nowrap; }

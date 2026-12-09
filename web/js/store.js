@@ -253,7 +253,8 @@ export const store = {
         }).catch(() => {});
         if (r.mission.cresciuto) this.say('⚠ ' + r.mission.nota);
       }
-      this.say('✓ saved to mods/' + this.entry + (r.recipes ? ' (+recipe set ' + r.recipes.set + ')' : ''));
+      this.say(r.exported ? '✓ saved: ' + r.exported.manifest.name + ' is in the game (Maps, BATTLE SELECT)'
+        : '✓ saved to mods/' + this.entry + (r.recipes ? ' (+recipe set ' + r.recipes.set + ')' : ''));
       // reload from disk so the baseline matches what was written
       this.lvl = await api.level(this.entry);
       ed.hm.set(b64i16(this.lvl.hm));     // keep the shared references alive

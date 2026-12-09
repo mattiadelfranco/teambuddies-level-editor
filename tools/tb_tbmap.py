@@ -36,10 +36,9 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
-MODS = os.path.join(DATA, "mods")
-EXPORT = os.path.join(DATA, "export")
+EXPORT = os.path.join(CACHE, "export")
 MODES = ("deathmatch", "bombball", "domination", "capture")
 MAX_SONG_BYTES = 24 << 20   # music.mp3, at most: room for the level in the port's 32 MB package (MAX_PACKAGE_BYTES)
 ORDER = (".TIM", "TIM.BND", "MDL.BND", ".PLD", ".PND", ".CL2", ".PTH")   # the order the game reads them in
@@ -119,7 +118,7 @@ def import_(path):
     if os.path.isdir(dst):
         if saved_manifest(entry).get("id") == manifest.get("id"):
             return {"entry": entry, "manifest": manifest, "kept": ""}   # this package's own edit: left as it is
-        kept = os.path.join(DATA, "mods-kept", entry + "-" + time.strftime("%Y%m%d-%H%M%S"))
+        kept = os.path.join(CACHE, "mods-kept", entry + "-" + time.strftime("%Y%m%d-%H%M%S"))
         os.makedirs(os.path.dirname(kept), exist_ok=True)
         os.replace(dst, kept)
     os.makedirs(os.path.join(dst, "textures") if pics else dst, exist_ok=True)
@@ -270,7 +269,54 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     return {"ok": True, "path": out_path, "bytes": os.path.getsize(out_path), "manifest": manifest, "warnings": warnings}
 
 
+def free_id(want, folder):
+    """want, or want-2, want-3...: an id no package in folder has yet"""
+    taken = set()
+    if folder and os.path.isdir(folder):
+        for f in os.listdir(folder):
+            if f.lower().endswith(".tbmap"):
+                try:
+                    taken.add(package_id(os.path.join(folder, f)))
+                except Exception:
+                    pass
+    mod_id, k = want, 1
+    while mod_id in taken:
+        k += 1
+        mod_id = f"{want}-{k}"
+    return mod_id
+
+
+def new(entry, name="", author="", out_dir=None):
+    """A new custom map from one of the game's maps: a copy of that map (the game's files stay as they are) under a
+    new id, exported at once as a package into out_dir (the port's maps folder) so the launcher lists it. Returns
+    export()'s result."""
+    entry = str(entry).zfill(4)
+    if not 0 <= int(entry) - 512 <= 45:
+        raise ValueError(f"level {entry} is not one of the game's BATTLE SELECT maps (entries 0512-0557)")
+    dst = os.path.join(MODS, entry)
+    if os.path.exists(dst):
+        shutil.rmtree(dst)   # this folder holds one map: a new one starts from the game's files
+    edit_folder(entry)
+    name = name.strip() or level_files(entry)[1][3].rsplit(".", 1)[0].title() + " custom"
+    author = author.strip() or "unknown"
+    out_dir = out_dir or PORT_MAPS or EXPORT
+    mod_id = free_id(f"{slug(author)}.{slug(name)}", out_dir)
+    json.dump({"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": int(entry) - 512},
+              open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    return export(entry, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
+
+
 def main(argv):
+    if len(argv) >= 3 and argv[1] == "--new":
+        p = argparse.ArgumentParser(prog="tb_tbmap.py --new")
+        p.add_argument("entry")
+        p.add_argument("--name", default="")
+        p.add_argument("--author", default="")
+        a = p.parse_args(argv[2:])
+        r = new(a.entry, a.name, a.author)
+        print(str(a.entry).zfill(4))
+        print("wrote", r["path"], file=sys.stderr)
+        return
     if len(argv) == 3 and argv[1] == "--import":
         r = import_(argv[2])
         print(r["entry"])

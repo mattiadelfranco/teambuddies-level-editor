@@ -18,9 +18,8 @@ import csv, os, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
-MODS = os.path.join(DATA, "mods")
 MANIFEST = os.path.join(DATA, "dat_estratto/manifest.tsv")
 
 

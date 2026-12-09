@@ -1,4 +1,5 @@
 import { store } from './store.js';
+import { api, cfg } from './api.js';
 import { init2d, draw, loadGround, reloadGround } from './view2d.js';
 import * as V3 from './view3d.js';
 import { initUI, setViewButtons, setTool } from './ui.js';
@@ -108,13 +109,29 @@ async function boot() {
   });
 
   setMode('2d');
-  // ?level=NNNN (the launcher's Edit on a map) opens that level
+  try { Object.assign(cfg, await api.config()); } catch (e) {}
+  // the PC port's launcher: no ISO to build, the package goes to the game
+  if (cfg.port) $('build').style.display = 'none';
+  if (cfg.map && cfg.map.entry) {   // one custom map, chosen in the launcher: no other level to pick or change
+    const base = store.cat.levels.find(l => l.entry === cfg.map.entry);
+    sel.style.display = 'none';
+    const t = document.createElement('span');
+    t.id = 'mapname';
+    t.textContent = (cfg.map.name || 'Custom map') + (base ? '  ·  made from ' + base.name : '');
+    sel.after(t);
+    document.title = (cfg.map.name || 'Custom map') + ' — Team Buddies map editor';
+    $('save').textContent = '💾 Save map';
+    $('save').title = 'Save the map: it is in the game at once (Maps, BATTLE SELECT)';
+    $('export').textContent = '⚙ Map settings';
+    $('export').title = 'Name, battles, music, crates and loading picture of this custom map';
+    await store.load(cfg.map.entry);
+    return;
+  }
+  // ?level=NNNN opens that level
   const want = new URLSearchParams(location.search).get('level');
   const first = store.cat.levels.find(l => l.entry === want) || store.cat.levels[0];
-  if (want && first.entry === want) { const sel = document.getElementById('level'); if (sel) sel.value = want; }
+  if (want && first.entry === want) sel.value = want;
   await store.load(first.entry);
-  // for the PC port's launcher: no ISO to build, the package goes to the game
-  try { const c = await (await fetch('/api/config')).json(); if (c.port) document.getElementById('build').style.display = 'none'; } catch (e) {}
 }
 
 boot().catch(e => {

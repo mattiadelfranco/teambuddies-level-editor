@@ -12,6 +12,11 @@ function cached(url) {
   return cache.get(url);
 }
 
+// the launcher's editor: this page's session (from /api/config), sent with every change so a page left open from a map
+// that is no longer open can't write into the one that is
+export const cfg = { session: '', map: null, port: false };
+const withSession = o => Object.assign({ session: cfg.session }, o);
+
 export const api = {
   levels: () => j('/api/levels'),
   catalogs: () => j('/api/catalogs'),
@@ -20,9 +25,11 @@ export const api = {
   models3d: entry => cached('/api/3d/' + entry),
   global3d: dat => cached('/api/global3d/' + dat),
   groundUrl: entry => '/ground3d/' + entry + '.png?v=' + Date.now(),
-  save: (entry, edits) => j('/api/save', { method: 'POST', body: JSON.stringify({ entry, edits }) }),
+  save: (entry, edits) => j('/api/save', { method: 'POST', body: JSON.stringify(withSession({ entry, edits })) }),
+  importCell: body => j('/api/import_cell', { method: 'POST', body: JSON.stringify(withSession(body)) }),
+  config: () => j('/api/config'),
   build: () => j('/api/build', { method: 'POST', body: '{}' }),
-  exportTbmap: opts => j('/api/export_tbmap', { method: 'POST', body: JSON.stringify(opts) }),
+  exportTbmap: opts => j('/api/export_tbmap', { method: 'POST', body: JSON.stringify(withSession(opts)) }),
 };
 
 export function b64i16(s) {
