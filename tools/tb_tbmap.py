@@ -365,7 +365,9 @@ def new(entry, name="", author="", out_dir=None):
         pads = for_battles(dst)
         man.update(base=STORY_BASE, battles=[{"type": "deathmatch", "players": max(2, pads)}], made_from=n)
     json.dump(man, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-    return export(base, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
+    r = export(base, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
+    r["entry"] = base   # the level the editor opens: the base map's entry, where the map is
+    return r
 
 
 def main(argv):
@@ -376,7 +378,7 @@ def main(argv):
         p.add_argument("--author", default="")
         a = p.parse_args(argv[2:])
         r = new(a.entry, a.name, a.author)
-        print(str(a.entry).zfill(4))
+        print(r["entry"])
         print("wrote", r["path"], file=sys.stderr)
         return
     if len(argv) == 3 and argv[1] == "--import":
