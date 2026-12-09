@@ -1181,7 +1181,10 @@ class H(BaseHTTPRequestHandler):
             return self._json({"port": bool(PORT_MAPS)})
         if self.path.startswith("/api/tbmap/"):   # the package this level was imported from / exported as ({} none)
             entry = self.path.split("/")[-1]
-            return self._json(tb_tbmap.saved_manifest(entry) if entry.isdigit() else {})
+            if not entry.isdigit():
+                return self._json({})
+            # hasSong: the level's folder has its own music.mp3 (the Export dialog says so)
+            return self._json(dict(tb_tbmap.saved_manifest(entry), hasSong=tb_tbmap.has_song(entry)))
         if self.path in ("/", "/editor"):
             return self._file(os.path.join(WEB, "index.html"))
         if self.path.startswith(("/js/", "/css/")) or self.path == "/editor.css":
@@ -1291,10 +1294,12 @@ class H(BaseHTTPRequestHandler):
             elif self.path == "/api/export_tbmap":
                 # the level as a .tbmap for the PC port (tb_tbmap.py); TB_PORT_MAPS: the port's maps/ folder, where a
                 # copy goes too
-                if "battles" in body:   # the Export dialog: format 2's settings first (tbmap.json, loading.png)
+                if "battles" in body:   # the Export dialog: format 2's settings first (tbmap.json, loading.png, music.mp3)
                     tb_tbmap.settings(str(body["entry"]), body,
                                       base64.b64decode(body["loading"]) if body.get("loading") else None,
-                                      bool(body.get("loadingClear")))
+                                      bool(body.get("loadingClear")),
+                                      base64.b64decode(body["song"]) if body.get("song") else None,
+                                      bool(body.get("songClear")))
                 r = tb_tbmap.export(str(body["entry"]), None, body.get("name", ""), body.get("author", ""),
                                     body.get("version", ""), body.get("id", ""), body.get("modes") or [],
                                     body.get("description", ""))

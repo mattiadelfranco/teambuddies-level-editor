@@ -643,6 +643,9 @@ async function exportDialog() {
     <h4>Music</h4>
     <select name="music"><option value="">the base map's</option>${MUSIC.map((m, i) =>
       `<option value="${i}"${saved.music === i ? ' selected' : ''}>${m}</option>`).join('')}</select>
+    <div class="xrow">its own song (MP3, played in place of the track above)${saved.hasSong ? ' <small>it has one</small>' : ''}</div>
+    <input type="file" name="song" accept=".mp3,audio/mpeg">
+    <label class="xchk"><input type="checkbox" name="song_clear"> remove the song it has</label>
     <h4><label class="xchk"><input type="checkbox" name="crates_on"${crates ? ' checked' : ''}> Crates of its own</label>
       <small>in place of the TOYS row's choice</small></h4>
     <div class="xcrates">${[0, 1, 2, 3, 4, 5].map(i => `<div class="xrow">${i + 1}
@@ -672,9 +675,13 @@ async function exportDialog() {
     id: saved.id || '', battles, music: f.music.value === '' ? null : +f.music.value,
     crates: f.crates_on.checked ? [0, 1, 2, 3, 4, 5].map(i => [+f['cn_' + i].value, +f['cm_' + i].value]) : null,
     loadingClear: f.loading_clear.checked,
+    songClear: f.song_clear.checked,
   };
   const file = f.loading.files && f.loading.files[0];
   if (file) opts.loading = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(file); });
+  const song = f.song.files && f.song.files[0];
+  if (song && song.size > 24 * 1024 * 1024) { store.say('EXPORT ERROR: the song is ' + Math.round(song.size / 1048576) + ' MB, at most 24 MB'); return; }
+  if (song) opts.song = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(song); });
   localStorage.setItem('tbmapName:' + store.entry, opts.name);
   localStorage.setItem('tbmapAuthor', opts.author);
   store.say('exporting .tbmap…');
