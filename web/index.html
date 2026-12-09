@@ -185,6 +185,20 @@
     </section>
 
     <section id="tab-level" class="tab">
+      <h3>Play area <span class="hint">make the map smaller</span></h3>
+      <div class="hint">Drag a rectangle on the 2D map: the part you keep. Around it the ground drops into a pit (or
+        rises into a wall), what stands there is taken away and the pads, bases and crate zones come inside. The map stays 64 x 64 tiles
+        (the game's size); Save map makes the walls so nobody can leave.</div>
+      <div class="row">
+        <button id="pa-draw">▭ Draw the play area</button>
+        <span id="pa-size" class="hint"></span>
+      </div>
+      <div class="row">
+        <label>Around it</label>
+        <select id="pa-border"><option value="pit">a pit</option><option value="wall">a wall</option></select>
+        <label class="xchk"><input type="checkbox" id="pa-centre"> move it to the middle</label>
+      </div>
+      <div class="row"><button id="pa-apply" class="danger" disabled>✂ Cut away the rest</button></div>
       <h3>Mission</h3>
       <div class="row">
         <label>Teams</label>

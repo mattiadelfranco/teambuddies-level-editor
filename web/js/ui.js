@@ -8,6 +8,7 @@ import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
 import * as IM from './atlasimport.js';
 import * as AI from './aiwalk.js';
+import * as PAREA from './playarea.js';
 
 const $ = id => document.getElementById(id);
 const isAuto = name => /auto/i.test(name || '');
@@ -151,6 +152,27 @@ export function initUI(onViewMode) {
   $('v3d').onclick = () => onViewMode('3d');
 
   // tools + brush sub-bar
+  // play area (playarea.js): drawn in the 2D view
+  const paSync = () => {
+    const r = PAREA.PA.rect;
+    $('pa-size').textContent = PAREA.PA.drawing ? 'drag on the 2D map…' : r ? `${r[2] - r[0]} x ${r[3] - r[1]} tiles` : '';
+    $('pa-apply').disabled = !r;
+    $('pa-draw').classList.toggle('on', PAREA.PA.drawing);
+  };
+  $('pa-draw').onclick = () => {
+    PAREA.PA.drawing = !PAREA.PA.drawing;
+    if (PAREA.PA.drawing) { onViewMode('2d'); setTool('select'); }
+    paSync();
+    store.emit('view');
+  };
+  $('pa-border').onchange = e => { PAREA.PA.border = e.target.value; };
+  $('pa-centre').onchange = e => { PAREA.PA.centre = e.target.checked; };
+  $('pa-apply').onclick = () => {
+    try { store.say(PAREA.apply()); } catch (e) { store.say('PLAY AREA: ' + e.message); }
+    PAREA.PA.rect = null;
+    store.emit('playarea');
+  };
+  store.onChange(what => { if (what === 'playarea' || what === 'level') { if (what === 'level') PAREA.PA.rect = null; paSync(); } });
   $('t_select').onclick = () => setTool('select');
   $('t_height').onclick = () => setTool('height');
   $('t_tiles').onclick = () => setTool('tiles');
