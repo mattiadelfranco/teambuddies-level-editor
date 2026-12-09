@@ -186,3 +186,5 @@ dialog.xdlg::backdrop { background: rgba(0, 0, 0, .55); }
 .ctxmenu button:hover { background: #343a46; }
 .ctxmenu button.danger { color: #ff8f8f; }
 .ctxmenu hr { border: 0; border-top: 1px solid #3a3f4a; margin: 3px 2px; }
+.qbtn { margin-left: 6px; }
+.qbtn.on { background: #3b6fe0; color: #fff; }

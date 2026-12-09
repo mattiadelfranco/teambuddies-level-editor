@@ -173,6 +173,9 @@ export function initUI(onViewMode) {
     store.emit('playarea');
   };
   store.onChange(what => { if (what === 'playarea' || what === 'level') { if (what === 'level') PAREA.PA.rect = null; paSync(); } });
+  // the top bar's quick placing (catalog.js armQuick): Team kit and Crate zone, one click on the map
+  $('q-kit').onclick = () => { setTool('select'); CAT.armQuick('kit'); };
+  $('q-zone').onclick = () => { setTool('select'); CAT.armQuick('zone'); };
   $('t_select').onclick = () => setTool('select');
   $('t_height').onclick = () => setTool('height');
   $('t_tiles').onclick = () => setTool('tiles');
@@ -221,25 +224,15 @@ export function initUI(onViewMode) {
     store.say(n ? `added ${n} × "${store.cat.statics[t]}" around the bases (owner's team via ENG patch). Drag to refine.`
                 : 'no BSE_* base in this level');
   };
-  $('cat-addteam').onclick = () => {
-    let parts;
-    store.apply(() => { parts = It.addTeam(); });
-    store.say(`new team ${store.ed.s0.length}: pad` + (parts.length ? ' + ' + parts.join(' + ') : '')
-      + ' cloned near the center — drag into place. Active only if the mission expects that many teams'
-      + ' (Level tab). Remember a nearby crate zone.');
-  };
+  $('cat-addteam').onclick = () => { setTool('select'); CAT.armQuick('kit'); };   // then a click on the map
   $('cat-addtp').onclick = () => {
     let i;
     store.apply(() => { i = It.addTeleportPair(256, 256); });
     store.say(`new teleport pair: entrance ${i} → exit ${i + 1}, both near the map center — `
       + 'drag them where you want (the arrow shows the link).');
   };
-  $('cat-addzone').onclick = () => {
-    let ok;
-    store.apply(() => { ok = It.addZone(); });
-    store.say(ok ? 'new crate zone (clone of zone 1): drag it NEAR the pad it should serve — delivery always goes to the nearest zone.'
-                 : 'level has no crate zones to clone');
-  };
+  $('cat-addzone').onclick = () => { setTool('select'); CAT.armQuick('zone'); };
+
 
   // level tab
   $('lv-teams').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8]
@@ -554,7 +547,7 @@ function refreshInspector() {
     const c = st.zcfg[sel.i];
     F.innerHTML = `<div class="hint">Crates: ${zoneCfgName(c)}</div>
       <div class="row"><select id="if-zpre">${Object.keys(ZONE_PRESETS)
-        .map(k => `<option>${k}</option>`).join('')}</select>
+        .map(k => `<option${zoneCfgName(c) === k ? ' selected' : ''}>${k}</option>`).join('')}</select>
       <button id="if-zapply">Apply</button></div>
       <div class="hint">Two independent drop streams: NORMAL crates and MEGA crates (big
         model, worth more). INITIAL crates land instantly at level start; then one crate
