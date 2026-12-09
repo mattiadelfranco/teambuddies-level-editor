@@ -52,6 +52,8 @@ export function items() {
 export function moveItem(it, wx, wz) {
   const st = store.ed;
   if (it.k === 's0') {   // the marker is the pad's centre, the record its corner (items)
+    wx = Math.max(16, Math.min(496, wx));   // its painted 4x4 block stays on the map (else the art is left out)
+    wz = Math.max(16, Math.min(496, wz));
     st.s0[it.i][0] = snapOdd(w2raw(wx - 4));
     st.s0[it.i][1] = snapOdd(w2raw(wz - 4));
   } else if (it.k === 'cz') {
