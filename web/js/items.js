@@ -378,3 +378,34 @@ export function deleteSelection() {
   setSelection([]);
   return notes.length ? [...new Set(notes)].join(' ') : null;
 }
+
+// ---- quick placing (B / C at the pointer, right-click on the ground): a team kit or a crate zone where you point ----
+// wx, wz: canvas world (512 units). The new pieces come out selected together, so one drag moves them all.
+export function addTeamAt(wx, wz) {
+  const st = store.ed, nInst = st.inst.length;
+  const parts = addTeam();
+  const all = items();
+  const pad = all.find(o => o.k === 's0' && o.i === st.s0.length - 1);
+  const dx = wx - pad.x, dz = wz - pad.z;
+  const made = [{ k: 's0', i: pad.i }];
+  for (let i = nInst; i < st.inst.length; i++) made.push({ k: 'in', i });
+  for (const s of made) {
+    const it = items().find(o => o.k === s.k && o.i === s.i);
+    moveItem(it, Math.max(8, Math.min(504, it.x + dx)), Math.max(8, Math.min(504, it.z + dz)));
+  }
+  store.group = made.length > 1 ? made : [];
+  store.sel = made[0];
+  return parts;
+}
+
+// a crate zone with the usual settings (3 crates at the start, then one every 150) at the pointer
+export function addZoneAt(wx, wz, preset) {
+  const st = store.ed;
+  if (!addZone()) return false;
+  const i = st.s3.length - 1;
+  moveItem({ k: 'cz', i }, wx, wz);
+  if (preset) { st.zcfg[i] = preset.slice(); st.zcfgTouched = true; }
+  store.group = [];
+  store.sel = { k: 'cz', i };
+  return true;
+}

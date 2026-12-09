@@ -1,6 +1,6 @@
 // Right-click on a marker (2D and 3D): a menu with what can be done to it, or to everything selected when it is one of
 // them; on empty ground, the selection's own entries.
-import { store } from './store.js';
+import { store, ZONE_PRESETS } from './store.js';
 import * as It from './items.js';
 
 let el = null;
@@ -49,8 +49,25 @@ function likeThis(it) {
   return It.items().filter(o => o.k === it.k && key(o) === k && (o.k !== 'in' || store.view.layers.obj));
 }
 
-// x, y: the page position of the click; it: the item under it (null: empty ground)
-export function openFor(x, y, it) {
+const STANDARD = 'standard (3 at start, every 150)';
+
+// quick placing at a ground point (canvas world): the team kit and a crate zone ready to play (also B / C)
+export function addKit(wx, wz) {
+  let parts;
+  store.apply(() => { parts = It.addTeamAt(wx, wz); });
+  store.say(`new team ${store.ed.s0.length}: pad` + (parts.length ? ' + ' + parts.join(' + ') : '')
+    + ' here, selected together: drag one to move the kit. The mission must expect that many teams (Level tab).');
+}
+export function addCrates(wx, wz) {
+  let ok;
+  store.apply(() => { ok = It.addZoneAt(wx, wz, ZONE_PRESETS[STANDARD]); });
+  store.say(ok ? 'new crate zone here (3 crates at the start, then one every 150): drag it near the pad it serves; its settings are in the Inspector.'
+               : 'this level has no crate zone to copy the shape of');
+}
+
+// x, y: the page position of the click; it: the item under it (null: empty ground); w: the ground point there
+// ([wx, wz] canvas world) for the placing entries
+export function openFor(x, y, it, w) {
   if (it && !It.isSelected(it)) store.apply(s => { s.sel = { k: it.k, i: it.i }; s.group = []; }, 'select');
   const n = It.selection().length;
   const what = n > 1 ? ` (${n})` : '';
@@ -68,6 +85,11 @@ export function openFor(x, y, it) {
       }, 'select') });
   }
   if (n) entries.push({ label: 'Deselect', run: () => store.apply(() => It.clearSelection(), 'select') });
+  if (!it && w) {
+    if (entries.length) entries.push('-');
+    entries.push({ label: '➕ Team kit here (pad + base + flag)   B', run: () => addKit(w[0], w[1]) });
+    entries.push({ label: '📦 Crate zone here   C', run: () => addCrates(w[0], w[1]) });
+  }
   if (!entries.length) return false;
   if (entries[entries.length - 1] === '-') entries.pop();
   show(x, y, entries);

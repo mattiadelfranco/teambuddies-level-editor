@@ -766,6 +766,7 @@ function input() {
     const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     if (E3.statusPos && e.target === c) {
       const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
+      if (g && isFinite(g[0])) store.mouse = [g[0] * 8, g[1] * 8];   // where B / C place
       if (g && isFinite(g[0])) E3.statusPos.textContent =
         `tile (${g[0].toFixed(2)}, ${g[1].toFixed(2)})  world (${(g[0] * 8).toFixed(0)}, ${(g[1] * 8).toFixed(0)})  h=${heightAt(g[0], g[1]).toFixed(1)}`;
       E3.brushPos = (store.tool === 'height' && g && isFinite(g[0])) ? g : null;
@@ -852,7 +853,9 @@ function input() {
     if (mode === 'move' || mode === 'gmove') store.endGesture();
     if (mode === 'orbit' && e.button === 2 && moved < 5 && E3.on && e.target === c && store.tool === 'select') {
       const r = c.getBoundingClientRect();   // a right-click that did not turn the view: the marker's menu
-      openFor(e.clientX, e.clientY, pick3(e.clientX - r.left, e.clientY - r.top));
+      const g = groundHit(e.clientX - r.left, e.clientY - r.top, c.clientWidth, c.clientHeight);
+      openFor(e.clientX, e.clientY, pick3(e.clientX - r.left, e.clientY - r.top),
+        g && isFinite(g[0]) ? [g[0] * 8, g[1] * 8] : null);
     }
     if (mode === 'pan' && moved < 5 && E3.on && e.target === c && store.sel) store.apply(() => clearSelection(), 'select');
     if (mode === 'pan' && moved < 5 && E3.on && e.target === c) {

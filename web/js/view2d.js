@@ -309,7 +309,7 @@ export function init2d(canvas, statusPos, tipEl) {
     if (CAT.pending) { CAT.cancel(); return; }   // right-click stops placing
     if (store.tool !== 'select') return;
     const [wx, wz] = evtWorld(e);
-    openFor(e.clientX, e.clientY, pick(wx, wz));   // what can be done to it
+    openFor(e.clientX, e.clientY, pick(wx, wz), [wx, wz]);   // what can be done to it, or to place there
   });
 
   cv.addEventListener('mousedown', e => {
@@ -391,6 +391,7 @@ export function init2d(canvas, statusPos, tipEl) {
   window.addEventListener('mousemove', e => {
     if (!store.lvl || store.view.mode !== '2d') return;
     const [wx, wz] = evtWorld(e);
+    if (e.target === cv) store.mouse = [wx, wz];   // where B / C place
     if (statusPos) statusPos.textContent =
       `tile (${(wx / 8).toFixed(2)}, ${(wz / 8).toFixed(2)})  world (${wx.toFixed(0)}, ${wz.toFixed(0)})  h=${heightAt(wx / 8, wz / 8).toFixed(1)}`;
     if (store.tool === 'height') {
