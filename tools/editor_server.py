@@ -110,20 +110,20 @@ def _pad_block(c):
 
 
 def _pad_center(c):
-    """Centro 2x2 della pedana: l'arte dipinta vera (quadrato colorato con
-    frecce baked, 4 orientazioni della stessa cella + clut squadra)."""
-    x, z = int(c[0] - 0.5), int(c[1] - 0.5)
-    return [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)]
+    """L'arte dipinta della pedana: tutto il blocco 4x4 (il quadrato colorato al centro E l'anello di frecce che
+    puntano verso di lui: in gioco la pedana e' 4x4 tile, vedi Battle Hill e Quarry). Copiarne solo il centro 2x2
+    lasciava le pedane nuove o spostate senza frecce, quasi invisibili."""
+    return _pad_block(c)
 
 
 def _ring_filler(d, off_tiles, c):
-    """Tile più comune dell'anello del blocco 4x4 (l'erba/terreno locale che
-    circonda l'arte pedana): è il tappo giusto per il buco del centro 2x2."""
+    """Tile piu' comune dell'anello attorno al blocco 4x4 (il terreno locale che circonda la pedana): il tappo giusto
+    per il posto lasciato da una pedana spostata o eliminata."""
     from collections import Counter
-    ctr = set(_pad_center(c))
+    x0, z0 = _pad_block(c)[0]
     per = [bytes(d[off_tiles + (z * 64 + x) * 28:off_tiles + (z * 64 + x) * 28 + 28])
-           for x, z in _pad_block(c)
-           if (x, z) not in ctr and 0 <= x < 64 and 0 <= z < 64]
+           for z in range(z0 - 1, z0 + 5) for x in range(x0 - 1, x0 + 5)
+           if not (x0 <= x < x0 + 4 and z0 <= z < z0 + 4) and 0 <= x < 64 and 0 <= z < 64]
     return Counter(per).most_common(1)[0][0]
 
 
