@@ -113,7 +113,8 @@ async function boot() {
   // the PC port's launcher: no ISO to build, the package goes to the game
   if (cfg.port) $('build').style.display = 'none';
   if (cfg.map && cfg.map.entry) {   // one custom map, chosen in the launcher: no other level to pick or change
-    const base = store.cat.levels.find(l => l.entry === cfg.map.entry);
+    const from = String(512 + (cfg.map.madeFrom >= 0 ? cfg.map.madeFrom : cfg.map.base)).padStart(4, '0');
+    const base = store.cat.levels.find(l => l.entry === from);
     sel.style.display = 'none';
     const t = document.createElement('span');
     t.id = 'mapname';

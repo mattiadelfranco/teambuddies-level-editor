@@ -1164,7 +1164,7 @@ def custom_map():
         return {}
     m = tb_tbmap.saved_manifest(EDIT_LEVEL)
     return {"entry": EDIT_LEVEL, "id": m.get("id", ""), "name": m.get("name", ""), "author": m.get("author", ""),
-            "base": int(EDIT_LEVEL) - 512}
+            "base": int(EDIT_LEVEL) - 512, "madeFrom": m.get("made_from", int(EDIT_LEVEL) - 512)}
 
 
 def check_edit(body, entry):

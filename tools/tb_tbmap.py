@@ -225,6 +225,8 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2
+    if isinstance(saved.get("made_from"), int):   # the game's level it was made from (a story level: not its base)
+        manifest["made_from"] = saved["made_from"]
     if "battles" in manifest:
         manifest.pop("modes", None)
     extra = []
@@ -286,24 +288,84 @@ def free_id(want, folder):
     return mod_id
 
 
+# The game's levels (entry 512 + n): the BATTLE SELECT maps, and the story's levels and the tutorial, which a new
+# custom map can also start from (entry 545 is empty, 33 is the lobby).
+BATTLE_MAPS = (0, 6, 8, 11, 17, 21, 25, 31, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45)
+STORY_LEVELS = (1, 2, 3, 4, 5, 7, 9, 10, 12, 13, 14, 15, 16, 18, 19, 20, 22, 23, 24, 26, 27, 28, 29, 30, 32)
+STORY_BASE = 6          # a story level stands in for Quarrelsome Quarry: a Death Match map for 4
+MAX_PADS = 4            # the bases a battle uses (the tutorial's 11 crash the game)
+
+
+def _bind_names(entry):
+    """the level's 7 files in the game's order (TIM, TIM.BND, MDL.BND, PLD, PND, CL2, PTH): the game reads them by
+    their place in the BIND, the names are labels"""
+    return level_files(str(entry).zfill(4))[1] if os.path.isdir(os.path.join(BIND, str(entry).zfill(4))) else []
+
+
+def for_battles(folder):
+    """A story level made a battle map, in place: the units the story places (PLD block 6: battles never bring them
+    in) taken out, and at most MAX_PADS bases (block 0). Returns the number of bases."""
+    pld_path = next(os.path.join(folder, f) for f in os.listdir(folder) if f.upper().endswith(".PLD"))
+    d = bytearray(open(pld_path, "rb").read())
+    offs = list(struct.unpack_from("<17I", d, 8))
+
+    def replace(block, old_size, payload):
+        o = offs[block] + 8
+        delta = len(payload) - old_size
+        d[o:o + old_size] = payload
+        if delta:
+            for k in range(17):
+                if offs[k] > offs[block]:
+                    offs[k] += delta
+            struct.pack_into("<17I", d, 8, *offs)
+
+    o0 = offs[0] + 8
+    n0 = struct.unpack_from("<I", d, o0)[0]
+    pads = min(n0, MAX_PADS)
+    if pads != n0:
+        replace(0, 4 + n0 * 8, struct.pack("<I", pads) + bytes(d[o0 + 4:o0 + 4 + pads * 8]))
+    o6 = offs[6] + 8
+    n6, extra = struct.unpack_from("<2H", d, o6)
+    if n6:
+        replace(6, 4 + n6 * 8, struct.pack("<2H", 0, extra))
+    open(pld_path, "wb").write(d)
+    return pads
+
+
 def new(entry, name="", author="", out_dir=None):
-    """A new custom map from one of the game's maps: a copy of that map (the game's files stay as they are) under a
-    new id, exported at once as a package into out_dir (the port's maps folder) so the launcher lists it. Returns
-    export()'s result."""
+    """A new custom map from one of the game's levels: a copy of it (the game's files stay as they are) under a new
+    id, exported at once as a package into out_dir (the port's maps folder) so the launcher lists it. A BATTLE SELECT
+    map stays itself; a story level or the tutorial becomes a Death Match map for as many players as it has bases
+    (2-4) in place of Quarrelsome Quarry, without the story's units (its scripts belong to the story's missions, not
+    to the level). Returns export()'s result."""
     entry = str(entry).zfill(4)
-    if not 0 <= int(entry) - 512 <= 45:
-        raise ValueError(f"level {entry} is not one of the game's BATTLE SELECT maps (entries 0512-0557)")
-    dst = os.path.join(MODS, entry)
-    if os.path.exists(dst):
-        shutil.rmtree(dst)   # this folder holds one map: a new one starts from the game's files
-    edit_folder(entry)
-    name = name.strip() or level_files(entry)[1][3].rsplit(".", 1)[0].title() + " custom"
-    author = author.strip() or "unknown"
+    n = int(entry) - 512
+    if n not in BATTLE_MAPS + STORY_LEVELS:
+        raise ValueError(f"level {entry} is not one of the game's maps")
     out_dir = out_dir or PORT_MAPS or EXPORT
+    author = author.strip() or "unknown"
+    src_name = level_files(entry)[1][3].rsplit(".", 1)[0].title()
+    name = name.strip() or src_name + " custom"
     mod_id = free_id(f"{slug(author)}.{slug(name)}", out_dir)
-    json.dump({"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": int(entry) - 512},
-              open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-    return export(entry, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
+    man = {"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": n}
+    if n in BATTLE_MAPS:
+        base = entry
+        dst = os.path.join(MODS, base)
+        if os.path.exists(dst):
+            shutil.rmtree(dst)   # this folder holds one map: a new one starts from the game's files
+        edit_folder(base)
+    else:
+        base = f"{512 + STORY_BASE:04d}"
+        dst = os.path.join(MODS, base)
+        if os.path.exists(dst):
+            shutil.rmtree(dst)
+        os.makedirs(dst)
+        for src, to in zip(_bind_names(entry), _bind_names(base)):   # in the base's place, file by file
+            shutil.copyfile(os.path.join(BIND, entry, src), os.path.join(dst, to))
+        pads = for_battles(dst)
+        man.update(base=STORY_BASE, battles=[{"type": "deathmatch", "players": max(2, pads)}], made_from=n)
+    json.dump(man, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    return export(base, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
 
 
 def main(argv):
