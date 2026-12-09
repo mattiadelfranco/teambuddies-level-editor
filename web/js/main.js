@@ -117,7 +117,8 @@ async function boot() {
     sel.style.display = 'none';
     const t = document.createElement('span');
     t.id = 'mapname';
-    t.textContent = (cfg.map.name || 'Custom map') + (base ? '  ·  made from ' + base.name : '');
+    const title = n => n.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+    t.textContent = (cfg.map.name || 'Custom map') + (base ? '  ·  made from ' + title(base.name) : '');
     sel.after(t);
     document.title = (cfg.map.name || 'Custom map') + ' — Team Buddies map editor';
     $('save').textContent = '💾 Save map';
