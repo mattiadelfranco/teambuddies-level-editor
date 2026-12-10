@@ -3,7 +3,7 @@ import { api, cfg } from './api.js';
 import { init2d, draw, loadGround, reloadGround } from './view2d.js';
 import * as V3 from './view3d.js';
 import { initUI, setViewButtons, setTool } from './ui.js';
-import { deleteSel } from './items.js';
+import { deleteSelection, duplicateSelection, clearSelection } from './items.js';
 import { brush, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
@@ -24,6 +24,7 @@ function setMode(mode) {
   $('cv2d').style.display = mode === '2d' ? '' : 'none';
   $('cv3d').style.display = mode === '3d' ? 'block' : 'none';
   $('minimap').style.display = mode === '3d' ? 'block' : 'none';
+  $('nav3d').style.display = mode === '3d' ? 'block' : 'none';
   V3.show3d(mode === '3d');
   setViewButtons(mode);
   if (mode === '2d') draw();
@@ -87,15 +88,25 @@ async function boot() {
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (store.sel && store.tool === 'select') {
         let err;
-        store.apply(() => { err = deleteSel(); });
+        store.apply(() => { err = deleteSelection(); });
         if (err) store.say(err);
         e.preventDefault();
       }
+    } else if ((e.metaKey || e.ctrlKey) && (e.key === 'd' || e.key === 'D')) {
+      if (store.sel && store.tool === 'select') { e.preventDefault(); store.apply(() => duplicateSelection()); }
     } else if (e.key === 'Escape') {
       if (IM.pickActive()) IM.cancelPick();
       else if (CAT.pending) CAT.cancel();
-      else if (store.sel) store.apply(s => { s.sel = null; }, 'select');
+      else if (store.sel) store.apply(() => clearSelection(), 'select');
       else if (store.tool !== 'select') setTool('select');
+    } else if (store.view.mode === '3d' && /^Arrow/.test(e.key)) {   // 3D: slide over the map
+      e.preventDefault();
+      const s = e.shiftKey ? 3 : 1;
+      V3.slideCam(s * ((e.key === 'ArrowRight') - (e.key === 'ArrowLeft')), s * ((e.key === 'ArrowUp') - (e.key === 'ArrowDown')));
+    } else if (store.view.mode === '3d' && (e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E')) {
+      V3.rotateCam((e.key === 'q' || e.key === 'Q') ? 0.2 : -0.2);
+    } else if (store.view.mode === '3d' && (e.key === '+' || e.key === '=' || e.key === '-')) {
+      V3.zoomCam(e.key === '-' ? 1.15 : 1 / 1.15);
     } else if (e.key === 'v' || e.key === 'V') setTool('select');
     else if (e.key === 'h' || e.key === 'H') setTool('height');
     else if (e.key === 't' || e.key === 'T') setTool('tiles');

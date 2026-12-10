@@ -248,7 +248,27 @@ export function initUI(onViewMode) {
   });
 }
 
+// several selected: how many of each, and Duplicate / Delete on all of them
+const KIND = { s0: 'pads', cz: 'crate zones', tp: 'teleports', s6: 'units', tr: 'turrets/statics', in: 'objects' };
+function groupInspector() {
+  const g = store.group, n = {};
+  for (const s of g) n[s.k] = (n[s.k] || 0) + 1;
+  $('ins-title').textContent = g.length + ' selected';
+  $('ins-pos').textContent = Object.keys(n).map(k => n[k] + ' ' + (KIND[k] || k)).join(' · ');
+  $('ins-fields').innerHTML = '';
+  $('ins-note').style.color = '';
+  $('ins-note').textContent = 'Drag one of them to move them all. Shift+click adds or takes one out; Esc lets go.';
+  $('ins-dup').onclick = () => store.apply(() => It.duplicateSelection());
+  $('ins-del').onclick = () => {
+    if (g.some(s => s.k === 's0') && !confirm(`Delete ${g.length} items, pads among them? Teams are bound to pad order.`)) return;
+    let err;
+    store.apply(() => { err = It.deleteSelection(); });
+    if (err) store.say(err);
+  };
+}
+
 function selLabel() {
+  if (store.group && store.group.length > 1) return store.group.length + ' selected';
   const it = It.items().find(o => o.k === store.sel.k && o.i === store.sel.i);
   return it ? it.lbl : '';
 }
@@ -438,6 +458,7 @@ function refreshInspector() {
   $('ins-empty').style.display = sel ? 'none' : '';
   $('ins-body').style.display = sel ? '' : 'none';
   if (!sel) return;
+  if (store.group && store.group.length > 1) return groupInspector();
   const it = It.items().find(o => o.k === sel.k && o.i === sel.i);
   if (!it) { store.sel = null; return refreshInspector(); }
   $('ins-title').textContent = it.lbl;
@@ -585,11 +606,11 @@ function refreshInspector() {
     F.innerHTML = '';
   }
 
-  $('ins-dup').onclick = () => store.apply(() => It.duplicateSel());
+  $('ins-dup').onclick = () => store.apply(() => It.duplicateSelection());
   $('ins-del').onclick = () => {
     if (sel.k === 's0' && !confirm(`Delete pad ${sel.i + 1}? Teams are bound to record ORDER — prefer deleting the last one.`)) return;
     let err;
-    store.apply(() => { err = It.deleteSel(); });
+    store.apply(() => { err = It.deleteSelection(); });
     if (err) store.say(err);
   };
 }

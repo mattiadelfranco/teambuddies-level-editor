@@ -288,3 +288,93 @@ export function deleteSel() {
   store.sel = null;
   return null;
 }
+
+// ---- several items at once (the Select tool: a rectangle dragged from empty ground, Shift+click) ----
+// store.group holds them ({k, i}) when there are two or more; store.sel is then one of them (the Inspector's).
+
+// the items selected now: the group, or the one selected
+export function selection() {
+  if (store.group && store.group.length) return store.group;
+  return store.sel ? [store.sel] : [];
+}
+
+export function isSelected(it) {
+  return selection().some(s => s.k === it.k && s.i === it.i);
+}
+
+function setSelection(list) {
+  store.group = list.length > 1 ? list.map(s => ({ k: s.k, i: s.i })) : [];
+  store.sel = list.length ? { k: list[0].k, i: list[0].i } : null;
+}
+
+// Shift+click: the item in or out of the selection
+export function toggleSelected(it) {
+  const cur = selection().slice();
+  const j = cur.findIndex(s => s.k === it.k && s.i === it.i);
+  if (j >= 0) cur.splice(j, 1); else cur.push({ k: it.k, i: it.i });
+  setSelection(cur);
+}
+
+// the items whose marker is inside the rectangle (canvas world units); add: to the selection there is
+export function selectRect(x0, z0, x1, z1, add, showObjects = true) {
+  const ax = Math.min(x0, x1), bx = Math.max(x0, x1), az = Math.min(z0, z1), bz = Math.max(z0, z1);
+  const hit = items().filter(it => (showObjects || it.k !== 'in')
+    && it.x >= ax && it.x <= bx && it.z >= az && it.z <= bz);
+  const cur = add ? selection().slice() : [];
+  for (const it of hit) if (!cur.some(s => s.k === it.k && s.i === it.i)) cur.push({ k: it.k, i: it.i });
+  setSelection(cur);
+  return hit.length;
+}
+
+export function clearSelection() { setSelection([]); }
+
+// a drag of the selection: where each item was when it started (moveSelectionBy moves them from there)
+export function selectionStart() {
+  const all = items();
+  return selection().map(s => all.find(o => o.k === s.k && o.i === s.i)).filter(Boolean)
+    .map(it => ({ it, x: it.x, z: it.z }));
+}
+
+export function moveSelectionBy(start, dx, dz) {
+  for (const s of start)
+    moveItem(s.it, Math.max(0, Math.min(512, s.x + dx)), Math.max(0, Math.min(512, s.z + dz)));
+}
+
+// Duplicate / Delete on everything selected (the Inspector's buttons, Ctrl+D, Delete)
+export function duplicateSelection() {
+  const list = selection().slice(), made = [];
+  for (const s of list) {
+    store.sel = { k: s.k, i: s.i };
+    duplicateSel();
+    if (store.sel) made.push(store.sel);
+  }
+  setSelection(made);
+}
+
+export function deleteSelection() {
+  const list = selection().slice();
+  if (list.length <= 1) { const e = deleteSel(); store.group = []; return e; }
+  const st = store.ed, notes = [];
+  // highest index first in each list, so the others keep theirs; teleports together (they point at each other)
+  const tps = new Set(list.filter(s => s.k === 'tp').map(s => s.i));
+  const rest = list.filter(s => s.k !== 'tp').sort((a, b) => b.i - a.i);
+  for (const s of rest) {
+    if (s.k === 's0' && st.s0.length <= 1) { notes.push('A level needs at least one pad/spawn: one is kept.'); continue; }
+    if (s.k === 'cz' && st.s3.length <= 1) { notes.push('A level needs at least one crate zone: one is kept.'); continue; }
+    store.sel = { k: s.k, i: s.i };
+    const e = deleteSel();
+    if (e) notes.push(e);
+  }
+  if (tps.size) {
+    const drop = new Set(tps);
+    st.s10.forEach((r, k) => { if (tps.has(r[0])) drop.add(k); });
+    const remap = new Map();
+    let n = 0;
+    st.s10.forEach((_, k) => { if (!drop.has(k)) remap.set(k, n++); });
+    const keep = st.s10.filter((_, k) => !drop.has(k));
+    for (const r of keep) r[0] = remap.has(r[0]) ? remap.get(r[0]) : 0;
+    st.s10 = keep;
+  }
+  setSelection([]);
+  return notes.length ? [...new Set(notes)].join(' ') : null;
+}
