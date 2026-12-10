@@ -52,7 +52,7 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
 git clone https://github.com/mattiadelfranco/teambuddies-level-editor.git
 cd teambuddies-level-editor
 python3 tools/setup.py /path/to/TeamBuddies.bin   # extracts + builds everything
-python3 tools/editor_server.py                     # then open http://localhost:8787
+python3 tools/editor_server.py                     # then open the address it prints (with its token)
 ```
 
 `setup.py` is idempotent — every step is skipped if its output already exists.

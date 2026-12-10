@@ -8,10 +8,16 @@ Serve l'editor HTML e applica le modifiche ai file di gioco:
   POST /api/build   -> repack di tutti i livelli modificati + rebuild ISO
   POST /api/export_tbmap -> il livello come .tbmap per il port PC (tb_tbmap.py), in teambudd/export/
 
-Uso:  python3 tools/editor_server.py   (poi apri http://localhost:8787)
+Uso:  python3 tools/editor_server.py   (poi apri l'indirizzo che stampa, con il suo token)
+
+Only this machine's browser, through the page the launcher opens, reaches it: the Host header must be 127.0.0.1 or
+localhost at this port (no DNS rebinding), and every request carries the session's token. TB_EDITOR_TOKEN (the
+launcher makes one at each start) or a random one printed here; the page's first address has it as ?token=, which the
+server swaps for an HttpOnly, SameSite=Strict cookie and takes out of the address.
 """
-import base64, json, os, shutil, struct, subprocess, sys
+import base64, hmac, json, os, secrets, shutil, struct, subprocess, sys
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from urllib.parse import parse_qsl, urlencode
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tb_lod
@@ -1152,9 +1158,55 @@ def build_iso():
     return {"ok": ok, "log": log}
 
 
+TOKEN = os.environ.get("TB_EDITOR_TOKEN") or secrets.token_hex(16)
+PORT = 8787
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def _cookie_name(self):
+        return f"tb_editor_{PORT}"   # cookies are per host, not per port: one per server
+
+    def _refuse(self, why):
+        b = f"Forbidden: {why}. Open the level editor from the launcher.\n".encode()
+        self.send_response(403)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _allowed(self):
+        """True when the request may go on; else the answer is sent (403, or the redirect that sets the cookie)."""
+        host = self.headers.get("Host", "")
+        if host.lower() not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+            self._refuse("unknown Host")
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None and origin.lower() not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
+            self._refuse("another site")
+            return False
+        path, _, query = self.path.partition("?")
+        args = parse_qsl(query, keep_blank_values=True)
+        given = next((v for k, v in args if k == "token"), None)
+        if given is not None and self.command == "GET" and path in ("/", "/editor"):
+            if not hmac.compare_digest(given.encode(), TOKEN.encode()):
+                self._refuse("wrong token")
+                return False
+            rest = urlencode([(k, v) for k, v in args if k != "token"])
+            self.send_response(303)
+            self.send_header("Set-Cookie", f"{self._cookie_name()}={TOKEN}; Path=/; HttpOnly; SameSite=Strict")
+            self.send_header("Location", path + ("?" + rest if rest else ""))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return False
+        for part in self.headers.get("Cookie", "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == self._cookie_name() and hmac.compare_digest(v.encode(), TOKEN.encode()):
+                return True
+        self._refuse("no token")
+        return False
 
     def _json(self, obj, code=200):
         b = json.dumps(obj).encode()
@@ -1176,6 +1228,8 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
+        if not self._allowed():
+            return
         self.path = self.path.split("?", 1)[0]   # ?level=NNNN is the page's own (main.js)
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
             return self._json({"port": bool(PORT_MAPS)})
@@ -1262,6 +1316,8 @@ class H(BaseHTTPRequestHandler):
             self._json({"err": "not found"}, 404)
 
     def do_POST(self):
+        if not self._allowed():
+            return
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
         try:
@@ -1325,6 +1381,10 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
-    print(f"Editor: http://localhost:{port}  (Ctrl+C to quit)")
-    HTTPServer(("127.0.0.1", port), H).serve_forever()
+    PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
+    server = HTTPServer(("127.0.0.1", PORT), H)   # first: a port taken stops here, before the address is printed
+    if "TB_EDITOR_TOKEN" in os.environ:
+        print(f"Editor: http://127.0.0.1:{PORT}/  (the launcher opens it with its token; Ctrl+C to quit)", flush=True)
+    else:
+        print(f"Editor: http://127.0.0.1:{PORT}/?token={TOKEN}  (Ctrl+C to quit)", flush=True)
+    server.serve_forever()
