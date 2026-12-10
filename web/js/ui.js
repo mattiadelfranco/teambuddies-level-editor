@@ -1,5 +1,5 @@
 // Panel + top bar wiring. All mutations go through store.apply.
-import { api } from './api.js';
+import { api, cfg } from './api.js';
 import { store, ZONE_PRESETS } from './store.js';
 import * as It from './items.js';
 import { modelColor } from './view2d.js';
@@ -608,7 +608,7 @@ const MUSIC = ['Track 1', 'Track 2', 'Track 3', 'Track 4', 'Track 5', 'Track 6',
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function exportDialog() {
-  if (store.dirty && !confirm('This level has unsaved changes: the package takes the saved level. Export anyway?')) return;
+  if (store.dirty && !confirm('This level has unsaved changes: the package takes the saved level. Go on anyway?')) return;
   const base = (+store.entry) - 512;
   if (!(base >= 0 && base <= 45)) { store.say('EXPORT ERROR: only the BATTLE SELECT maps (0512-0557) can be exported'); return; }
   const lvl = (document.querySelector('#level option:checked') || {}).textContent || store.entry;
@@ -628,7 +628,7 @@ async function exportDialog() {
   const d = document.createElement('dialog');
   d.className = 'xdlg';
   d.innerHTML = `<form method="dialog">
-    <h3>Export .tbmap</h3>
+    <h3>${cfg.map && cfg.map.entry ? 'Map settings' : 'Export .tbmap'}</h3>
     <label>Name <input name="name" value="${esc(saved.name || localStorage.getItem('tbmapName:' + store.entry) || lvl)}"></label>
     <label>Author <input name="author" value="${esc(saved.author || localStorage.getItem('tbmapAuthor') || '')}"></label>
     <label>Description <input name="description" value="${esc(saved.description || '')}"></label>
@@ -655,7 +655,7 @@ async function exportDialog() {
     <input type="file" name="loading" accept="image/png">
     <label class="xchk"><input type="checkbox" name="loading_clear"> remove the one it has</label>
     <p class="xnote">Rules scripts (rules/&lt;type&gt;.bin) and unit stats (units/ST*.BIN) come from the level's folder.</p>
-    <menu><button value="cancel">Cancel</button><button value="ok" class="primary">Export</button></menu>
+    <menu><button value="cancel">Cancel</button><button value="ok" class="primary">${cfg.map && cfg.map.entry ? 'Save' : 'Export'}</button></menu>
   </form>`;
   document.body.appendChild(d);
   const fe = d.querySelector('form').elements;

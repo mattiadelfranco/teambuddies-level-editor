@@ -23,9 +23,8 @@ import tb_walls
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE, WORK, EDIT_LEVEL  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
-MODS = os.path.join(DATA, "mods")
 DAT = os.path.join(DATA, "estratto/BUDDIES.DAT")
 DAT_ORIG = DAT + ".orig"
 MANIFEST = os.path.join(DATA, "dat_estratto/manifest.tsv")
@@ -1020,7 +1019,8 @@ def api_global3d(dat):
     return out
 
 
-GROUNDS3D = os.path.join(DATA, "grounds3d")
+GROUNDS3D = os.path.join(DATA, "grounds3d")        # the game's own levels
+GROUNDS3D_EDIT = os.path.join(CACHE, "grounds3d")  # edited ones (TB_EDITOR_WORK: that map's own folder)
 
 
 def ground3d_png(entry, px=64):
@@ -1035,8 +1035,9 @@ def ground3d_png(entry, px=64):
     pnds = _glob.glob(os.path.join(folder, "*.PND"))
     if not pnds:
         return None
-    os.makedirs(GROUNDS3D, exist_ok=True)
-    dst = os.path.join(GROUNDS3D, entry + ".png")
+    cache = GROUNDS3D if folder == os.path.join(BIND, entry) else GROUNDS3D_EDIT
+    os.makedirs(cache, exist_ok=True)
+    dst = os.path.join(cache, entry + (".png" if cache == GROUNDS3D else ".edit.png"))
     # atlas imports touch the TIM without touching the PND: check both mtimes
     srcs = pnds + _glob.glob(os.path.join(folder, "*.TIM"))
     if not os.path.exists(dst) or os.path.getmtime(dst) < max(map(os.path.getmtime, srcs)):
@@ -1152,6 +1153,49 @@ def build_iso():
     return {"ok": ok, "log": log}
 
 
+# The launcher's editor (TB_EDITOR_WORK + TB_EDIT_LEVEL): one custom map per server. A page left open from an earlier
+# one (another map, the same port) has another session and its saves are refused, so it can't write into this map.
+SESSION = os.urandom(8).hex()
+
+
+def custom_map():
+    """the custom map being edited: {"entry", "id", "name", "author", "base"} ({} when the editor isn't the launcher's)"""
+    if not (WORK and EDIT_LEVEL):
+        return {}
+    m = tb_tbmap.saved_manifest(EDIT_LEVEL)
+    return {"entry": EDIT_LEVEL, "id": m.get("id", ""), "name": m.get("name", ""), "author": m.get("author", ""),
+            "base": int(EDIT_LEVEL) - 512, "madeFrom": m.get("made_from", int(EDIT_LEVEL) - 512)}
+
+
+def check_edit(body, entry):
+    """a change the launcher's editor allows: from this server's page, to its custom map; else the reason"""
+    if not (WORK and EDIT_LEVEL):
+        return ""
+    if body.get("session") != SESSION:
+        return "this page belongs to a map that is no longer open: open the map again from the launcher"
+    if str(entry).zfill(4) != EDIT_LEVEL:
+        return "only the custom map you opened can be changed here (the game's own maps stay as they are)"
+    return ""
+
+
+def export_to_game(entry, body=None):
+    """the level as a .tbmap (tb_tbmap.py) into TB_PORT_MAPS, where it replaces the package with the same id"""
+    body = body or {}
+    r = tb_tbmap.export(str(entry), None, body.get("name", ""), body.get("author", ""), body.get("version", ""),
+                        body.get("id", ""), body.get("modes") or [], body.get("description", ""))
+    if PORT_MAPS:   # straight into the game's maps folder: the launcher and BATTLE SELECT have it at once
+        os.makedirs(PORT_MAPS, exist_ok=True)
+        dst = os.path.join(PORT_MAPS, os.path.basename(r["path"]))
+        shutil.copy2(r["path"], dst)
+        r["copied"] = dst
+        for f in os.listdir(PORT_MAPS):   # the same package under another file name: this replaces it
+            p = os.path.join(PORT_MAPS, f)
+            if f.lower().endswith(".tbmap") and p != dst and tb_tbmap.package_id(p) == r["manifest"]["id"]:
+                os.remove(p)
+                r.setdefault("replaced", []).append(f)
+    return r
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1178,7 +1222,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         self.path = self.path.split("?", 1)[0]   # ?level=NNNN is the page's own (main.js)
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
-            return self._json({"port": bool(PORT_MAPS)})
+            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map()})
         if self.path.startswith("/api/tbmap/"):   # the package this level was imported from / exported as ({} none)
             entry = self.path.split("/")[-1]
             if not entry.isdigit():
@@ -1268,6 +1312,11 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
         try:
+            entry = body.get("entry", body.get("dst", ""))
+            if self.path in ("/api/save", "/api/export_tbmap", "/api/import_cell", "/api/build"):
+                why = check_edit(body, entry) if self.path != "/api/build" else ""
+                if why:
+                    return self._json({"ok": False, "err": why}, 409)
             if self.path == "/api/save":
                 os.makedirs(MODS, exist_ok=True)
                 zcfg = body["edits"].pop("zoneCfg", None)
@@ -1286,6 +1335,8 @@ class H(BaseHTTPRequestHandler):
                     res["mission"] = apply_mission(int(body["entry"]) - 512, rel, mf)
                 # il PNG del terreno si rigenera da solo alla prossima richiesta
                 # (ground3d_png invalida sul mtime del PND moddato)
+                if WORK and EDIT_LEVEL:   # the launcher's editor: saving is the custom map itself, in the game at once
+                    res["exported"] = export_to_game(body["entry"])
                 self._json(res)
             elif self.path == "/api/build":
                 if PORT_MAPS:   # for the PC port's launcher: no ISO to build (no mkpsxiso there)
@@ -1300,20 +1351,9 @@ class H(BaseHTTPRequestHandler):
                                       bool(body.get("loadingClear")),
                                       base64.b64decode(body["song"]) if body.get("song") else None,
                                       bool(body.get("songClear")))
-                r = tb_tbmap.export(str(body["entry"]), None, body.get("name", ""), body.get("author", ""),
-                                    body.get("version", ""), body.get("id", ""), body.get("modes") or [],
-                                    body.get("description", ""))
-                if PORT_MAPS:   # straight into the game's maps folder: the launcher and BATTLE SELECT have it at once
-                    os.makedirs(PORT_MAPS, exist_ok=True)
-                    dst = os.path.join(PORT_MAPS, os.path.basename(r["path"]))
-                    shutil.copy2(r["path"], dst)
-                    r["copied"] = dst
-                    for f in os.listdir(PORT_MAPS):   # the same package under another file name: this replaces it
-                        p = os.path.join(PORT_MAPS, f)
-                        if f.lower().endswith(".tbmap") and p != dst and tb_tbmap.package_id(p) == r["manifest"]["id"]:
-                            os.remove(p)
-                            r.setdefault("replaced", []).append(f)
-                self._json(r)
+                if WORK and EDIT_LEVEL:   # its id stays the one it was made with: the package is replaced, not added
+                    body["id"] = custom_map().get("id", "")
+                self._json(export_to_game(body["entry"], body))
             elif self.path == "/api/import_cell":
                 for k in ("dst", "src"):
                     e = str(body.get(k, ""))

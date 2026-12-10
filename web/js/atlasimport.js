@@ -6,6 +6,7 @@
 // Imports are immediate server-side writes (mods/<entry>/*.TIM): they are
 // NOT part of undo/redo, but harmless until a tile actually uses the cell.
 import { store } from './store.js';
+import { api } from './api.js';
 import * as TL from './tiles.js';
 
 const $ = id => document.getElementById(id);
@@ -152,8 +153,7 @@ export async function pickDst(cell) {
                  srcClut: srcClut(), dstCell: cell };
   let r;
   try {
-    r = await (await fetch('/api/import_cell',
-      { method: 'POST', body: JSON.stringify(body) })).json();
+    r = await api.importCell(body);
   } catch (e) { r = { err: e.message }; }
   if (r.err) { store.say('IMPORT ERROR: ' + r.err); return; }
   IM.pick = null;

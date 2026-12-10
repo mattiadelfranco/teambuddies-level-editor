@@ -79,10 +79,23 @@ with its own Python 3.12, numpy and Pillow), has the game write the disc's files
 and starts `editor_server.py` with `TB_EDITOR_DATA=<dir>` and `TB_PORT_MAPS=<the game's maps folder>`: Export .tbmap
 writes there, Build ISO is hidden, `?level=0518` opens a level.
 
-The launcher's Edit (Maps page) runs `tools/tb_tbmap.py --import <file.tbmap>`: the package's level becomes the edit
-of its base map (`mods/<entry>/`, with its manifest as `tbmap.json` and its texture pictures), and the next Export
-keeps its id, name and author, so it replaces the same map in the game. An edit of that level from another package is
-kept in `mods-kept/`.
+In the launcher the editor only changes custom maps; the game's own maps (`estratto/`, `dat_estratto/`) are only read.
+Each time a map is opened the launcher empties a work folder and passes it as `TB_EDITOR_WORK` (edits go to
+`<work>/mods/` instead of `<data>/mods/`, the terrain pictures of the edit to `<work>/grounds3d/`):
+
+- **New custom map**: `tools/tb_tbmap.py --new <entry> --name <name> [--author <a>]` copies one of the game's levels
+  into the work folder under a new id and exports it at once into `TB_PORT_MAPS`, so it is a custom map from the
+  start. A BATTLE SELECT map stays itself. A story level or the tutorial becomes a battle map in place of Quarrelsome
+  Quarry: the units the story places are taken out (battles never bring them in), at most 4 bases are kept (the
+  tutorial's 11 crash the game) and it offers a Death Match for as many players as it has bases; `made_from` in its
+  manifest names the level. The story's scripts belong to its missions, not to the level, so none come along.
+- **Edit a custom map**: `tools/tb_tbmap.py --import <file.tbmap>` puts the package's level in the work folder as the
+  edit of its base map (`mods/<entry>/`, with its manifest as `tbmap.json` and its texture pictures).
+
+Both print the entry. The server then runs with `TB_EDITOR_WORK` and `TB_EDIT_LEVEL=<entry>`: the page shows that map
+alone (no level list), **Save map** writes it and exports it into the game's maps folder under its own id (it replaces
+the package), **Map settings** is the export dialog. Changes to any other level, and changes from a page of a map
+opened earlier (`/api/config` gives each server a session, sent with every change), are refused.
 
 ```
 python3 tools/package_release.py 0.1.1        # dist/: one zip per system + SHA256SUMS.txt
