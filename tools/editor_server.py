@@ -65,6 +65,9 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
                     for x, z in _pad_block(m[0]) + _pad_block(m[1]))]
     if not moves:
         return
+    # what was animated where the pads go (water, another pad's arrows...) would cover their art: its entries go
+    _drop_anim_at(d, off_tiles, set().union(*[set(_pad_center(m[1])) for m in moves])
+                  - set().union(*[set(_pad_center(m[0])) for m in moves]))
     # snapshot pre-edit: arte del centro 2x2 + tappo dall'anello di ogni pedana
     snap = [(oc, nc, [rd(x, z) for x, z in _pad_center(oc)],
              _ring_filler(d, off_tiles, oc)) for oc, nc in moves]
@@ -110,20 +113,20 @@ def _pad_block(c):
 
 
 def _pad_center(c):
-    """Centro 2x2 della pedana: l'arte dipinta vera (quadrato colorato con
-    frecce baked, 4 orientazioni della stessa cella + clut squadra)."""
-    x, z = int(c[0] - 0.5), int(c[1] - 0.5)
-    return [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)]
+    """L'arte dipinta della pedana: tutto il blocco 4x4 (il quadrato colorato al centro E l'anello di frecce che
+    puntano verso di lui: in gioco la pedana e' 4x4 tile, vedi Battle Hill e Quarry). Copiarne solo il centro 2x2
+    lasciava le pedane nuove o spostate senza frecce, quasi invisibili."""
+    return _pad_block(c)
 
 
 def _ring_filler(d, off_tiles, c):
-    """Tile più comune dell'anello del blocco 4x4 (l'erba/terreno locale che
-    circonda l'arte pedana): è il tappo giusto per il buco del centro 2x2."""
+    """Tile piu' comune dell'anello attorno al blocco 4x4 (il terreno locale che circonda la pedana): il tappo giusto
+    per il posto lasciato da una pedana spostata o eliminata."""
     from collections import Counter
-    ctr = set(_pad_center(c))
+    x0, z0 = _pad_block(c)[0]
     per = [bytes(d[off_tiles + (z * 64 + x) * 28:off_tiles + (z * 64 + x) * 28 + 28])
-           for x, z in _pad_block(c)
-           if (x, z) not in ctr and 0 <= x < 64 and 0 <= z < 64]
+           for z in range(z0 - 1, z0 + 5) for x in range(x0 - 1, x0 + 5)
+           if not (x0 <= x < x0 + 4 and z0 <= z < z0 + 4) and 0 <= x < 64 and 0 <= z < 64]
     return Counter(per).most_common(1)[0][0]
 
 
@@ -142,6 +145,22 @@ def _anim_desc(d, off_tiles):
     return o2, n2
 
 
+def _drop_anim_at(d, off_tiles, tiles):
+    """Le voci animazione dei tile dati (acqua, fiori, frecce di un'altra pedana) tolte: sotto una pedana nuova o
+    spostata il gioco ridisegnerebbe ogni frame la loro animazione al posto dell'arte della pedana, che cosi' spariva
+    dove la pedana copriva acqua o tile animati. Modifica d (bytearray) sul posto."""
+    al = _anim_desc(d, off_tiles)
+    if not al or not tiles:
+        return d
+    o2, n2 = al
+    keep = [bytes(d[o2 + 2 + i * 16:o2 + 18 + i * 16]) for i in range(n2)
+            if (lambda idx: (idx % 64, idx // 64))(struct.unpack_from("<H", d, o2 + 2 + i * 16)[0]) not in tiles]
+    if len(keep) != n2:
+        d[o2 + 2:o2 + 2 + n2 * 16] = b"".join(keep)
+        struct.pack_into("<H", d, o2, len(keep))
+    return d
+
+
 def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
     """Pedana NUOVA: copia l'arte centro 2x2 da src_c a dst_c (src intatta,
     l'anello di terreno NON viene trapiantato), spiana il terreno sotto la
@@ -151,6 +170,7 @@ def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
     if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in src_b + dst_b):
         return d
     src_ctr, dst_ctr = _pad_center(src_c), _pad_center(dst_c)
+    _drop_anim_at(d, off_tiles, set(dst_ctr) - set(src_ctr))   # what was animated there (water...) would cover the art
     for (sx, sz), (dx, dz) in zip(src_ctr, dst_ctr):
         so = off_tiles + (sz * 64 + sx) * 28
         do = off_tiles + (dz * 64 + dx) * 28

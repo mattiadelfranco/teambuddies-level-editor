@@ -9,6 +9,7 @@ import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
 import * as IM from './atlasimport.js';
 import * as PAD from './padoverlay.js';
+import { addKit, addCrates } from './ctxmenu.js';
 
 // repainting the 3D ground texture is ~10ms: throttle during paint drags
 let composeTimer = 0;
@@ -107,6 +108,9 @@ async function boot() {
       V3.rotateCam((e.key === 'q' || e.key === 'Q') ? 0.2 : -0.2);
     } else if (store.view.mode === '3d' && (e.key === '+' || e.key === '=' || e.key === '-')) {
       V3.zoomCam(e.key === '-' ? 1.15 : 1 / 1.15);
+    } else if ((e.key === 'b' || e.key === 'B' || e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey && store.mouse) {
+      if (store.tool !== 'select') setTool('select');   // B: a team kit, C: a crate zone, where the pointer is
+      if (e.key === 'b' || e.key === 'B') addKit(store.mouse[0], store.mouse[1]); else addCrates(store.mouse[0], store.mouse[1]);
     } else if (e.key === 'v' || e.key === 'V') setTool('select');
     else if (e.key === 'h' || e.key === 'H') setTool('height');
     else if (e.key === 't' || e.key === 'T') setTool('tiles');

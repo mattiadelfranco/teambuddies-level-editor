@@ -175,3 +175,16 @@ dialog.xdlg::backdrop { background: rgba(0, 0, 0, .55); }
 
 /* the launcher's editor: the custom map's name in place of the level list */
 #mapname { font-weight: 600; margin-left: 8px; white-space: nowrap; }
+
+/* right-click menu on a marker (ctxmenu.js) */
+.ctxmenu {
+  position: fixed; z-index: 50; min-width: 180px; padding: 4px; border-radius: 8px;
+  background: #23272f; border: 1px solid #3a3f4a; box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+  display: flex; flex-direction: column;
+}
+.ctxmenu button { text-align: left; background: none; border: 0; padding: 6px 10px; border-radius: 5px; color: #dfe4ee; }
+.ctxmenu button:hover { background: #343a46; }
+.ctxmenu button.danger { color: #ff8f8f; }
+.ctxmenu hr { border: 0; border-top: 1px solid #3a3f4a; margin: 3px 2px; }
+.qbtn { margin-left: 6px; }
+.qbtn.on { background: #3b6fe0; color: #fff; }

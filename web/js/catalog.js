@@ -6,6 +6,7 @@ import { store } from './store.js';
 import * as It from './items.js';
 import * as TH from './thumbs.js';
 import { api } from './api.js';
+import { addKit, addCrates } from './ctxmenu.js';
 
 const $ = id => document.getElementById(id);
 
@@ -29,7 +30,7 @@ export function setImportHook(fn) { onImportModel = fn; }
 export function cancel() {
   if (!pending) return;
   pending = null;
-  document.querySelectorAll('.cat-item.on').forEach(e => e.classList.remove('on'));
+  document.querySelectorAll('.cat-item.on, .qbtn.on').forEach(e => e.classList.remove('on'));
   $('placebar').style.display = 'none';
   store.say('');
 }
@@ -50,10 +51,31 @@ function arm(kind, id, label, el) {
 }
 document.getElementById('placebar-stop').onclick = () => cancel();
 
+// the top bar's Team kit / Crate zone buttons: the next click on the map puts it there (once); clicking the button
+// again stops
+export function armQuick(kind) {
+  const btn = document.getElementById(kind === 'kit' ? 'q-kit' : 'q-zone');
+  const was = pending && pending.kind === kind;
+  cancel();
+  document.querySelectorAll('.qbtn.on').forEach(e => e.classList.remove('on'));
+  if (was) return;
+  const label = kind === 'kit' ? 'a team kit (pad + base + flag)' : 'a crate zone (3 crates at the start, then one every 150)';
+  pending = { kind, id: 0, label };
+  if (btn) btn.classList.add('on');
+  $('placebar-txt').textContent = 'Placing ' + label + ' — click the map where it goes';
+  $('placebar').style.display = 'flex';
+  store.say('▸ click the map where it goes — right-click, Esc or ✕ stops.');
+}
+
 // called by the views on a click while place mode is armed; world = canvas 512
 export function placeAt(wx, wz) {
   if (!pending) return false;
   const p = pending;
+  if (p.kind === 'kit' || p.kind === 'zone') {   // once: then it is selected, to drag or set up
+    cancel();
+    if (p.kind === 'kit') addKit(wx, wz); else addCrates(wx, wz);
+    return true;
+  }
   if (p.kind === 's6') {
     store.apply(() => It.addUnit(p.id, +$('cat-s6team').value, wx, wz));
   } else if (p.kind === 'in') {

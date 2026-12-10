@@ -131,6 +131,9 @@ def import_(path):
         open(os.path.join(dst, n), "wb").write(b)
     json.dump(manifest, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     level_files(entry)   # the 7 files the game reads are all there
+    if isinstance(manifest.get("zones"), list):   # its crate zones' settings back into the edit's LEVELS.BIN
+        import editor_server
+        editor_server.apply_zonecfg(int(entry) - 512, [list(map(int, r)) for r in manifest["zones"]])
     return {"entry": entry, "manifest": manifest, "kept": kept}
 
 
@@ -225,6 +228,10 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2
+    zones = zone_rows(entry) if not folder.startswith(BIND) else None
+    if zones is not None:   # format 2: the crate zones' own settings (the base map's LEVELS.BIN row block)
+        manifest["zones"] = zones
+        manifest["format"] = 2
     if isinstance(saved.get("made_from"), int):   # the game's level it was made from (a story level: not its base)
         manifest["made_from"] = saved["made_from"]
     if "battles" in manifest:
@@ -269,6 +276,28 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     if not folder.startswith(BIND):   # the next export (and the launcher's Edit) knows it as this package
         json.dump(manifest, open(os.path.join(folder, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     return {"ok": True, "path": out_path, "bytes": os.path.getsize(out_path), "manifest": manifest, "warnings": warnings}
+
+
+def _levels_rows(path, mission):
+    """the crate zones' settings of a mission (= BATTLE SELECT map) in a LEVELS.BIN: its rows of 10 ints"""
+    lv = open(path, "rb").read()
+    nrec = struct.unpack_from("<H", lv, 0)[0]
+    tab = 4 + nrec * 0x80
+    n1, n2 = struct.unpack_from("<II", lv, tab)
+    t3 = tab + 12 + n1 * 28 + n2 * 4
+    cnt, start = struct.unpack_from("<II", lv, 4 + mission * 0x80 + 0x74)
+    return [list(struct.unpack_from("<4I2i4I", lv, t3 + (start + k) * 40)) for k in range(min(cnt, 255))]
+
+
+def zone_rows(entry):
+    """the level's own crate zone settings ("zones" in the manifest): the rows of LEVELS.BIN for its map when the edit
+    changed them, else None (the base map's)"""
+    n = int(entry) - 512
+    mod = os.path.join(MODS, "0955", "LEVELS.BIN")
+    if not os.path.exists(mod):
+        return None
+    rows = _levels_rows(mod, n)
+    return rows if rows != _levels_rows(os.path.join(BIND, "0955", "LEVELS.BIN"), n) else None
 
 
 def free_id(want, folder):
@@ -370,7 +399,66 @@ def new(entry, name="", author="", out_dir=None):
     return r
 
 
+EMPTY_BASE = 6   # an empty map is Quarrelsome Quarry made bare: a Death Match map for 4, its 4 pads and bases kept
+
+
+def new_empty(name="", author="", out_dir=None):
+    """A new custom map to make from nothing: Quarrelsome Quarry's level with its ground flat and all of one plain
+    tile, and nothing on it but its 4 pads, their bases and flags and its crate zones (the teams need them). Exported
+    at once like new(); returns export()'s result."""
+    import base64
+    from collections import Counter
+    import editor_server
+    import tb_level
+    entry = f"{512 + EMPTY_BASE:04d}"
+    dst = os.path.join(MODS, entry)
+    if os.path.exists(dst):
+        shutil.rmtree(dst)
+    edit_folder(entry)
+    lvl = tb_level.parse_level(entry)
+    hm = struct.unpack("<%dh" % (65 * 65), base64.b64decode(lvl["hm"]))
+    tiles = bytearray(base64.b64decode(lvl["tiles"]))
+    # the pads' painted 4x4 blocks stay; every other tile becomes the level's most common still tile (its grass)
+    keep = set()
+    for p in lvl["s0"]:
+        cx, cz = 32 + p[0] / 2, 32 + p[1] / 2
+        keep |= {z * 64 + x for x, z in editor_server._pad_block((cx, cz))}
+    anim = set(lvl["animTiles"])
+    plain = Counter(bytes(tiles[i * 28:(i + 1) * 28]) for i in range(4096) if i not in anim and i not in keep).most_common(1)[0][0]
+    for i in range(4096):
+        if i not in keep:
+            tiles[i * 28:(i + 1) * 28] = plain
+    level = sorted(hm)[len(hm) // 2]
+    models = lvl["models"]
+    inst = [r for r in lvl["inst"] if re.match(r"(BSE|base_flag)", models[r[0]] or "", re.I)]
+    editor_server.apply_edits(entry, {
+        "hm": base64.b64encode(struct.pack("<%dh" % (65 * 65), *([level] * (65 * 65)))).decode(),
+        "tiles": base64.b64encode(bytes(tiles)).decode(),
+        "instFull": inst,
+        "s6": {"extra": (lvl["s6"] or {}).get("extra", 0), "records": []},
+        "s10": [],
+    })
+    name = name.strip() or "Empty map"
+    author = author.strip() or "unknown"
+    out_dir = out_dir or PORT_MAPS or EXPORT
+    mod_id = free_id(f"{slug(author)}.{slug(name)}", out_dir)
+    json.dump({"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": EMPTY_BASE},
+              open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    r = export(entry, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
+    r["entry"] = entry
+    return r
+
+
 def main(argv):
+    if len(argv) >= 2 and argv[1] == "--new-empty":
+        p = argparse.ArgumentParser(prog="tb_tbmap.py --new-empty")
+        p.add_argument("--name", default="")
+        p.add_argument("--author", default="")
+        a = p.parse_args(argv[2:])
+        r = new_empty(a.name, a.author)
+        print(r["entry"])
+        print("wrote", r["path"], file=sys.stderr)
+        return
     if len(argv) >= 3 and argv[1] == "--new":
         p = argparse.ArgumentParser(prog="tb_tbmap.py --new")
         p.add_argument("entry")

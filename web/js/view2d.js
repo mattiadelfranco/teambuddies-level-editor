@@ -8,6 +8,8 @@ import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terra
 import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
 import * as AI from './aiwalk.js';
+import { PA, setRect } from './playarea.js';
+import { openFor } from './ctxmenu.js';
 
 const W = 512;
 const SEC_COLORS = ['#ff4757', '#ffa502', '#2ed573', '#1e90ff', '#e84393',
@@ -70,6 +72,14 @@ export function draw() {
   if (v.layers.pth) drawPth();
   drawSections(m);
   drawMarkers(m);
+  if (PA.rect) {   // the play area: what is cut away darkened
+    const [x0, z0, x1, z1] = PA.rect.map(v => v * 8);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, 0, W, z0); ctx.fillRect(0, z1, W, W - z1);
+    ctx.fillRect(0, z0, x0, z1 - z0); ctx.fillRect(x1, z0, W - x1, z1 - z0);
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2 / Math.abs(m.a);
+    ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
+  }
   if (selBox) {   // the selection rectangle being dragged
     const lw = 1.5 / Math.abs(m.a);
     ctx.fillStyle = 'rgba(120,180,255,0.12)'; ctx.strokeStyle = '#8fc1ff'; ctx.lineWidth = lw;
@@ -296,7 +306,10 @@ export function init2d(canvas, statusPos, tipEl) {
 
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
-    if (CAT.pending) CAT.cancel();    // right-click stops placing
+    if (CAT.pending) { CAT.cancel(); return; }   // right-click stops placing
+    if (store.tool !== 'select') return;
+    const [wx, wz] = evtWorld(e);
+    openFor(e.clientX, e.clientY, pick(wx, wz), [wx, wz]);   // what can be done to it, or to place there
   });
 
   cv.addEventListener('mousedown', e => {
@@ -307,6 +320,12 @@ export function init2d(canvas, statusPos, tipEl) {
         e.preventDefault();
         return;
       }
+    }
+    if (PA.drawing) {   // the play area's first corner
+      drag = { area: true, wx, wz };
+      setRect(wx / 8, wz / 8, wx / 8 + 0.01, wz / 8 + 0.01);
+      e.preventDefault();
+      return;
     }
     if (store.tool === 'height') {
       beginStroke(wx / 8, wz / 8, e.altKey);
@@ -372,6 +391,7 @@ export function init2d(canvas, statusPos, tipEl) {
   window.addEventListener('mousemove', e => {
     if (!store.lvl || store.view.mode !== '2d') return;
     const [wx, wz] = evtWorld(e);
+    if (e.target === cv) store.mouse = [wx, wz];   // where B / C place
     if (statusPos) statusPos.textContent =
       `tile (${(wx / 8).toFixed(2)}, ${(wz / 8).toFixed(2)})  world (${wx.toFixed(0)}, ${wz.toFixed(0)})  h=${heightAt(wx / 8, wz / 8).toFixed(1)}`;
     if (store.tool === 'height') {
@@ -390,6 +410,12 @@ export function init2d(canvas, statusPos, tipEl) {
       cursor = e.target === cv ? [wx, wz] : null;
       if (tileRect) { tileRect[1] = [wx / 8, wz / 8]; draw(); return; }
       if (tilePaint) { TL.paintAt(wx / 8, wz / 8, e.altKey); return; }
+      draw();
+      return;
+    }
+    if (drag && drag.area) {
+      setRect(drag.wx / 8, drag.wz / 8, wx / 8, wz / 8);
+      store.emit('playarea');
       draw();
       return;
     }
@@ -444,6 +470,7 @@ export function init2d(canvas, statusPos, tipEl) {
     }
     if (tilePaint) { tilePaint = false; TL.T.cloneDelta = null; return; }
     if (aiPaint) { aiPaint = false; return; }
+    if (drag && drag.area) { drag = null; PA.drawing = false; store.emit('playarea'); draw(); return; }
     if (selBox) {
       const b = selBox, add = drag && drag.add;
       selBox = null;

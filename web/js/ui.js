@@ -8,6 +8,7 @@ import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
 import * as IM from './atlasimport.js';
 import * as AI from './aiwalk.js';
+import * as PAREA from './playarea.js';
 
 const $ = id => document.getElementById(id);
 const isAuto = name => /auto/i.test(name || '');
@@ -151,6 +152,30 @@ export function initUI(onViewMode) {
   $('v3d').onclick = () => onViewMode('3d');
 
   // tools + brush sub-bar
+  // play area (playarea.js): drawn in the 2D view
+  const paSync = () => {
+    const r = PAREA.PA.rect;
+    $('pa-size').textContent = PAREA.PA.drawing ? 'drag on the 2D map…' : r ? `${r[2] - r[0]} x ${r[3] - r[1]} tiles` : '';
+    $('pa-apply').disabled = !r;
+    $('pa-draw').classList.toggle('on', PAREA.PA.drawing);
+  };
+  $('pa-draw').onclick = () => {
+    PAREA.PA.drawing = !PAREA.PA.drawing;
+    if (PAREA.PA.drawing) { onViewMode('2d'); setTool('select'); }
+    paSync();
+    store.emit('view');
+  };
+  $('pa-border').onchange = e => { PAREA.PA.border = e.target.value; };
+  $('pa-centre').onchange = e => { PAREA.PA.centre = e.target.checked; };
+  $('pa-apply').onclick = () => {
+    try { store.say(PAREA.apply()); } catch (e) { store.say('PLAY AREA: ' + e.message); }
+    PAREA.PA.rect = null;
+    store.emit('playarea');
+  };
+  store.onChange(what => { if (what === 'playarea' || what === 'level') { if (what === 'level') PAREA.PA.rect = null; paSync(); } });
+  // the top bar's quick placing (catalog.js armQuick): Team kit and Crate zone, one click on the map
+  $('q-kit').onclick = () => { setTool('select'); CAT.armQuick('kit'); };
+  $('q-zone').onclick = () => { setTool('select'); CAT.armQuick('zone'); };
   $('t_select').onclick = () => setTool('select');
   $('t_height').onclick = () => setTool('height');
   $('t_tiles').onclick = () => setTool('tiles');
@@ -199,25 +224,15 @@ export function initUI(onViewMode) {
     store.say(n ? `added ${n} × "${store.cat.statics[t]}" around the bases (owner's team via ENG patch). Drag to refine.`
                 : 'no BSE_* base in this level');
   };
-  $('cat-addteam').onclick = () => {
-    let parts;
-    store.apply(() => { parts = It.addTeam(); });
-    store.say(`new team ${store.ed.s0.length}: pad` + (parts.length ? ' + ' + parts.join(' + ') : '')
-      + ' cloned near the center — drag into place. Active only if the mission expects that many teams'
-      + ' (Level tab). Remember a nearby crate zone.');
-  };
+  $('cat-addteam').onclick = () => { setTool('select'); CAT.armQuick('kit'); };   // then a click on the map
   $('cat-addtp').onclick = () => {
     let i;
     store.apply(() => { i = It.addTeleportPair(256, 256); });
     store.say(`new teleport pair: entrance ${i} → exit ${i + 1}, both near the map center — `
       + 'drag them where you want (the arrow shows the link).');
   };
-  $('cat-addzone').onclick = () => {
-    let ok;
-    store.apply(() => { ok = It.addZone(); });
-    store.say(ok ? 'new crate zone (clone of zone 1): drag it NEAR the pad it should serve — delivery always goes to the nearest zone.'
-                 : 'level has no crate zones to clone');
-  };
+  $('cat-addzone').onclick = () => { setTool('select'); CAT.armQuick('zone'); };
+
 
   // level tab
   $('lv-teams').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8]
@@ -453,6 +468,88 @@ function zoneCfgName(c) {
   return 'custom [' + c.join(',') + ']';
 }
 
+// ---- a crate zone's settings, as the game reads them (docs/FORMATS.md, Crate zones) ----
+// One row of LEVELS.BIN per zone: [init0, init1, start0, start1, end0, end1, rate0, rate1, max0, max1], stream 0 the
+// normal crates, 1 the mega ones, times in game ticks (25 a second on the European disc). What the game does with
+// them: init = crates dropped at the start (both init values drop NORMAL ones, so mega's is kept 0 here); start = the
+// first timed crate; end = when the stream stops (< 0 never, 0 no timed crates at all); a crate every rate + 1 ticks;
+// max = crates of that stream lying in the zone at most (0 = the stream off). rate 0 with an end crashes the game, so
+// the shortest interval offered is 0.2 s. The game holds 40 crates at most in all.
+const TICKS = 25;
+const secs = t => Math.round(t / TICKS * 10) / 10;
+const zoneDefault = () => ZONE_PRESETS['standard (3 at start, every 150)'].slice();
+function zoneInspector(F, note, zi) {
+  const st = store.ed;
+  const c = st.zcfg[zi];
+  const v = c || zoneDefault();
+  const tail = st.zcfg.slice(zi + 1).every(x => !x);   // "the base map's" only for the last zones (the game's rows run in order)
+  const until = (end, k) => `<select id="zf-${k}until">
+      <option value="ever"${end < 0 ? ' selected' : ''}>until the end of the match</option>
+      <option value="at"${end > 0 ? ' selected' : ''}>until second…</option>
+      <option value="none"${end === 0 ? ' selected' : ''}>none after the start</option></select>
+    <input id="zf-${k}end" type="number" min="1" step="1" value="${end > 0 ? secs(end) : 120}" style="width:60px${end > 0 ? '' : ';display:none'}"> `;
+  const megaOn = v[9] > 0 && v[5] !== 0;
+  F.innerHTML = `
+    <div class="row"><label>Quick choice</label><select id="zf-pre">
+      <option value="">— keep these —</option>
+      <option value="light">few: 1 at the start, one every 6 s</option>
+      <option value="standard">normal: 3 at the start, one every 6 s</option>
+      <option value="rich">lots: 4 at the start, one every 1.2 s, mega ones too</option>
+      <option value="mega">crazy: 10 at the start, one every 3.6 s, mega ones too</option>
+      ${tail ? '<option value="base">the base map\'s settings</option>' : ''}
+    </select></div>
+    ${c ? '' : '<div class="hint" style="color:#ffd166">This zone uses the base map\'s settings: change anything below to give it its own.</div>'}
+    <h4 style="margin:8px 0 4px">Normal crates</h4>
+    <div class="row"><label>At the start</label><input id="zf-init" type="number" min="0" max="40" value="${v[0] + v[1]}" style="width:60px"> crates</div>
+    <div class="row"><label>Then one every</label><input id="zf-0rate" type="number" min="0.2" step="0.2" value="${secs(v[6] + 1)}" style="width:60px"> s</div>
+    <div class="row"><label>From second</label><input id="zf-0start" type="number" min="0" step="1" value="${secs(Math.max(0, v[2]))}" style="width:60px"> ${until(v[4], 0)}</div>
+    <div class="row"><label>At most</label><input id="zf-0max" type="number" min="0" max="40" value="${v[8]}" style="width:60px"> lying in the zone (0 = none at all)</div>
+    <h4 style="margin:8px 0 4px"><label class="xchk"><input type="checkbox" id="zf-mega"${megaOn ? ' checked' : ''}> Mega crates too</label>
+      <span class="hint">big, worth more</span></h4>
+    <div id="zf-megabox"${megaOn ? '' : ' style="opacity:0.45;pointer-events:none"'}>
+      <div class="row"><label>One every</label><input id="zf-1rate" type="number" min="0.2" step="0.2" value="${secs((megaOn ? v[7] : 899) + 1)}" style="width:60px"> s</div>
+      <div class="row"><label>From second</label><input id="zf-1start" type="number" min="0" step="1" value="${secs(Math.max(0, megaOn ? v[3] : 0))}" style="width:60px"> ${until(megaOn ? v[5] : -1, 1)}</div>
+      <div class="row"><label>At most</label><input id="zf-1max" type="number" min="1" max="40" value="${megaOn ? v[9] : 1}" style="width:60px"> lying in the zone</div>
+    </div>`;
+  note.style.color = '';
+  note.textContent = 'Each crate falls on a random spot of the zone (its tiles). The computer\'s buddies go to the '
+    + 'nearest zone that has crates. The game keeps at most 40 crates on the map in all.';
+  const num = (id, lo, hi) => { const n = parseFloat($(id).value); return isNaN(n) ? lo : Math.max(lo, Math.min(hi, n)); };
+  const read = () => {
+    const r = new Array(10).fill(0);
+    r[0] = Math.round(num('zf-init', 0, 40));
+    r[6] = Math.max(4, Math.round(num('zf-0rate', 0.2, 3600) * TICKS)) - 1;
+    r[2] = Math.round(num('zf-0start', 0, 3600) * TICKS);
+    const u0 = $('zf-0until').value;
+    r[4] = u0 === 'ever' ? -1 : u0 === 'none' ? 0 : Math.max(r[2] + TICKS, Math.round(num('zf-0end', 1, 3600) * TICKS));
+    r[8] = Math.round(num('zf-0max', 0, 40));
+    if (r[8] && r[0] > r[8]) r[0] = r[8];
+    if ($('zf-mega').checked) {
+      r[7] = Math.max(4, Math.round(num('zf-1rate', 0.2, 3600) * TICKS)) - 1;
+      r[3] = Math.round(num('zf-1start', 0, 3600) * TICKS);
+      const u1 = $('zf-1until').value;
+      r[5] = u1 === 'ever' ? -1 : u1 === 'none' ? 0 : Math.max(r[3] + TICKS, Math.round(num('zf-1end', 1, 3600) * TICKS));
+      r[9] = Math.max(1, Math.round(num('zf-1max', 1, 40)));
+    }
+    return r;
+  };
+  const write = row => store.apply(s => {
+    s.ed.zcfg[zi] = row;
+    if (row) for (let j = 0; j < zi; j++) if (!s.ed.zcfg[j]) s.ed.zcfg[j] = zoneDefault();   // the rows before need their own
+    s.ed.zcfgTouched = true;
+  });
+  for (const id of ['zf-init', 'zf-0rate', 'zf-0start', 'zf-0end', 'zf-0max', 'zf-1rate', 'zf-1start', 'zf-1end', 'zf-1max'])
+    $(id).onchange = () => write(read());
+  for (const k of [0, 1]) $(`zf-${k}until`).onchange = () => write(read());
+  $('zf-mega').onchange = () => write(read());
+  $('zf-pre').onchange = e => {
+    const P = { light: 'light (1 at start, every 150)', standard: 'standard (3 at start, every 150)',
+      rich: 'rich (4 at start, every 30)', mega: 'mega (10 at start, every 90)' };
+    if (e.target.value === 'base') write(null);
+    else if (P[e.target.value]) write(ZONE_PRESETS[P[e.target.value]].slice());
+  };
+}
+
 function refreshInspector() {
   const sel = store.sel;
   $('ins-empty').style.display = sel ? 'none' : '';
@@ -529,40 +626,7 @@ function refreshInspector() {
     $('if-rotl').onclick = () => setRot(Math.round(((st.inst[sel.i][5] >>> 16) & 0xfff) / 4096 * 360) - 90);
     $('if-rotr').onclick = () => setRot(Math.round(((st.inst[sel.i][5] >>> 16) & 0xfff) / 4096 * 360) + 90);
   } else if (sel.k === 'cz') {
-    const c = st.zcfg[sel.i];
-    F.innerHTML = `<div class="hint">Crates: ${zoneCfgName(c)}</div>
-      <div class="row"><select id="if-zpre">${Object.keys(ZONE_PRESETS)
-        .map(k => `<option>${k}</option>`).join('')}</select>
-      <button id="if-zapply">Apply</button></div>
-      <div class="hint">Two independent drop streams: NORMAL crates and MEGA crates (big
-        model, worth more). INITIAL crates land instantly at level start; then one crate
-        every RATE frames from frame START to frame END (end &lt; 0 = forever, 25 frames
-        = 1s), holding at most MAX of this stream's crates on the ground — 0 = stream
-        off, and the initial burst is capped by MAX too.</div>
-      <div class="grid"><span></span><span>initial</span><span>start</span><span>end</span><span>rate</span><span>max</span>
-      <span>NORMAL</span>${[0, 2, 4, 6, 8].map(k => `<input id="if-zc${k}" type="number" value="${c ? c[k] : ''}">`).join('')}
-      <span>MEGA</span>${[1, 3, 5, 7, 9].map(k => `<input id="if-zc${k}" type="number" value="${c ? c[k] : ''}">`).join('')}</div>`;
-    $('if-zapply').onclick = () => store.apply(s => {
-      const v = ZONE_PRESETS[$('if-zpre').value];
-      s.ed.zcfg[sel.i] = v ? v.slice() : null;
-      if (v) for (let j = 0; j < sel.i; j++) if (!s.ed.zcfg[j]) {
-        s.ed.zcfg[j] = ZONE_PRESETS['standard (3 at start, every 150)'].slice();
-        s.log = `note: zone ${j + 1} was "engine default" (only allowed at the tail): set to "standard".`;
-      }
-      s.ed.zcfgTouched = true;
-    });
-    for (let k = 0; k < 10; k++) $('if-zc' + k).onchange = () => store.apply(s => {
-      if (!s.ed.zcfg[sel.i]) {
-        s.ed.zcfg[sel.i] = ZONE_PRESETS['standard (3 at start, every 150)'].slice();
-        for (let j = 0; j < sel.i; j++)
-          if (!s.ed.zcfg[j]) s.ed.zcfg[j] = ZONE_PRESETS['standard (3 at start, every 150)'].slice();
-      }
-      for (let j = 0; j < 10; j++) {
-        const v = parseInt($('if-zc' + j).value, 10);
-        if (!isNaN(v)) s.ed.zcfg[sel.i][j] = v;
-      }
-      s.ed.zcfgTouched = true;
-    });
+    zoneInspector(F, note, sel.i);
   } else if (sel.k === 'tp') {
     const r = st.s10[sel.i], entrance = !!(r[1] & 0x100);
     const others = st.s10.map((_, k) => k).filter(k => k !== sel.i);
