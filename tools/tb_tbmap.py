@@ -10,8 +10,9 @@ folder and offers it in BATTLE SELECT in place of a base map, at any size: no IS
                               [--modes deathmatch,capture] [--description ...] [--textures DIR]
     python3 tools/tb_tbmap.py --import <file.tbmap>      (prints the entry it went to)
 
-Format 2 (battles, crates, music, rules/, units/, loading.png) comes from the level's folder: tbmap.json's
-"battles", "crates" and "music" keys and the files mods/<entry>/rules/<type>.bin, units/ST*.BIN, loading.png.
+Format 2 (battles, crates, music, rules/, units/, loading.png, music.mp3) comes from the level's folder: tbmap.json's
+"battles", "crates" and "music" keys and the files mods/<entry>/rules/<type>.bin, units/ST*.BIN, loading.png and
+music.mp3 (the level's own battle music, played by the port in place of the game's track).
 
 Import puts a package's level back into the editor as the edit of its base map (mods/<entry>/, with the package's
 manifest as tbmap.json and its textures/): the next export keeps its id, name and author, so it replaces the same
@@ -40,6 +41,7 @@ BIND = os.path.join(DATA, "dat_estratto/bind")
 MODS = os.path.join(DATA, "mods")
 EXPORT = os.path.join(DATA, "export")
 MODES = ("deathmatch", "bombball", "domination", "capture")
+MAX_SONG_BYTES = 24 << 20   # music.mp3, at most: room for the level in the port's 32 MB package (MAX_PACKAGE_BYTES)
 ORDER = (".TIM", "TIM.BND", "MDL.BND", ".PLD", ".PND", ".CL2", ".PTH")   # the order the game reads them in
 
 
@@ -106,7 +108,8 @@ def import_(path):
                      if n.startswith("level/") and n.count("/") == 1 and not n.endswith("/")]
         pics = [(n.split("/", 1)[1], z.read(n)) for n in names if re.fullmatch(r"textures/[0-9a-f]{16}\.png", n)]
         # format 2: the battles' rules, the unit stats and the loading picture travel with the level
-        extra = [(n, z.read(n)) for n in names if re.fullmatch(r"(rules/[a-z]+\.bin|units/[A-Za-z0-9_]+\.BIN|loading\.png)", n)]
+        extra = [(n, z.read(n)) for n in names
+                 if re.fullmatch(r"(rules/[a-z]+\.bin|units/[A-Za-z0-9_]+\.BIN|loading\.png|music\.mp3)", n)]
     for f, _ in files:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", f):
             raise ValueError(f"unexpected file in the package: {f}")
@@ -148,9 +151,19 @@ def edit_folder(entry):
     return dst
 
 
-def settings(entry, s, loading=None, loading_clear=False):
+def is_mp3(b):
+    """an ID3 tag or an MPEG audio frame first, what the port takes as music.mp3"""
+    return (len(b) > 10 and b[:3] == b"ID3") or (len(b) > 4 and b[0] == 0xFF and (b[1] & 0xE0) == 0xE0)
+
+
+def has_song(entry):
+    return os.path.exists(os.path.join(MODS, str(entry).zfill(4), "music.mp3"))
+
+
+def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=False):
     """Format 2's settings of the level from the Export dialog: "battles", "crates" and "music" as given (empty or
-    None: the base map's, the key goes) into its tbmap.json, and loading.png (PNG bytes; loading_clear: none)"""
+    None: the base map's, the key goes) into its tbmap.json, loading.png (PNG bytes; loading_clear: none) and
+    music.mp3 (MP3 bytes; song_clear: none)"""
     dst = edit_folder(entry)
     man = saved_manifest(entry)
     for key in ("battles", "crates", "music"):
@@ -167,6 +180,15 @@ def settings(entry, s, loading=None, loading_clear=False):
         open(png, "wb").write(loading)
     elif loading_clear and os.path.exists(png):
         os.remove(png)
+    mp3 = os.path.join(dst, "music.mp3")
+    if song:
+        if not is_mp3(song):
+            raise ValueError("the music must be an MP3 file")
+        if len(song) > MAX_SONG_BYTES:
+            raise ValueError(f"the music is {len(song) >> 20} MB: at most {MAX_SONG_BYTES >> 20} MB (the package's limit is 32 MB)")
+        open(mp3, "wb").write(song)
+    elif song_clear and os.path.exists(mp3):
+        os.remove(mp3)
 
 
 def export(entry, out_path=None, name="", author="", version="", mod_id="", modes=None, description="",
@@ -214,6 +236,8 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
                 extra += [(sub + "/" + f, os.path.join(d, f)) for f in sorted(os.listdir(d)) if re.fullmatch(pat, f)]
         if os.path.exists(os.path.join(folder, "loading.png")):
             extra.append(("loading.png", os.path.join(folder, "loading.png")))
+        if os.path.exists(os.path.join(folder, "music.mp3")):   # its own battle music (stored: an MP3 does not deflate)
+            extra.append(("music.mp3", os.path.join(folder, "music.mp3")))
     if extra:
         manifest["format"] = 2
     warnings = []
@@ -229,7 +253,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         for f in files:
             z.write(os.path.join(folder, f), "level/" + f)
         for arc, path in extra:
-            z.write(path, arc)
+            z.write(path, arc, zipfile.ZIP_STORED if arc == "music.mp3" else zipfile.ZIP_DEFLATED)
         if textures and os.path.isdir(textures):
             for f in sorted(os.listdir(textures)):
                 if re.fullmatch(r"[0-9a-f]{16}\.png", f):
@@ -237,6 +261,10 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
                     pics += 1
     if pics:
         warnings.append(f"{pics} texture pictures included")
+    if any(arc == "music.mp3" for arc, _ in extra):
+        warnings.append("its own music (music.mp3) included")
+    if os.path.getsize(out_path) > 32 << 20:
+        warnings.append("the package is over 32 MB: the PC port leaves it out (a smaller music.mp3 or fewer pictures)")
     if not folder.startswith(BIND):   # the next export (and the launcher's Edit) knows it as this package
         json.dump(manifest, open(os.path.join(folder, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     return {"ok": True, "path": out_path, "bytes": os.path.getsize(out_path), "manifest": manifest, "warnings": warnings}
