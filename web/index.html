@@ -12,6 +12,8 @@
   <div class="seg" id="viewseg">
     <button id="v2d" class="on">2D</button><button id="v3d">3D</button>
   </div>
+  <button id="q-kit" class="qbtn" title="Click, then click the map: a new team there (pad + base + flag), selected together so one drag moves it">➕ Team kit</button>
+  <button id="q-zone" class="qbtn" title="Click, then click the map: a crate zone there, ready to play (3 crates at the start, then one every 150); its settings are in the Inspector">📦 Crate zone</button>
   <span class="grow"></span>
   <span id="dirty"></span>
   <button id="undo" title="Undo (⌘Z / Ctrl+Z)">↶</button>
@@ -89,6 +91,8 @@
       <button id="placebar-stop">✕ stop placing</button>
     </div>
     <canvas id="minimap" width="160" height="160" title="Minimap — click to move the camera"></canvas>
+    <div id="nav3d">Drag the ground: move · Right-drag: turn · Wheel: zoom · Double-click: go there · Right-click a marker: its menu ·
+      Arrows: move, Q / E: turn, + / −: zoom · Shift+drag: select several</div>
   </main>
 
   <aside id="panel">
@@ -136,7 +140,8 @@
 
     <section id="tab-inspector" class="tab on">
       <div id="ins-empty" class="hint">Nothing selected — click a marker in the
-        viewport. Click empty ground to copy its coordinates.</div>
+        viewport. Several at once: drag a rectangle from empty ground (2D; Shift+drag in 3D), Shift+click adds or
+        takes one out; right-click one for its menu (Delete, Duplicate...). B / C: a team kit / a crate zone where the pointer is. Click empty ground to copy its coordinates.</div>
       <div id="ins-body" style="display:none">
         <h3 id="ins-title"></h3>
         <div id="ins-pos" class="hint"></div>
@@ -155,9 +160,9 @@
         it. Esc cancels.</div>
       <h3>Structure</h3>
       <div class="row">
-        <button id="cat-addteam" title="New s0 pad + cloned base + flag. The effective team count is capped by the mission config (Level tab).">➕ Team</button>
+        <button id="cat-addteam" title="New s0 pad + cloned base + flag (B: a kit where the pointer is; right-click on the ground too). The effective team count is capped by the mission config (Level tab).">➕ Team</button>
         <button id="cat-addtp" title="New teleport pair (entrance + linked exit)">🌀 Teleport pair</button>
-        <button id="cat-addzone" title="New crate-launch zone (delivery always goes to the nearest zone)">📦 Crate zone</button>
+        <button id="cat-addzone" title="New crate-launch zone (delivery always goes to the nearest zone). C: a ready one where the pointer is; right-click on the ground too">📦 Crate zone</button>
         <button id="cat-defenses" title="Two turrets of the armed type (or Gatling Auto) around every base, owner's team">🛡 Defenses</button>
       </div>
       <h3>Units (s6) — team <select id="cat-s6team">
@@ -182,6 +187,20 @@
     </section>
 
     <section id="tab-level" class="tab">
+      <h3>Play area <span class="hint">make the map smaller</span></h3>
+      <div class="hint">Drag a rectangle on the 2D map: the part you keep. Around it the ground drops into a pit (or
+        rises into a wall), what stands there is taken away and the pads, bases and crate zones come inside. The map stays 64 x 64 tiles
+        (the game's size); Save map makes the walls so nobody can leave.</div>
+      <div class="row">
+        <button id="pa-draw">▭ Draw the play area</button>
+        <span id="pa-size" class="hint"></span>
+      </div>
+      <div class="row">
+        <label>Around it</label>
+        <select id="pa-border"><option value="pit">a pit</option><option value="wall">a wall</option></select>
+        <label class="xchk"><input type="checkbox" id="pa-centre"> move it to the middle</label>
+      </div>
+      <div class="row"><button id="pa-apply" class="danger" disabled>✂ Cut away the rest</button></div>
       <h3>Mission</h3>
       <div class="row">
         <label>Teams</label>

@@ -1,13 +1,15 @@
 // 2D top-down view: ground + layers + markers, with the view transform
 // (mirror X/Y, rotate) applied via canvas matrix so picking stays exact.
 import { store } from './store.js';
-import { items, moveItem, owner, heightAt } from './items.js';
+import { items, moveItem, owner, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
 import { b64u8 } from './api.js';
 import { api } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
 import * as AI from './aiwalk.js';
+import { PA, setRect } from './playarea.js';
+import { openFor } from './ctxmenu.js';
 
 const W = 512;
 const SEC_COLORS = ['#ff4757', '#ffa502', '#2ed573', '#1e90ff', '#e84393',
@@ -20,6 +22,7 @@ let cursor = null;      // last mouse pos in world units (brush cursor)
 let tileRect = null;    // fill-rect drag [[tx,tz],[tx,tz]]
 let tilePaint = false;  // painting drag active
 let aiPaint = false;    // AI-walk painting drag active
+let selBox = null;      // Select tool: the rectangle dragged from empty ground [x0, z0, x1, z1] (world)
 
 function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 export function modelColor(n) {
@@ -69,6 +72,23 @@ export function draw() {
   if (v.layers.pth) drawPth();
   drawSections(m);
   drawMarkers(m);
+  if (PA.rect) {   // the play area: what is cut away darkened
+    const [x0, z0, x1, z1] = PA.rect.map(v => v * 8);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, 0, W, z0); ctx.fillRect(0, z1, W, W - z1);
+    ctx.fillRect(0, z0, x0, z1 - z0); ctx.fillRect(x1, z0, W - x1, z1 - z0);
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2 / Math.abs(m.a);
+    ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
+  }
+  if (selBox) {   // the selection rectangle being dragged
+    const lw = 1.5 / Math.abs(m.a);
+    ctx.fillStyle = 'rgba(120,180,255,0.12)'; ctx.strokeStyle = '#8fc1ff'; ctx.lineWidth = lw;
+    ctx.setLineDash([5 * lw, 3 * lw]);
+    const x = Math.min(selBox[0], selBox[2]), z = Math.min(selBox[1], selBox[3]);
+    const w = Math.abs(selBox[2] - selBox[0]), h = Math.abs(selBox[3] - selBox[1]);
+    ctx.fillRect(x, z, w, h); ctx.strokeRect(x, z, w, h);
+    ctx.setLineDash([]);
+  }
   // AI-walk tool: half-tile brush cursor
   if (store.tool === 'ai' && cursor) {
     const s = AI.A.size, h = (s - 1) / 2;
@@ -236,7 +256,7 @@ function drawMarkers(m) {
   }
   for (const it of list) {
     if (it.k === 'in' && !store.view.layers.obj) continue;
-    const isSel = sel && sel.k === it.k && sel.i === it.i;
+    const isSel = isSelected(it);
     ctx.strokeStyle = isSel ? '#fff' : '#000';
     ctx.lineWidth = (isSel ? 2.5 : 1) / scale;
     ctx.fillStyle = it.k === 'in' ? modelColor(it.lbl) : it.col;
@@ -286,7 +306,10 @@ export function init2d(canvas, statusPos, tipEl) {
 
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
-    if (CAT.pending) CAT.cancel();    // right-click stops placing
+    if (CAT.pending) { CAT.cancel(); return; }   // right-click stops placing
+    if (store.tool !== 'select') return;
+    const [wx, wz] = evtWorld(e);
+    openFor(e.clientX, e.clientY, pick(wx, wz), [wx, wz]);   // what can be done to it, or to place there
   });
 
   cv.addEventListener('mousedown', e => {
@@ -297,6 +320,12 @@ export function init2d(canvas, statusPos, tipEl) {
         e.preventDefault();
         return;
       }
+    }
+    if (PA.drawing) {   // the play area's first corner
+      drag = { area: true, wx, wz };
+      setRect(wx / 8, wz / 8, wx / 8 + 0.01, wz / 8 + 0.01);
+      e.preventDefault();
+      return;
     }
     if (store.tool === 'height') {
       beginStroke(wx / 8, wz / 8, e.altKey);
@@ -342,19 +371,27 @@ export function init2d(canvas, statusPos, tipEl) {
       return;
     }
     const it = pick(wx, wz);
-    if (it) {
+    if (it && e.shiftKey) {           // Shift+click: in or out of the selection
+      store.apply(() => toggleSelected(it), 'select');
+      e.preventDefault();
+    } else if (it && isSelected(it) && store.group.length > 1) {   // one of several: they all move
+      store.beginGesture();
+      drag = { group: selectionStart(), wx, wz, moved: false };
+      e.preventDefault();
+    } else if (it) {
       store.beginGesture();           // one undo step per marker drag
-      store.apply(s => { s.sel = { k: it.k, i: it.i }; }, 'select');
+      store.apply(s => { s.sel = { k: it.k, i: it.i }; s.group = []; }, 'select');
       drag = { it, moved: false };
       e.preventDefault();
     } else {
-      drag = { empty: true, wx, wz, moved: false };
+      drag = { empty: true, wx, wz, moved: false, add: e.shiftKey };
     }
   });
 
   window.addEventListener('mousemove', e => {
     if (!store.lvl || store.view.mode !== '2d') return;
     const [wx, wz] = evtWorld(e);
+    if (e.target === cv) store.mouse = [wx, wz];   // where B / C place
     if (statusPos) statusPos.textContent =
       `tile (${(wx / 8).toFixed(2)}, ${(wz / 8).toFixed(2)})  world (${wx.toFixed(0)}, ${wz.toFixed(0)})  h=${heightAt(wx / 8, wz / 8).toFixed(1)}`;
     if (store.tool === 'height') {
@@ -373,6 +410,24 @@ export function init2d(canvas, statusPos, tipEl) {
       cursor = e.target === cv ? [wx, wz] : null;
       if (tileRect) { tileRect[1] = [wx / 8, wz / 8]; draw(); return; }
       if (tilePaint) { TL.paintAt(wx / 8, wz / 8, e.altKey); return; }
+      draw();
+      return;
+    }
+    if (drag && drag.area) {
+      setRect(drag.wx / 8, drag.wz / 8, wx / 8, wz / 8);
+      store.emit('playarea');
+      draw();
+      return;
+    }
+    if (drag && drag.group) {
+      drag.moved = true;
+      store.apply(() => moveSelectionBy(drag.group, wx - drag.wx, wz - drag.wz));
+      return;
+    }
+    if (drag && drag.empty && store.tool === 'select' && !CAT.pending
+        && (selBox || Math.hypot(wx - drag.wx, wz - drag.wz) > 3)) {   // a rectangle: what is in it gets selected
+      drag.moved = true;
+      selBox = [drag.wx, drag.wz, Math.max(0, Math.min(W, wx)), Math.max(0, Math.min(W, wz))];
       draw();
       return;
     }
@@ -415,6 +470,16 @@ export function init2d(canvas, statusPos, tipEl) {
     }
     if (tilePaint) { tilePaint = false; TL.T.cloneDelta = null; return; }
     if (aiPaint) { aiPaint = false; return; }
+    if (drag && drag.area) { drag = null; PA.drawing = false; store.emit('playarea'); draw(); return; }
+    if (selBox) {
+      const b = selBox, add = drag && drag.add;
+      selBox = null;
+      drag = null;
+      let n = 0;
+      store.apply(() => { n = selectRect(b[0], b[1], b[2], b[3], add, store.view.layers.obj); }, 'select');
+      store.say(n ? `${n} selected: drag one to move them all, or use Duplicate / Delete in the Inspector` : 'nothing in the rectangle');
+      return;
+    }
     if (drag && drag.empty && !drag.moved) {
       // click on empty ground: copy exact coordinates
       const l = store.lvl, wx = drag.wx, wz = drag.wz;
@@ -423,7 +488,7 @@ export function init2d(canvas, statusPos, tipEl) {
         + ` halfTileCentered=(${((wx / 8 - 32) * 2).toFixed(1)},${((wz / 8 - 32) * 2).toFixed(1)})`;
       if (navigator.clipboard) navigator.clipboard.writeText(s).catch(() => {});
       store.say('📋 ' + s);
-      if (store.sel) store.apply(st => { st.sel = null; }, 'select');
+      if (store.sel && !drag.add) store.apply(() => clearSelection(), 'select');
     }
     drag = null;
   });

@@ -10,8 +10,9 @@ folder and offers it in BATTLE SELECT in place of a base map, at any size: no IS
                               [--modes deathmatch,capture] [--description ...] [--textures DIR]
     python3 tools/tb_tbmap.py --import <file.tbmap>      (prints the entry it went to)
 
-Format 2 (battles, crates, music, rules/, units/, loading.png) comes from the level's folder: tbmap.json's
-"battles", "crates" and "music" keys and the files mods/<entry>/rules/<type>.bin, units/ST*.BIN, loading.png.
+Format 2 (battles, crates, music, rules/, units/, loading.png, music.mp3) comes from the level's folder: tbmap.json's
+"battles", "crates" and "music" keys and the files mods/<entry>/rules/<type>.bin, units/ST*.BIN, loading.png and
+music.mp3 (the level's own battle music, played by the port in place of the game's track).
 
 Import puts a package's level back into the editor as the edit of its base map (mods/<entry>/, with the package's
 manifest as tbmap.json and its textures/): the next export keeps its id, name and author, so it replaces the same
@@ -35,11 +36,11 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
-MODS = os.path.join(DATA, "mods")
-EXPORT = os.path.join(DATA, "export")
+EXPORT = os.path.join(CACHE, "export")
 MODES = ("deathmatch", "bombball", "domination", "capture")
+MAX_SONG_BYTES = 24 << 20   # music.mp3, at most: room for the level in the port's 32 MB package (MAX_PACKAGE_BYTES)
 ORDER = (".TIM", "TIM.BND", "MDL.BND", ".PLD", ".PND", ".CL2", ".PTH")   # the order the game reads them in
 
 
@@ -106,7 +107,8 @@ def import_(path):
                      if n.startswith("level/") and n.count("/") == 1 and not n.endswith("/")]
         pics = [(n.split("/", 1)[1], z.read(n)) for n in names if re.fullmatch(r"textures/[0-9a-f]{16}\.png", n)]
         # format 2: the battles' rules, the unit stats and the loading picture travel with the level
-        extra = [(n, z.read(n)) for n in names if re.fullmatch(r"(rules/[a-z]+\.bin|units/[A-Za-z0-9_]+\.BIN|loading\.png)", n)]
+        extra = [(n, z.read(n)) for n in names
+                 if re.fullmatch(r"(rules/[a-z]+\.bin|units/[A-Za-z0-9_]+\.BIN|loading\.png|music\.mp3)", n)]
     for f, _ in files:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", f):
             raise ValueError(f"unexpected file in the package: {f}")
@@ -116,7 +118,7 @@ def import_(path):
     if os.path.isdir(dst):
         if saved_manifest(entry).get("id") == manifest.get("id"):
             return {"entry": entry, "manifest": manifest, "kept": ""}   # this package's own edit: left as it is
-        kept = os.path.join(DATA, "mods-kept", entry + "-" + time.strftime("%Y%m%d-%H%M%S"))
+        kept = os.path.join(CACHE, "mods-kept", entry + "-" + time.strftime("%Y%m%d-%H%M%S"))
         os.makedirs(os.path.dirname(kept), exist_ok=True)
         os.replace(dst, kept)
     os.makedirs(os.path.join(dst, "textures") if pics else dst, exist_ok=True)
@@ -129,6 +131,9 @@ def import_(path):
         open(os.path.join(dst, n), "wb").write(b)
     json.dump(manifest, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     level_files(entry)   # the 7 files the game reads are all there
+    if isinstance(manifest.get("zones"), list):   # its crate zones' settings back into the edit's LEVELS.BIN
+        import editor_server
+        editor_server.apply_zonecfg(int(entry) - 512, [list(map(int, r)) for r in manifest["zones"]])
     return {"entry": entry, "manifest": manifest, "kept": kept}
 
 
@@ -148,9 +153,19 @@ def edit_folder(entry):
     return dst
 
 
-def settings(entry, s, loading=None, loading_clear=False):
+def is_mp3(b):
+    """an ID3 tag or an MPEG audio frame first, what the port takes as music.mp3"""
+    return (len(b) > 10 and b[:3] == b"ID3") or (len(b) > 4 and b[0] == 0xFF and (b[1] & 0xE0) == 0xE0)
+
+
+def has_song(entry):
+    return os.path.exists(os.path.join(MODS, str(entry).zfill(4), "music.mp3"))
+
+
+def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=False):
     """Format 2's settings of the level from the Export dialog: "battles", "crates" and "music" as given (empty or
-    None: the base map's, the key goes) into its tbmap.json, and loading.png (PNG bytes; loading_clear: none)"""
+    None: the base map's, the key goes) into its tbmap.json, loading.png (PNG bytes; loading_clear: none) and
+    music.mp3 (MP3 bytes; song_clear: none)"""
     dst = edit_folder(entry)
     man = saved_manifest(entry)
     for key in ("battles", "crates", "music"):
@@ -167,6 +182,15 @@ def settings(entry, s, loading=None, loading_clear=False):
         open(png, "wb").write(loading)
     elif loading_clear and os.path.exists(png):
         os.remove(png)
+    mp3 = os.path.join(dst, "music.mp3")
+    if song:
+        if not is_mp3(song):
+            raise ValueError("the music must be an MP3 file")
+        if len(song) > MAX_SONG_BYTES:
+            raise ValueError(f"the music is {len(song) >> 20} MB: at most {MAX_SONG_BYTES >> 20} MB (the package's limit is 32 MB)")
+        open(mp3, "wb").write(song)
+    elif song_clear and os.path.exists(mp3):
+        os.remove(mp3)
 
 
 def export(entry, out_path=None, name="", author="", version="", mod_id="", modes=None, description="",
@@ -204,6 +228,12 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2
+    zones = zone_rows(entry) if not folder.startswith(BIND) else None
+    if zones is not None:   # format 2: the crate zones' own settings (the base map's LEVELS.BIN row block)
+        manifest["zones"] = zones
+        manifest["format"] = 2
+    if isinstance(saved.get("made_from"), int):   # the game's level it was made from (a story level: not its base)
+        manifest["made_from"] = saved["made_from"]
     if "battles" in manifest:
         manifest.pop("modes", None)
     extra = []
@@ -214,6 +244,8 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
                 extra += [(sub + "/" + f, os.path.join(d, f)) for f in sorted(os.listdir(d)) if re.fullmatch(pat, f)]
         if os.path.exists(os.path.join(folder, "loading.png")):
             extra.append(("loading.png", os.path.join(folder, "loading.png")))
+        if os.path.exists(os.path.join(folder, "music.mp3")):   # its own battle music (stored: an MP3 does not deflate)
+            extra.append(("music.mp3", os.path.join(folder, "music.mp3")))
     if extra:
         manifest["format"] = 2
     warnings = []
@@ -229,7 +261,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         for f in files:
             z.write(os.path.join(folder, f), "level/" + f)
         for arc, path in extra:
-            z.write(path, arc)
+            z.write(path, arc, zipfile.ZIP_STORED if arc == "music.mp3" else zipfile.ZIP_DEFLATED)
         if textures and os.path.isdir(textures):
             for f in sorted(os.listdir(textures)):
                 if re.fullmatch(r"[0-9a-f]{16}\.png", f):
@@ -237,12 +269,206 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
                     pics += 1
     if pics:
         warnings.append(f"{pics} texture pictures included")
+    if any(arc == "music.mp3" for arc, _ in extra):
+        warnings.append("its own music (music.mp3) included")
+    if os.path.getsize(out_path) > 32 << 20:
+        warnings.append("the package is over 32 MB: the PC port leaves it out (a smaller music.mp3 or fewer pictures)")
     if not folder.startswith(BIND):   # the next export (and the launcher's Edit) knows it as this package
         json.dump(manifest, open(os.path.join(folder, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     return {"ok": True, "path": out_path, "bytes": os.path.getsize(out_path), "manifest": manifest, "warnings": warnings}
 
 
+def _levels_rows(path, mission):
+    """the crate zones' settings of a mission (= BATTLE SELECT map) in a LEVELS.BIN: its rows of 10 ints"""
+    lv = open(path, "rb").read()
+    nrec = struct.unpack_from("<H", lv, 0)[0]
+    tab = 4 + nrec * 0x80
+    n1, n2 = struct.unpack_from("<II", lv, tab)
+    t3 = tab + 12 + n1 * 28 + n2 * 4
+    cnt, start = struct.unpack_from("<II", lv, 4 + mission * 0x80 + 0x74)
+    return [list(struct.unpack_from("<4I2i4I", lv, t3 + (start + k) * 40)) for k in range(min(cnt, 255))]
+
+
+def zone_rows(entry):
+    """the level's own crate zone settings ("zones" in the manifest): the rows of LEVELS.BIN for its map when the edit
+    changed them, else None (the base map's)"""
+    n = int(entry) - 512
+    mod = os.path.join(MODS, "0955", "LEVELS.BIN")
+    if not os.path.exists(mod):
+        return None
+    rows = _levels_rows(mod, n)
+    return rows if rows != _levels_rows(os.path.join(BIND, "0955", "LEVELS.BIN"), n) else None
+
+
+def free_id(want, folder):
+    """want, or want-2, want-3...: an id no package in folder has yet"""
+    taken = set()
+    if folder and os.path.isdir(folder):
+        for f in os.listdir(folder):
+            if f.lower().endswith(".tbmap"):
+                try:
+                    taken.add(package_id(os.path.join(folder, f)))
+                except Exception:
+                    pass
+    mod_id, k = want, 1
+    while mod_id in taken:
+        k += 1
+        mod_id = f"{want}-{k}"
+    return mod_id
+
+
+# The game's levels (entry 512 + n): the BATTLE SELECT maps, and the story's levels and the tutorial, which a new
+# custom map can also start from (entry 545 is empty, 33 is the lobby).
+BATTLE_MAPS = (0, 6, 8, 11, 17, 21, 25, 31, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45)
+STORY_LEVELS = (1, 2, 3, 4, 5, 7, 9, 10, 12, 13, 14, 15, 16, 18, 19, 20, 22, 23, 24, 26, 27, 28, 29, 30, 32)
+STORY_BASE = 6          # a story level stands in for Quarrelsome Quarry: a Death Match map for 4
+MAX_PADS = 4            # the bases a battle uses (the tutorial's 11 crash the game)
+
+
+def _bind_names(entry):
+    """the level's 7 files in the game's order (TIM, TIM.BND, MDL.BND, PLD, PND, CL2, PTH): the game reads them by
+    their place in the BIND, the names are labels"""
+    return level_files(str(entry).zfill(4))[1] if os.path.isdir(os.path.join(BIND, str(entry).zfill(4))) else []
+
+
+def for_battles(folder):
+    """A story level made a battle map, in place: the units the story places (PLD block 6: battles never bring them
+    in) taken out, and at most MAX_PADS bases (block 0). Returns the number of bases."""
+    pld_path = next(os.path.join(folder, f) for f in os.listdir(folder) if f.upper().endswith(".PLD"))
+    d = bytearray(open(pld_path, "rb").read())
+    offs = list(struct.unpack_from("<17I", d, 8))
+
+    def replace(block, old_size, payload):
+        o = offs[block] + 8
+        delta = len(payload) - old_size
+        d[o:o + old_size] = payload
+        if delta:
+            for k in range(17):
+                if offs[k] > offs[block]:
+                    offs[k] += delta
+            struct.pack_into("<17I", d, 8, *offs)
+
+    o0 = offs[0] + 8
+    n0 = struct.unpack_from("<I", d, o0)[0]
+    pads = min(n0, MAX_PADS)
+    if pads != n0:
+        replace(0, 4 + n0 * 8, struct.pack("<I", pads) + bytes(d[o0 + 4:o0 + 4 + pads * 8]))
+    o6 = offs[6] + 8
+    n6, extra = struct.unpack_from("<2H", d, o6)
+    if n6:
+        replace(6, 4 + n6 * 8, struct.pack("<2H", 0, extra))
+    open(pld_path, "wb").write(d)
+    return pads
+
+
+def new(entry, name="", author="", out_dir=None):
+    """A new custom map from one of the game's levels: a copy of it (the game's files stay as they are) under a new
+    id, exported at once as a package into out_dir (the port's maps folder) so the launcher lists it. A BATTLE SELECT
+    map stays itself; a story level or the tutorial becomes a Death Match map for as many players as it has bases
+    (2-4) in place of Quarrelsome Quarry, without the story's units (its scripts belong to the story's missions, not
+    to the level). Returns export()'s result."""
+    entry = str(entry).zfill(4)
+    n = int(entry) - 512
+    if n not in BATTLE_MAPS + STORY_LEVELS:
+        raise ValueError(f"level {entry} is not one of the game's maps")
+    out_dir = out_dir or PORT_MAPS or EXPORT
+    author = author.strip() or "unknown"
+    src_name = level_files(entry)[1][3].rsplit(".", 1)[0].title()
+    name = name.strip() or src_name + " custom"
+    mod_id = free_id(f"{slug(author)}.{slug(name)}", out_dir)
+    man = {"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": n}
+    if n in BATTLE_MAPS:
+        base = entry
+        dst = os.path.join(MODS, base)
+        if os.path.exists(dst):
+            shutil.rmtree(dst)   # this folder holds one map: a new one starts from the game's files
+        edit_folder(base)
+    else:
+        base = f"{512 + STORY_BASE:04d}"
+        dst = os.path.join(MODS, base)
+        if os.path.exists(dst):
+            shutil.rmtree(dst)
+        os.makedirs(dst)
+        for src, to in zip(_bind_names(entry), _bind_names(base)):   # in the base's place, file by file
+            shutil.copyfile(os.path.join(BIND, entry, src), os.path.join(dst, to))
+        pads = for_battles(dst)
+        man.update(base=STORY_BASE, battles=[{"type": "deathmatch", "players": max(2, pads)}], made_from=n)
+    json.dump(man, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    r = export(base, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
+    r["entry"] = base   # the level the editor opens: the base map's entry, where the map is
+    return r
+
+
+EMPTY_BASE = 6   # an empty map is Quarrelsome Quarry made bare: a Death Match map for 4, its 4 pads and bases kept
+
+
+def new_empty(name="", author="", out_dir=None):
+    """A new custom map to make from nothing: Quarrelsome Quarry's level with its ground flat and all of one plain
+    tile, and nothing on it but its 4 pads, their bases and flags and its crate zones (the teams need them). Exported
+    at once like new(); returns export()'s result."""
+    import base64
+    from collections import Counter
+    import editor_server
+    import tb_level
+    entry = f"{512 + EMPTY_BASE:04d}"
+    dst = os.path.join(MODS, entry)
+    if os.path.exists(dst):
+        shutil.rmtree(dst)
+    edit_folder(entry)
+    lvl = tb_level.parse_level(entry)
+    hm = struct.unpack("<%dh" % (65 * 65), base64.b64decode(lvl["hm"]))
+    tiles = bytearray(base64.b64decode(lvl["tiles"]))
+    # the pads' painted 4x4 blocks stay; every other tile becomes the level's most common still tile (its grass)
+    keep = set()
+    for p in lvl["s0"]:
+        cx, cz = 32 + p[0] / 2, 32 + p[1] / 2
+        keep |= {z * 64 + x for x, z in editor_server._pad_block((cx, cz))}
+    anim = set(lvl["animTiles"])
+    plain = Counter(bytes(tiles[i * 28:(i + 1) * 28]) for i in range(4096) if i not in anim and i not in keep).most_common(1)[0][0]
+    for i in range(4096):
+        if i not in keep:
+            tiles[i * 28:(i + 1) * 28] = plain
+    level = sorted(hm)[len(hm) // 2]
+    models = lvl["models"]
+    inst = [r for r in lvl["inst"] if re.match(r"(BSE|base_flag)", models[r[0]] or "", re.I)]
+    editor_server.apply_edits(entry, {
+        "hm": base64.b64encode(struct.pack("<%dh" % (65 * 65), *([level] * (65 * 65)))).decode(),
+        "tiles": base64.b64encode(bytes(tiles)).decode(),
+        "instFull": inst,
+        "s6": {"extra": (lvl["s6"] or {}).get("extra", 0), "records": []},
+        "s10": [],
+    })
+    name = name.strip() or "Empty map"
+    author = author.strip() or "unknown"
+    out_dir = out_dir or PORT_MAPS or EXPORT
+    mod_id = free_id(f"{slug(author)}.{slug(name)}", out_dir)
+    json.dump({"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": EMPTY_BASE},
+              open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    r = export(entry, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
+    r["entry"] = entry
+    return r
+
+
 def main(argv):
+    if len(argv) >= 2 and argv[1] == "--new-empty":
+        p = argparse.ArgumentParser(prog="tb_tbmap.py --new-empty")
+        p.add_argument("--name", default="")
+        p.add_argument("--author", default="")
+        a = p.parse_args(argv[2:])
+        r = new_empty(a.name, a.author)
+        print(r["entry"])
+        print("wrote", r["path"], file=sys.stderr)
+        return
+    if len(argv) >= 3 and argv[1] == "--new":
+        p = argparse.ArgumentParser(prog="tb_tbmap.py --new")
+        p.add_argument("entry")
+        p.add_argument("--name", default="")
+        p.add_argument("--author", default="")
+        a = p.parse_args(argv[2:])
+        r = new(a.entry, a.name, a.author)
+        print(r["entry"])
+        print("wrote", r["path"], file=sys.stderr)
+        return
     if len(argv) == 3 and argv[1] == "--import":
         r = import_(argv[2])
         print(r["entry"])

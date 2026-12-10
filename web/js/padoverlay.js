@@ -1,9 +1,8 @@
 // Live pad visuals: when a pad/spawn (s0) marker moves, the painted pad ART
 // follows it on the shared ground canvas (2D view, 3D texture, minimap).
-// The art is the 2x2 CENTER only (colored square with baked arrows, team
-// clut): the ring of the 4x4 block is local grass/ground and is never
-// transplanted — the destination keeps its terrain and the decoration around
-// the old spot stays. Pure VISUAL overlay computed from saved baseline
+// The art is the whole 4x4 block (the colored square and the ring of arrows
+// pointing at it, team clut); the old spot gets the most common tile of the
+// ground around the block. Pure VISUAL overlay computed from saved baseline
 // (lvl.s0) vs current state (ed.s0): store.ed.tiles is never touched — the
 // server performs the real move on save (_repaint_pads) and the reloaded
 // baseline turns this into a no-op. Mirrors the server rules: local-ground
@@ -24,19 +23,21 @@ function blockOf(cx, cz) {
   for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) b.push([x + i, z + j]);
   return b;
 }
-function centerOf(cx, cz) {
-  const x = Math.round(cx - 0.5), z = Math.round(cz - 0.5);
-  return [[x, z], [x + 1, z], [x, z + 1], [x + 1, z + 1]];
-}
+// the pad's painted art: the whole 4x4 block (the coloured square and the ring of arrows pointing at it, as the game
+// shows a pad), the same as the server's _pad_center
+function centerOf(cx, cz) { return blockOf(cx, cz); }
 const inb = b => b.every(([x, z]) => x >= 0 && x < 64 && z >= 0 && z < 64);
 
 // most common record of the block's ring (the local ground around the pad
 // art): the right cap for the 2x2 center hole
 function ringFillerOff(tl, cx, cz) {
-  const ctr = new Set(centerOf(cx, cz).map(([x, z]) => z * 64 + x));
+  const ctr = new Set(blockOf(cx, cz).map(([x, z]) => z * 64 + x));
   const seen = new Map();
   let best = -1, bn = 0;
-  for (const [x, z] of blockOf(cx, cz)) {
+  const [x0, z0] = blockOf(cx, cz)[0];
+  const ring = [];
+  for (let j = -1; j < 5; j++) for (let k = -1; k < 5; k++) ring.push([x0 + k, z0 + j]);
+  for (const [x, z] of ring) {
     const i = z * 64 + x;
     if (ctr.has(i) || x < 0 || x >= 64 || z < 0 || z >= 64) continue;
     let key = '';
@@ -97,7 +98,7 @@ export function update(force) {
     if (!a.nc) continue;
     const src = centerOf(...(a.sc || a.oc));
     const dst = centerOf(...a.nc);
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < src.length; k++) {
       const i = dst[k][1] * 64 + dst[k][0];
       TL.drawRecAt(i, tl, (src[k][1] * 64 + src[k][0]) * 28);
       applied.push(i);

@@ -29,9 +29,8 @@ import tb_walls
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE, WORK, EDIT_LEVEL  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
-MODS = os.path.join(DATA, "mods")
 DAT = os.path.join(DATA, "estratto/BUDDIES.DAT")
 DAT_ORIG = DAT + ".orig"
 MANIFEST = os.path.join(DATA, "dat_estratto/manifest.tsv")
@@ -72,6 +71,9 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
                     for x, z in _pad_block(m[0]) + _pad_block(m[1]))]
     if not moves:
         return
+    # what was animated where the pads go (water, another pad's arrows...) would cover their art: its entries go
+    _drop_anim_at(d, off_tiles, set().union(*[set(_pad_center(m[1])) for m in moves])
+                  - set().union(*[set(_pad_center(m[0])) for m in moves]))
     # snapshot pre-edit: arte del centro 2x2 + tappo dall'anello di ogni pedana
     snap = [(oc, nc, [rd(x, z) for x, z in _pad_center(oc)],
              _ring_filler(d, off_tiles, oc)) for oc, nc in moves]
@@ -117,20 +119,20 @@ def _pad_block(c):
 
 
 def _pad_center(c):
-    """Centro 2x2 della pedana: l'arte dipinta vera (quadrato colorato con
-    frecce baked, 4 orientazioni della stessa cella + clut squadra)."""
-    x, z = int(c[0] - 0.5), int(c[1] - 0.5)
-    return [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)]
+    """L'arte dipinta della pedana: tutto il blocco 4x4 (il quadrato colorato al centro E l'anello di frecce che
+    puntano verso di lui: in gioco la pedana e' 4x4 tile, vedi Battle Hill e Quarry). Copiarne solo il centro 2x2
+    lasciava le pedane nuove o spostate senza frecce, quasi invisibili."""
+    return _pad_block(c)
 
 
 def _ring_filler(d, off_tiles, c):
-    """Tile più comune dell'anello del blocco 4x4 (l'erba/terreno locale che
-    circonda l'arte pedana): è il tappo giusto per il buco del centro 2x2."""
+    """Tile piu' comune dell'anello attorno al blocco 4x4 (il terreno locale che circonda la pedana): il tappo giusto
+    per il posto lasciato da una pedana spostata o eliminata."""
     from collections import Counter
-    ctr = set(_pad_center(c))
+    x0, z0 = _pad_block(c)[0]
     per = [bytes(d[off_tiles + (z * 64 + x) * 28:off_tiles + (z * 64 + x) * 28 + 28])
-           for x, z in _pad_block(c)
-           if (x, z) not in ctr and 0 <= x < 64 and 0 <= z < 64]
+           for z in range(z0 - 1, z0 + 5) for x in range(x0 - 1, x0 + 5)
+           if not (x0 <= x < x0 + 4 and z0 <= z < z0 + 4) and 0 <= x < 64 and 0 <= z < 64]
     return Counter(per).most_common(1)[0][0]
 
 
@@ -149,6 +151,22 @@ def _anim_desc(d, off_tiles):
     return o2, n2
 
 
+def _drop_anim_at(d, off_tiles, tiles):
+    """Le voci animazione dei tile dati (acqua, fiori, frecce di un'altra pedana) tolte: sotto una pedana nuova o
+    spostata il gioco ridisegnerebbe ogni frame la loro animazione al posto dell'arte della pedana, che cosi' spariva
+    dove la pedana copriva acqua o tile animati. Modifica d (bytearray) sul posto."""
+    al = _anim_desc(d, off_tiles)
+    if not al or not tiles:
+        return d
+    o2, n2 = al
+    keep = [bytes(d[o2 + 2 + i * 16:o2 + 18 + i * 16]) for i in range(n2)
+            if (lambda idx: (idx % 64, idx // 64))(struct.unpack_from("<H", d, o2 + 2 + i * 16)[0]) not in tiles]
+    if len(keep) != n2:
+        d[o2 + 2:o2 + 2 + n2 * 16] = b"".join(keep)
+        struct.pack_into("<H", d, o2, len(keep))
+    return d
+
+
 def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
     """Pedana NUOVA: copia l'arte centro 2x2 da src_c a dst_c (src intatta,
     l'anello di terreno NON viene trapiantato), spiana il terreno sotto la
@@ -158,6 +176,7 @@ def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
     if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in src_b + dst_b):
         return d
     src_ctr, dst_ctr = _pad_center(src_c), _pad_center(dst_c)
+    _drop_anim_at(d, off_tiles, set(dst_ctr) - set(src_ctr))   # what was animated there (water...) would cover the art
     for (sx, sz), (dx, dz) in zip(src_ctr, dst_ctr):
         so = off_tiles + (sz * 64 + sx) * 28
         do = off_tiles + (dz * 64 + dx) * 28
@@ -1026,7 +1045,8 @@ def api_global3d(dat):
     return out
 
 
-GROUNDS3D = os.path.join(DATA, "grounds3d")
+GROUNDS3D = os.path.join(DATA, "grounds3d")        # the game's own levels
+GROUNDS3D_EDIT = os.path.join(CACHE, "grounds3d")  # edited ones (TB_EDITOR_WORK: that map's own folder)
 
 
 def ground3d_png(entry, px=64):
@@ -1041,8 +1061,9 @@ def ground3d_png(entry, px=64):
     pnds = _glob.glob(os.path.join(folder, "*.PND"))
     if not pnds:
         return None
-    os.makedirs(GROUNDS3D, exist_ok=True)
-    dst = os.path.join(GROUNDS3D, entry + ".png")
+    cache = GROUNDS3D if folder == os.path.join(BIND, entry) else GROUNDS3D_EDIT
+    os.makedirs(cache, exist_ok=True)
+    dst = os.path.join(cache, entry + (".png" if cache == GROUNDS3D else ".edit.png"))
     # atlas imports touch the TIM without touching the PND: check both mtimes
     srcs = pnds + _glob.glob(os.path.join(folder, "*.TIM"))
     if not os.path.exists(dst) or os.path.getmtime(dst) < max(map(os.path.getmtime, srcs)):
@@ -1161,6 +1182,48 @@ def build_iso():
 TOKEN = os.environ.get("TB_EDITOR_TOKEN") or secrets.token_hex(16)
 PORT = 8787
 
+# The launcher's editor (TB_EDITOR_WORK + TB_EDIT_LEVEL): one custom map per server. A page left open from an earlier
+# one (another map, the same port) has another session and its saves are refused, so it can't write into this map.
+SESSION = os.urandom(8).hex()
+
+
+def custom_map():
+    """the custom map being edited: {"entry", "id", "name", "author", "base"} ({} when the editor isn't the launcher's)"""
+    if not (WORK and EDIT_LEVEL):
+        return {}
+    m = tb_tbmap.saved_manifest(EDIT_LEVEL)
+    return {"entry": EDIT_LEVEL, "id": m.get("id", ""), "name": m.get("name", ""), "author": m.get("author", ""),
+            "base": int(EDIT_LEVEL) - 512, "madeFrom": m.get("made_from", int(EDIT_LEVEL) - 512)}
+
+
+def check_edit(body, entry):
+    """a change the launcher's editor allows: from this server's page, to its custom map; else the reason"""
+    if not (WORK and EDIT_LEVEL):
+        return ""
+    if body.get("session") != SESSION:
+        return "this page belongs to a map that is no longer open: open the map again from the launcher"
+    if str(entry).zfill(4) != EDIT_LEVEL:
+        return "only the custom map you opened can be changed here (the game's own maps stay as they are)"
+    return ""
+
+
+def export_to_game(entry, body=None):
+    """the level as a .tbmap (tb_tbmap.py) into TB_PORT_MAPS, where it replaces the package with the same id"""
+    body = body or {}
+    r = tb_tbmap.export(str(entry), None, body.get("name", ""), body.get("author", ""), body.get("version", ""),
+                        body.get("id", ""), body.get("modes") or [], body.get("description", ""))
+    if PORT_MAPS:   # straight into the game's maps folder: the launcher and BATTLE SELECT have it at once
+        os.makedirs(PORT_MAPS, exist_ok=True)
+        dst = os.path.join(PORT_MAPS, os.path.basename(r["path"]))
+        shutil.copy2(r["path"], dst)
+        r["copied"] = dst
+        for f in os.listdir(PORT_MAPS):   # the same package under another file name: this replaces it
+            p = os.path.join(PORT_MAPS, f)
+            if f.lower().endswith(".tbmap") and p != dst and tb_tbmap.package_id(p) == r["manifest"]["id"]:
+                os.remove(p)
+                r.setdefault("replaced", []).append(f)
+    return r
+
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -1232,10 +1295,13 @@ class H(BaseHTTPRequestHandler):
             return
         self.path = self.path.split("?", 1)[0]   # ?level=NNNN is the page's own (main.js)
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
-            return self._json({"port": bool(PORT_MAPS)})
+            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map()})
         if self.path.startswith("/api/tbmap/"):   # the package this level was imported from / exported as ({} none)
             entry = self.path.split("/")[-1]
-            return self._json(tb_tbmap.saved_manifest(entry) if entry.isdigit() else {})
+            if not entry.isdigit():
+                return self._json({})
+            # hasSong: the level's folder has its own music.mp3 (the Export dialog says so)
+            return self._json(dict(tb_tbmap.saved_manifest(entry), hasSong=tb_tbmap.has_song(entry)))
         if self.path in ("/", "/editor"):
             return self._file(os.path.join(WEB, "index.html"))
         if self.path.startswith(("/js/", "/css/")) or self.path == "/editor.css":
@@ -1321,6 +1387,11 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
         try:
+            entry = body.get("entry", body.get("dst", ""))
+            if self.path in ("/api/save", "/api/export_tbmap", "/api/import_cell", "/api/build"):
+                why = check_edit(body, entry) if self.path != "/api/build" else ""
+                if why:
+                    return self._json({"ok": False, "err": why}, 409)
             if self.path == "/api/save":
                 os.makedirs(MODS, exist_ok=True)
                 zcfg = body["edits"].pop("zoneCfg", None)
@@ -1339,6 +1410,8 @@ class H(BaseHTTPRequestHandler):
                     res["mission"] = apply_mission(int(body["entry"]) - 512, rel, mf)
                 # il PNG del terreno si rigenera da solo alla prossima richiesta
                 # (ground3d_png invalida sul mtime del PND moddato)
+                if WORK and EDIT_LEVEL:   # the launcher's editor: saving is the custom map itself, in the game at once
+                    res["exported"] = export_to_game(body["entry"])
                 self._json(res)
             elif self.path == "/api/build":
                 if PORT_MAPS:   # for the PC port's launcher: no ISO to build (no mkpsxiso there)
@@ -1347,24 +1420,15 @@ class H(BaseHTTPRequestHandler):
             elif self.path == "/api/export_tbmap":
                 # the level as a .tbmap for the PC port (tb_tbmap.py); TB_PORT_MAPS: the port's maps/ folder, where a
                 # copy goes too
-                if "battles" in body:   # the Export dialog: format 2's settings first (tbmap.json, loading.png)
+                if "battles" in body:   # the Export dialog: format 2's settings first (tbmap.json, loading.png, music.mp3)
                     tb_tbmap.settings(str(body["entry"]), body,
                                       base64.b64decode(body["loading"]) if body.get("loading") else None,
-                                      bool(body.get("loadingClear")))
-                r = tb_tbmap.export(str(body["entry"]), None, body.get("name", ""), body.get("author", ""),
-                                    body.get("version", ""), body.get("id", ""), body.get("modes") or [],
-                                    body.get("description", ""))
-                if PORT_MAPS:   # straight into the game's maps folder: the launcher and BATTLE SELECT have it at once
-                    os.makedirs(PORT_MAPS, exist_ok=True)
-                    dst = os.path.join(PORT_MAPS, os.path.basename(r["path"]))
-                    shutil.copy2(r["path"], dst)
-                    r["copied"] = dst
-                    for f in os.listdir(PORT_MAPS):   # the same package under another file name: this replaces it
-                        p = os.path.join(PORT_MAPS, f)
-                        if f.lower().endswith(".tbmap") and p != dst and tb_tbmap.package_id(p) == r["manifest"]["id"]:
-                            os.remove(p)
-                            r.setdefault("replaced", []).append(f)
-                self._json(r)
+                                      bool(body.get("loadingClear")),
+                                      base64.b64decode(body["song"]) if body.get("song") else None,
+                                      bool(body.get("songClear")))
+                if WORK and EDIT_LEVEL:   # its id stays the one it was made with: the package is replaced, not added
+                    body["id"] = custom_map().get("id", "")
+                self._json(export_to_game(body["entry"], body))
             elif self.path == "/api/import_cell":
                 for k in ("dst", "src"):
                     e = str(body.get(k, ""))

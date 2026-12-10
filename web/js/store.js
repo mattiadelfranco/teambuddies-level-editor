@@ -38,6 +38,7 @@ export const store = {
   edits: {},            // per-entry editable states (kept across level switches)
   rec: { set: 0, pairs: null, touched: false },
   sel: null,            // {k, i}
+  group: [],            // with two or more selected: all of them ({k, i}), sel one of them
   dirty: false,
   tool: 'select',
   view: {
@@ -70,7 +71,7 @@ export const store = {
       mrel: ed.mrel ? JSON.parse(JSON.stringify(ed.mrel)) : null,
       mfields: (ed.mfields || []).map(f => ({ ...f })),
       rec: { set: this.rec.set, pairs: this.rec.pairs.map(p => p.slice()), touched: this.rec.touched },
-      sel: this.sel ? { ...this.sel } : null, dirty: this.dirty,
+      sel: this.sel ? { ...this.sel } : null, group: (this.group || []).map(g => ({ ...g })), dirty: this.dirty,
       entry: this.entry,
     };
   },
@@ -101,6 +102,7 @@ export const store = {
       .concat(ed.addModels.map(m => m.name));
     this.rec = { set: s.rec.set, pairs: s.rec.pairs.map(p => p.slice()), touched: s.rec.touched };
     this.sel = s.sel ? { ...s.sel } : null;
+    this.group = (s.group || []).map(g => ({ ...g }));
     this.dirty = s.dirty;
     return { hmChanged, tilesChanged, pthChanged };
   },
@@ -202,6 +204,7 @@ export const store = {
         this.lvl.models.push(m.name);
     this.hm = this.ed.hm;                 // views read the editable copy
     this.sel = null;
+    this.group = [];
     // auto-follow the level's recipe set unless the user is mid-edit
     const ds = this.cat.mset[this.mission()];
     if (ds !== undefined && !this.rec.touched && this.rec.set !== ds) this.loadRecipeSet(ds);
@@ -253,7 +256,8 @@ export const store = {
         }).catch(() => {});
         if (r.mission.cresciuto) this.say('⚠ ' + r.mission.nota);
       }
-      this.say('✓ saved to mods/' + this.entry + (r.recipes ? ' (+recipe set ' + r.recipes.set + ')' : ''));
+      this.say(r.exported ? '✓ saved: ' + r.exported.manifest.name + ' is in the game (Maps, BATTLE SELECT)'
+        : '✓ saved to mods/' + this.entry + (r.recipes ? ' (+recipe set ' + r.recipes.set + ')' : ''));
       // reload from disk so the baseline matches what was written
       this.lvl = await api.level(this.entry);
       ed.hm.set(b64i16(this.lvl.hm));     // keep the shared references alive

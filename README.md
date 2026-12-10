@@ -91,7 +91,8 @@ it stands in for, entry 512 + base here; `modes`), the level's 7 files in `level
 CL2, PTH) and optional `textures/<hash>.png` pictures. `tools/tb_tbmap.py --import <file.tbmap>` brings one back as
 the edit of its base map, and the next export keeps its id, so it replaces the same package in the game.
 
-The port's launcher runs this editor itself (its Editor page downloads a release with its own Python); see
+The port's launcher runs this editor itself (its Editor page downloads a release with its own Python): there it only
+makes a new custom map from one of the game's maps or changes a custom map, never the game's own files; see
 [tools/README.md](tools/README.md). The whole format: [docs/TBMAP_FORMAT.md](docs/TBMAP_FORMAT.md).
 
 ## Repository layout

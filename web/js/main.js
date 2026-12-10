@@ -1,13 +1,15 @@
 import { store } from './store.js';
+import { api, cfg } from './api.js';
 import { init2d, draw, loadGround, reloadGround } from './view2d.js';
 import * as V3 from './view3d.js';
 import { initUI, setViewButtons, setTool } from './ui.js';
-import { deleteSel } from './items.js';
+import { deleteSelection, duplicateSelection, clearSelection } from './items.js';
 import { brush, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
 import * as IM from './atlasimport.js';
 import * as PAD from './padoverlay.js';
+import { addKit, addCrates } from './ctxmenu.js';
 
 // repainting the 3D ground texture is ~10ms: throttle during paint drags
 let composeTimer = 0;
@@ -23,6 +25,7 @@ function setMode(mode) {
   $('cv2d').style.display = mode === '2d' ? '' : 'none';
   $('cv3d').style.display = mode === '3d' ? 'block' : 'none';
   $('minimap').style.display = mode === '3d' ? 'block' : 'none';
+  $('nav3d').style.display = mode === '3d' ? 'block' : 'none';
   V3.show3d(mode === '3d');
   setViewButtons(mode);
   if (mode === '2d') draw();
@@ -86,15 +89,28 @@ async function boot() {
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (store.sel && store.tool === 'select') {
         let err;
-        store.apply(() => { err = deleteSel(); });
+        store.apply(() => { err = deleteSelection(); });
         if (err) store.say(err);
         e.preventDefault();
       }
+    } else if ((e.metaKey || e.ctrlKey) && (e.key === 'd' || e.key === 'D')) {
+      if (store.sel && store.tool === 'select') { e.preventDefault(); store.apply(() => duplicateSelection()); }
     } else if (e.key === 'Escape') {
       if (IM.pickActive()) IM.cancelPick();
       else if (CAT.pending) CAT.cancel();
-      else if (store.sel) store.apply(s => { s.sel = null; }, 'select');
+      else if (store.sel) store.apply(() => clearSelection(), 'select');
       else if (store.tool !== 'select') setTool('select');
+    } else if (store.view.mode === '3d' && /^Arrow/.test(e.key)) {   // 3D: slide over the map
+      e.preventDefault();
+      const s = e.shiftKey ? 3 : 1;
+      V3.slideCam(s * ((e.key === 'ArrowRight') - (e.key === 'ArrowLeft')), s * ((e.key === 'ArrowUp') - (e.key === 'ArrowDown')));
+    } else if (store.view.mode === '3d' && (e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E')) {
+      V3.rotateCam((e.key === 'q' || e.key === 'Q') ? 0.2 : -0.2);
+    } else if (store.view.mode === '3d' && (e.key === '+' || e.key === '=' || e.key === '-')) {
+      V3.zoomCam(e.key === '-' ? 1.15 : 1 / 1.15);
+    } else if ((e.key === 'b' || e.key === 'B' || e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey && store.mouse) {
+      if (store.tool !== 'select') setTool('select');   // B: a team kit, C: a crate zone, where the pointer is
+      if (e.key === 'b' || e.key === 'B') addKit(store.mouse[0], store.mouse[1]); else addCrates(store.mouse[0], store.mouse[1]);
     } else if (e.key === 'v' || e.key === 'V') setTool('select');
     else if (e.key === 'h' || e.key === 'H') setTool('height');
     else if (e.key === 't' || e.key === 'T') setTool('tiles');
@@ -108,13 +124,31 @@ async function boot() {
   });
 
   setMode('2d');
-  // ?level=NNNN (the launcher's Edit on a map) opens that level
+  try { Object.assign(cfg, await api.config()); } catch (e) {}
+  // the PC port's launcher: no ISO to build, the package goes to the game
+  if (cfg.port) $('build').style.display = 'none';
+  if (cfg.map && cfg.map.entry) {   // one custom map, chosen in the launcher: no other level to pick or change
+    const from = String(512 + (cfg.map.madeFrom >= 0 ? cfg.map.madeFrom : cfg.map.base)).padStart(4, '0');
+    const base = store.cat.levels.find(l => l.entry === from);
+    sel.style.display = 'none';
+    const t = document.createElement('span');
+    t.id = 'mapname';
+    const title = n => n.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+    t.textContent = (cfg.map.name || 'Custom map') + (base ? '  ·  made from ' + title(base.name) : '');
+    sel.after(t);
+    document.title = (cfg.map.name || 'Custom map') + ' — Team Buddies map editor';
+    $('save').textContent = '💾 Save map';
+    $('save').title = 'Save the map: it is in the game at once (Maps, BATTLE SELECT)';
+    $('export').textContent = '⚙ Map settings';
+    $('export').title = 'Name, battles, music, crates and loading picture of this custom map';
+    await store.load(cfg.map.entry);
+    return;
+  }
+  // ?level=NNNN opens that level
   const want = new URLSearchParams(location.search).get('level');
   const first = store.cat.levels.find(l => l.entry === want) || store.cat.levels[0];
-  if (want && first.entry === want) { const sel = document.getElementById('level'); if (sel) sel.value = want; }
+  if (want && first.entry === want) sel.value = want;
   await store.load(first.entry);
-  // for the PC port's launcher: no ISO to build, the package goes to the game
-  try { const c = await (await fetch('/api/config')).json(); if (c.port) document.getElementById('build').style.display = 'none'; } catch (e) {}
 }
 
 boot().catch(e => {
