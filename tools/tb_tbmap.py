@@ -36,7 +36,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS, MODS, CACHE  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 EXPORT = os.path.join(CACHE, "export")
 MODES = ("deathmatch", "bombball", "domination", "capture")
@@ -144,7 +144,7 @@ def slug(s):
 
 def edit_folder(entry):
     """the level's edit (mods/<entry>/), made from the game's files when there is none yet"""
-    entry = str(entry).zfill(4)
+    entry = level_entry(entry)
     dst = os.path.join(MODS, entry)
     if not (os.path.isdir(dst) and any(f.endswith(".PND") for f in os.listdir(dst))):
         if os.path.exists(dst):
@@ -196,7 +196,7 @@ def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=
 def export(entry, out_path=None, name="", author="", version="", mod_id="", modes=None, description="",
            textures=None):
     """Writes the package; returns {"ok", "path", "bytes", "warnings"}"""
-    entry = str(entry).zfill(4)
+    entry = level_entry(entry)
     n = int(entry) - 512
     if not 0 <= n <= 45:
         raise ValueError(f"level {entry} is not one of the game's BATTLE SELECT maps (entries 0512-0557)")

@@ -20,3 +20,20 @@ MODS = os.path.join(WORK, "mods") if WORK else os.path.join(DATA, "mods")
 CACHE = WORK or DATA   # pictures made from the edit (grounds3d/) and exported packages (export/)
 # TB_EDIT_LEVEL: with TB_EDITOR_WORK, the one level (its base map's entry, 0512-0557) the server lets you change
 EDIT_LEVEL = os.environ.get("TB_EDIT_LEVEL", "")
+
+
+def level_entry(entry):
+    """entry as the 4 digits of one of the game's levels (a folder in dat_estratto/bind), its edit inside MODS; else
+    ValueError. Every request that names a level goes through here before a file of it is written or removed: a name
+    such as "../.." never reaches os.path.join, shutil.rmtree or copytree."""
+    e = str(entry)
+    if not (1 <= len(e) <= 4 and e.isascii() and e.isdigit()):
+        raise ValueError(f"not a level: {e[:16]!r}")
+    e = e.zfill(4)
+    bind = os.path.join(DATA, "dat_estratto", "bind")
+    if not os.path.isdir(os.path.join(bind, e)):
+        raise ValueError(f"unknown level {e}")
+    mods = os.path.realpath(MODS)
+    if os.path.commonpath([mods, os.path.realpath(os.path.join(MODS, e))]) != mods:
+        raise ValueError(f"level {e}: its edit would be outside the data folder")
+    return e
