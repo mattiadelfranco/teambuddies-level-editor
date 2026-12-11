@@ -11,9 +11,10 @@ Serve l'editor HTML e applica le modifiche ai file di gioco:
 Uso:  python3 tools/editor_server.py   (poi apri l'indirizzo che stampa, con il suo token)
 
 Only this machine's browser, through the page the launcher opens, reaches it: the Host header must be 127.0.0.1 or
-localhost at this port (no DNS rebinding), and every request carries the session's token. TB_EDITOR_TOKEN (the
-launcher makes one at each start) or a random one printed here; the page's first address has it as ?token=, which the
-server swaps for an HttpOnly, SameSite=Strict cookie and takes out of the address.
+localhost at this port (no DNS rebinding), and every request carries the session's token in an HttpOnly,
+SameSite=Strict cookie. TB_EDITOR_TOKEN (the launcher makes one at each start) or a random one; it is never in an
+address. The page's first address has a key instead (?key=, TB_EDITOR_KEYS or one printed here), good once: the server
+swaps it for the cookie, so the address the browser keeps in its history opens nothing.
 """
 import base64, hmac, json, os, secrets, shutil, struct, subprocess, sys
 from http.server import HTTPServer, BaseHTTPRequestHandler
@@ -29,7 +30,7 @@ import tb_walls
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS, MODS, CACHE, WORK, EDIT_LEVEL  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE, WORK, EDIT_LEVEL, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 DAT = os.path.join(DATA, "estratto/BUDDIES.DAT")
 DAT_ORIG = DAT + ".orig"
@@ -486,6 +487,7 @@ def apply_edits(entry, edits):
     manda sempre le liste COMPLETE, quindi le sezioni vengono ricostruite
     sopra la baseline; le sezioni identiche vengono saltate (byte-identità
     dei no-op save, il padding vanilla non è deterministico)."""
+    entry = level_entry(entry)   # inside the data folder (no "../" in a request), before anything is removed
     dst = os.path.join(MODS, entry)
     if not (os.path.isdir(dst) and any(f.endswith(".PND") for f in os.listdir(dst))):
         if os.path.exists(dst):
@@ -1179,7 +1181,24 @@ def build_iso():
     return {"ok": ok, "log": log}
 
 
-TOKEN = os.environ.get("TB_EDITOR_TOKEN") or secrets.token_hex(16)
+TOKEN = os.environ.get("TB_EDITOR_TOKEN") or secrets.token_hex(16)   # the cookie's: never in an address
+# The keys that open the page: each one once, swapped for the cookie, so an address left in the browser's history
+# opens nothing. TB_EDITOR_KEYS: the launcher's, comma-separated, one for each time it opens the page; else one made
+# here and printed. A launcher that gives TB_EDITOR_TOKEN alone (before keys) still opens the page with ?token=.
+KEYS = [k for k in os.environ.get("TB_EDITOR_KEYS", "").split(",") if len(k) >= 32]
+LEGACY_TOKEN_URL = "TB_EDITOR_TOKEN" in os.environ and not KEYS
+if not KEYS and not LEGACY_TOKEN_URL:
+    KEYS = [secrets.token_hex(16)]
+FIRST_KEY = KEYS[0] if KEYS else ""
+
+
+def take_key(given):
+    """True once for each key: it is used up"""
+    for k in KEYS:
+        if hmac.compare_digest(given.encode(), k.encode()):
+            KEYS.remove(k)
+            return True
+    return False
 PORT = 8787
 
 # The launcher's editor (TB_EDITOR_WORK + TB_EDIT_LEVEL): one custom map per server. A page left open from an earlier
@@ -1252,15 +1271,18 @@ class H(BaseHTTPRequestHandler):
             return False
         path, _, query = self.path.partition("?")
         args = parse_qsl(query, keep_blank_values=True)
-        given = next((v for k, v in args if k == "token"), None)
+        name = "token" if LEGACY_TOKEN_URL else "key"
+        given = next((v for k, v in args if k == name), None)
         if given is not None and self.command == "GET" and path in ("/", "/editor"):
-            if not hmac.compare_digest(given.encode(), TOKEN.encode()):
-                self._refuse("wrong token")
+            if not (hmac.compare_digest(given.encode(), TOKEN.encode()) if LEGACY_TOKEN_URL else take_key(given)):
+                self._refuse("this address was used already" if name == "key" else "wrong token")
                 return False
-            rest = urlencode([(k, v) for k, v in args if k != "token"])
+            rest = urlencode([(k, v) for k, v in args if k != name])
             self.send_response(303)
             self.send_header("Set-Cookie", f"{self._cookie_name()}={TOKEN}; Path=/; HttpOnly; SameSite=Strict")
             self.send_header("Location", path + ("?" + rest if rest else ""))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return False
@@ -1388,6 +1410,11 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         try:
             entry = body.get("entry", body.get("dst", ""))
+            if self.path in ("/api/save", "/api/export_tbmap"):   # one of the game's levels, its edit in the data folder
+                try:
+                    entry = body["entry"] = level_entry(body.get("entry", ""))
+                except ValueError as e:
+                    return self._json({"ok": False, "err": str(e)}, 400)
             if self.path in ("/api/save", "/api/export_tbmap", "/api/import_cell", "/api/build"):
                 why = check_edit(body, entry) if self.path != "/api/build" else ""
                 if why:
@@ -1448,7 +1475,7 @@ if __name__ == "__main__":
     PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
     server = HTTPServer(("127.0.0.1", PORT), H)   # first: a port taken stops here, before the address is printed
     if "TB_EDITOR_TOKEN" in os.environ:
-        print(f"Editor: http://127.0.0.1:{PORT}/  (the launcher opens it with its token; Ctrl+C to quit)", flush=True)
-    else:
-        print(f"Editor: http://127.0.0.1:{PORT}/?token={TOKEN}  (Ctrl+C to quit)", flush=True)
+        print(f"Editor: http://127.0.0.1:{PORT}/  (the launcher opens it with its key; Ctrl+C to quit)", flush=True)
+    else:   # a key good once: the browser keeps a cookie after it
+        print(f"Editor: http://127.0.0.1:{PORT}/?key={FIRST_KEY}  (opens once; Ctrl+C to quit)", flush=True)
     server.serve_forever()
