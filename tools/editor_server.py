@@ -13,7 +13,7 @@ Uso:  python3 tools/editor_server.py   (poi apri l'indirizzo che stampa, con il 
 Only this machine's browser, through the page the launcher opens, reaches it: the Host header must be 127.0.0.1 or
 localhost at this port (no DNS rebinding), and every request carries the session's token in an HttpOnly,
 SameSite=Strict cookie. TB_EDITOR_TOKEN (the launcher makes one at each start) or a random one; it is never in an
-address. The page's first address has a key instead (?key=, TB_EDITOR_KEYS or one printed here), good once: the server
+address. The page's first address has a key instead (?key=, from TB_EDITOR_KEYS_FILE or printed here), good once: the server
 swaps it for the cookie, so the address the browser keeps in its history opens nothing.
 """
 import base64, hmac, json, os, secrets, shutil, struct, subprocess, sys
@@ -1183,13 +1183,25 @@ def build_iso():
 
 TOKEN = os.environ.get("TB_EDITOR_TOKEN") or secrets.token_hex(16)   # the cookie's: never in an address
 # The keys that open the page: each one once, swapped for the cookie, so an address left in the browser's history
-# opens nothing. TB_EDITOR_KEYS: the launcher's, comma-separated, one for each time it opens the page; else one made
-# here and printed. A launcher that gives TB_EDITOR_TOKEN alone (before keys) still opens the page with ?token=.
+# opens nothing. TB_EDITOR_KEYS_FILE: the launcher's, a file outside the page's folder with one key a line, where it
+# adds one each time it opens the page (read at each ?key=; the server and its token stay as they are).
+# TB_EDITOR_KEYS: keys given at the start, comma-separated (launchers of editor 0.1.4). Else one made here and printed.
+# A launcher that gives TB_EDITOR_TOKEN alone (before keys) still opens the page with ?token=.
+KEYS_FILE = os.environ.get("TB_EDITOR_KEYS_FILE", "")
 KEYS = [k for k in os.environ.get("TB_EDITOR_KEYS", "").split(",") if len(k) >= 32]
-LEGACY_TOKEN_URL = "TB_EDITOR_TOKEN" in os.environ and not KEYS
-if not KEYS and not LEGACY_TOKEN_URL:
+LEGACY_TOKEN_URL = "TB_EDITOR_TOKEN" in os.environ and not KEYS and not KEYS_FILE
+if not KEYS and not KEYS_FILE and not LEGACY_TOKEN_URL:
     KEYS = [secrets.token_hex(16)]
 FIRST_KEY = KEYS[0] if KEYS else ""
+USED = set()   # the file's keys taken already
+
+
+def file_keys():
+    try:
+        with open(KEYS_FILE, encoding="ascii", errors="replace") as f:
+            return [k for k in f.read(1 << 20).split() if len(k) >= 32]
+    except OSError:
+        return []
 
 
 def take_key(given):
@@ -1197,6 +1209,10 @@ def take_key(given):
     for k in KEYS:
         if hmac.compare_digest(given.encode(), k.encode()):
             KEYS.remove(k)
+            return True
+    for k in file_keys() if KEYS_FILE else []:
+        if k not in USED and hmac.compare_digest(given.encode(), k.encode()):
+            USED.add(k)
             return True
     return False
 PORT = 8787
@@ -1409,12 +1425,15 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
         try:
-            entry = body.get("entry", body.get("dst", ""))
-            if self.path in ("/api/save", "/api/export_tbmap"):   # one of the game's levels, its edit in the data folder
-                try:
+            entry = ""
+            try:   # the level a request changes: one of the game's, its edit in the data folder
+                if self.path in ("/api/save", "/api/export_tbmap"):
                     entry = body["entry"] = level_entry(body.get("entry", ""))
-                except ValueError as e:
-                    return self._json({"ok": False, "err": str(e)}, 400)
+                elif self.path == "/api/import_cell":   # it writes to dst: that is the level checked, not "entry"
+                    entry = body["dst"] = level_entry(body.get("dst", ""))
+                    body["src"] = level_entry(body.get("src", ""))
+            except ValueError as e:
+                return self._json({"ok": False, "err": str(e)}, 400)
             if self.path in ("/api/save", "/api/export_tbmap", "/api/import_cell", "/api/build"):
                 why = check_edit(body, entry) if self.path != "/api/build" else ""
                 if why:
@@ -1457,10 +1476,6 @@ class H(BaseHTTPRequestHandler):
                     body["id"] = custom_map().get("id", "")
                 self._json(export_to_game(body["entry"], body))
             elif self.path == "/api/import_cell":
-                for k in ("dst", "src"):
-                    e = str(body.get(k, ""))
-                    if not (e.isdigit() and os.path.isdir(os.path.join(BIND, e))):
-                        return self._json({"err": f"unknown level in '{k}'"}, 404)
                 os.makedirs(MODS, exist_ok=True)
                 self._json(tb_level.import_cell(
                     str(body["dst"]), str(body["src"]), int(body["srcCell"]),
