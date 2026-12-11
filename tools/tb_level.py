@@ -24,7 +24,7 @@ import struct
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS, MODS, CACHE  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 RAW = os.path.join(DATA, "dat_estratto/raw")
 
@@ -311,6 +311,7 @@ def import_cell(dst_entry, src_entry, src_cell, src_clut, dst_cell):
     apply_edits). CLUT strategy: reuse a byte-identical CLUT if the target TIM
     already has one (e.g. from a previous import), else append a new row —
     the engine handles variable CLUT counts (vanilla ranges 60..160)."""
+    dst_entry, src_entry = level_entry(dst_entry), level_entry(src_entry)
     dst = os.path.join(MODS, dst_entry)
     if not (os.path.isdir(dst) and glob.glob(os.path.join(dst, "*.PND"))):
         if os.path.exists(dst):

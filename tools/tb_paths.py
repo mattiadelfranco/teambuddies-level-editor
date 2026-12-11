@@ -25,7 +25,7 @@ EDIT_LEVEL = os.environ.get("TB_EDIT_LEVEL", "")
 def level_entry(entry):
     """entry as the 4 digits of one of the game's levels (a folder in dat_estratto/bind), its edit inside MODS; else
     ValueError. Every request that names a level goes through here before a file of it is written or removed: a name
-    such as "../.." never reaches os.path.join, shutil.rmtree or copytree."""
+    such as "../.." never reaches os.path.join, shutil.rmtree or copytree, and mods/<entry> is a folder of its own."""
     e = str(entry)
     if not (1 <= len(e) <= 4 and e.isascii() and e.isdigit()):
         raise ValueError(f"not a level: {e[:16]!r}")
@@ -33,7 +33,7 @@ def level_entry(entry):
     bind = os.path.join(DATA, "dat_estratto", "bind")
     if not os.path.isdir(os.path.join(bind, e)):
         raise ValueError(f"unknown level {e}")
-    mods = os.path.realpath(MODS)
-    if os.path.commonpath([mods, os.path.realpath(os.path.join(MODS, e))]) != mods:
-        raise ValueError(f"level {e}: its edit would be outside the data folder")
+    mods = os.path.realpath(MODS)   # the edit is mods/<e> itself: not a link to elsewhere, to mods or to another level
+    if os.path.realpath(os.path.join(MODS, e)) != os.path.join(mods, e):
+        raise ValueError(f"level {e}: its edit would be outside its own folder")
     return e
