@@ -1,30 +1,15 @@
-import sys
-"""Team Buddies - mission script (DAT entry 559+missione, res id 0x22f+m).
+"""Team Buddies - mission script (DAT entry 558 + slot, resource id 0x22f + slot): a battle's rules.
 
-Formato (reversato da ENG FUN_8006fda8 + handler, 6 ago 2026):
-  header 0x38 byte:
-    +0x00 u32, +0x04 u32, +0x08 u32, +0x0c u32, +0x10 s16 (pool A),
-    +0x14 s16 +0x16 s16 (pool obiettivi), +0x18 s16 n_team_script +0x1a s16,
-    +0x1c..+0x26 s16 vari (pool), +0x28 s16 N_RECORD, +0x2a s16 N_INDICI,
-    +0x2c i32, +0x30 s16 (musica? segno testato a fine load), +0x34
-  poi N_INDICI x u32 (indici tabella oggetti 0x18-stride, attivati al load)
-  poi N_RECORD record tipizzati (primo u32 = tipo):
-    1  obiettivi squadra (ENG FUN_80071830 -> GAME FUN_800edd6c/FUN_800ede64):
-       [1][blob 0x18: u32 modo, 12 contatori u8, 2 param u16][dati gruppi]
-    2  override stat toy: [2][toy u32 (spazio-62)][val u16+pad][spare] (0x10)
-    3  spawner/ondata (variabile), 4 (0x14), 5/6/d/e/f win-condition
-       (e/f = bersagli da distruggere), 7 punti area (8+n*16),
-    8  RELAZIONI SQUADRE: [8][n_nemici][n_alleati][team][flags: bit0 =
-       prima azzera tutti i nemici; >>9&7 payload; +-0x168 speciale]
-       [extra14][extra18][n_nemici x u32][n_alleati x u32]
-    9  statico con rotazione: [9][rot/tipo u16][x][z] (0x10)
-    a  (0x24), b cattura oggetto: [b][team][hp][x][z] (0x14),
-    c  [c][u16][s16 n1][u32 n2][n1*8][n2*4]
-Le liste nemici/alleati partono VUOTE al level load: i record tipo 8 le
-definiscono (campagna: nemici=[giocatore], alleati=[le altre AI]).
+Every tick the engine measures with SENSORS (type 3), tests them with CONDITIONS (4), runs the RULES (1) whose
+conditions all hold and ends the battle with the ENDINGS (5, 6, 13, 14, 15); the other records set the level up. What
+each record and field means, and the engine's code that reads it: docs/FORMATS.md, "Mission script".
+
+parse()/serialize() cut the file into records and back; to_model()/from_model() turn them into what the editor's page
+shows and changes; get_relations()/set_relations() are the alliances matrix (type 8).
 """
 import os
 import struct
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -59,57 +44,15 @@ MISSION_SLOTS = {
     43: [(4, 51)], 44: [(4, 52)], 45: [(3, 53)],
 }
 
-def slot_of(mission):
-    "slot script primario (modo piu' basso) della missione"
-    leaves = MISSION_SLOTS.get(mission)
-    return min(leaves)[1] if leaves else mission
-
-def _res(mission):
-    """(settore, size) dello script della missione dalla tabella SYS."""
+def _res(slot):
+    """(settore, size) dello script di uno slot dalla tabella SYS."""
     global _RESTAB
     if _RESTAB is None:
         d = open(SYS_BIN, "rb").read()
         tab = 0x800450e4 - 0x80038f80
         _RESTAB = [struct.unpack_from("<II", d, tab + (0x22f + m) * 8)
-                   for m in range(48)]
-    return _RESTAB[slot_of(mission)]
-
-# nomi dal dispatch del motore (walker ENG FUN_8006fda8, jump table 0x80053250):
-#   1  -> FUN_80071830 -> GAME 0x800edd6c: GRUPPO AI/ondata (modo + contatori)
-#   2  -> FUN_80071920: scrive rec+8 in DAT_80119b00[rec+4]+0x60 = stat unità
-#   3  -> FUN_80071984: SPAWNER (rec+8 = modo: 1-4,6 una famiglia; -1,0,5,7,8 l'altra)
-#   4  -> FUN_80071a94 -> FUN_80072464: trigger base 20B
-#   5,6,13,14,15 -> FUN_80071c04 -> GAME 0x800f06f0: TRIGGER/WIN-COND
-#      (14/15 vengono anche CONTATI: sono i "bersagli" della missione)
-#   7  -> FUN_80071aec: CRATERI pre-cotti (chiama l'esplosione FUN_800ac1f0!)
-#   8  -> FUN_80071c8c: alleanze (nemici+alleati -> liste squadra)
-#   9  -> FUN_80071efc: oggetto piazzato a (x,z) con angolo (matrice GTE)
-#   10 -> FUN_8007206c: config consegne AI
-#   11 -> FUN_800720b8: override della ZONA CASSE più vicina a (x,z)
-#   12 -> FUN_800721ec: AREA rettangolare (x0,z0,x1,z1 in tile, z flippata)
-TYPE_NAMES = {
-    1: "gruppo AI / ondata", 2: "vita unità", 3: "spawner", 4: "trigger base",
-    5: "trigger (win/lose)", 6: "trigger (win/lose)", 7: "crateri terreno",
-    8: "alleanze", 9: "oggetto piazzato", 10: "consegne AI",
-    11: "override zona casse", 12: "area rettangolare",
-    13: "trigger (win/lose)", 14: "bersaglio missione", 15: "bersaglio missione",
-}
-
-# tipi unità (spazio-62, stesso ordine di DAT_80119b00) per le note del tipo 2
-UNIT_NAMES = [
-    "Commando", "ST", "KungFu", "Medic", "Stealth", "Super", "Eskimo",
-    "Legionario", "Contadino", "Pastore", "Yeti", "Baywatch", "Tarzan",
-    "Pinguino", "Orso polare", "Leone", "Escursionista", "Ariete", "Scimmia",
-    "Cammello", "Toro", "Cavallo", "Maiale", "Lucertola", "Foca", "Grizzly",
-    "Cane", "Gatto", "Pulcinella", "Cane2", "Pretty", "Cyborg", "Pecora",
-    "Ninja", "Fantasma", "Ostaggio", "Dummy1", "Dummy2", "Dummy3", "Dummy4",
-    "Dummy5", "Dummy6", "Dummy7", "Dummy8", "Scienziato cong.",
-    "Cammello scorte", "Mech laser", "Mech boss", "Mech gatling", "Bomb dog",
-    "Target dog", "Scienziato2", "Baddie", "Alieno", "Hooley alieno", "Lupo",
-    "ScienziatoCP", "Ewe boss", "Maiale catt.", "Pinguino catt.",
-    "Pecora catt.", "Cane catt.",
-]
-
+                   for m in range(54)]
+    return _RESTAB[slot]
 
 def _u32(d, o):
     return struct.unpack_from("<I", d, o)[0]
@@ -262,155 +205,268 @@ def set_relations(ms, rel):
     return ms
 
 
-# ------------------------------------------------------------- campi editor --
-def _fields_u32(d, labels, start=4):
-    out = []
-    for k, lab in enumerate(labels):
-        out.append({"label": lab, "off": start + k * 4,
-                    "val": _i32(d, start + k * 4)})
-    return out
+# --------------------------------------------------------------- the model --
+# A record as a dict the editor's page reads and changes (docs/FORMATS.md, "Mission script"): lists in place of counts,
+# so nothing here can get out of step with a record's length. to_model() -> from_model() gives the same bytes back.
+# A condition, rule or sensor is named elsewhere by its place among the records of ITS OWN type.
+ENDINGS = (5, 6, 13, 14, 15)
+# how many of each the engine has room for (its structs' fixed arrays: more would write over what follows)
+RULE_LIMITS = {"zones": 2, "unitsRandom": 2, "unitsAt": 2, "conds": 6, "objs": 2, "props": 2, "crates": 2,
+               "anims": 4, "rearm": 4, "strengths": 4, "spawnProps": 2}
+SENSOR_LIMITS = {"units": 4, "teams": 4, "props": 2, "items": 2, "zones": 4}
+ENDING_LIMITS = {"conds": 10, "teams": 4, "unlocks": 4, "missions": 7}
+START_LIMIT = 4       # the loader keeps the start actions in four words of its stack (ENG 8006fda8)
+# a rule's lists in the file's order: (key, ints per item, its counter's place in the record; None: the u32 at 0x18)
+RULE_LISTS = (("zones", 2, 8), ("unitsRandom", 2, 11), ("unitsAt", 4, 10), ("conds", 1, 12), ("objs", 2, 13),
+              ("props", 2, 14), ("crates", 4, 15), ("anims", 1, 16), ("rearm", 1, 17), ("strengths", 2, 18),
+              ("spawnProps", 4, None))
+# the header's twelve counters (+0x10): the records of these types, for the engine's allocations
+COUNTED = ((1,), (2,), (3,), (4,), (5, 13, 14, 15), (6,), (7,), (8,), (9,), (10,), (11,), (12,))
+# records that are only numbers, one after the other
+PLAIN = {
+    2: ("unit", "health", "spare"),
+    4: ("a", "op", "value", "b"),
+    9: ("angle", "x", "z"),
+    10: ("x", "z", "w", "h", "a0", "a1", "b0", "b1"),
+    11: ("team", "health", "x", "z"),
+}
 
 
-def decode_record(r):
-    """Campi editabili (label/off/val u32) + riassunto, per il pannello."""
-    d = r["data"]
-    t = r["type"]
-    f = []
-    note = ""
-    if t == 1:
-        b = 4
-        f = [{"label": "modo", "off": 4, "val": _i32(d, 4)}]
-        names = [("zone casse", b + 4), ("rettangoli pattuglia", b + 6),
-                 ("gruppo d2", b + 7), ("indici oggetti", b + 8),
-                 ("punti obiettivo", b + 9), ("gruppo cf", b + 10),
-                 ("gruppo d4", b + 11), ("gruppo d6", b + 12),
-                 ("gruppo d8", b + 13), ("gruppo da", b + 14)]
-        note = "contatori: " + ", ".join(f"{n}={d[o]}" for n, o in names)
-        p = 0x1c
-        for k in range((len(d) - 0x1c) // 4):
-            f.append({"label": f"dato[{k}]", "off": p + k * 4,
-                      "val": _i32(d, p + k * 4)})
+def _take(d, o, n, width):
+    """n items of width ints at o: plain ints for width 1, lists else"""
+    v = struct.unpack_from(f"<{n * width}i", d, o)
+    return list(v) if width == 1 else [list(v[k * width:(k + 1) * width]) for k in range(n)]
+
+
+def _put(items, width):
+    flat = [int(v) for it in items for v in ([it] if width == 1 else it)]
+    if len(flat) != len(items) * width:
+        raise ValueError("mission script: a list's item has the wrong number of values")
+    return struct.pack(f"<{len(flat)}i", *flat)
+
+
+def record_to_model(r):
+    d, t = r["data"], r["type"]
+    m = {"t": t}
+    if t in PLAIN:
+        m.update(zip(PLAIN[t], struct.unpack_from(f"<{len(PLAIN[t])}i", d, 4)))
+    elif t == 1:
+        m["mode"] = _i32(d, 4)
+        m["ownerPoints"], m["otherPoints"] = struct.unpack_from("<2h", d, 0x14)
+        m["unread"] = [d[9], d[19]]
+        o = 0x1c
+        if d[19]:
+            raise ValueError("mission script: a rule with data the format does not know")
+        for key, width, at in RULE_LISTS:
+            n = _u32(d, 0x18) if at is None else d[at]
+            m[key] = _take(d, o, n, width)
+            o += n * width * 4
     elif t == 3:
-        f = [{"label": "campo[0]", "off": 4, "val": _i32(d, 4)},
-             {"label": "modo (1-4,6=A; -1,0,5,7,8=B)", "off": 8,
-              "val": _i32(d, 8)}]
-        for k in range(2, (len(d) - 4) // 4):
-            f.append({"label": f"campo[{k}]", "off": 4 + k * 4,
-                      "val": _i32(d, 4 + k * 4)})
-        note = ("spawner rinforzi/consegne: il modo sceglie la famiglia di "
-                "init (A=0x800ed098, B=0x800ec1c4); i contatori bloccati "
-                "guidano le liste in coda")
-    elif t == 2:
-        f = _fields_u32(d, ["tipo unità (spazio-62)", "valore (vita)", "spare"])
-        u = _i32(d, 4)
-        nm = UNIT_NAMES[u] if 0 <= u < len(UNIT_NAMES) else "?"
-        note = (f"vita/stat di «{nm}» = {_i32(d, 8)} (scrive il campo +0x60 "
-                "della struct del tipo; applicato solo in campagna)")
-    elif t in (5, 6, 13, 14, 15):
-        # struttura dal parser GAME 0x800f06f0: contatori a byte in testa,
-        # poi le liste in coda (un elemento ogni 4 byte, conta il low-16)
-        na = d[4]
-        nb = struct.unpack_from("<b", d, 5)[0]
-        nc = d[6]
-        nd = _u32(d, 0xc)
-        f = [{"label": "n condizioni", "off": 4, "val": na, "lock": 1},
-             {"label": "n squadre (-1=tutte)", "off": 5, "val": nb, "lock": 1},
-             {"label": "n lista C", "off": 6, "val": nc, "lock": 1},
-             {"label": "byte +7", "off": 7, "val": d[7]},
-             {"label": "byte +8", "off": 8, "val": d[8]},
-             {"label": "azione (255=default)", "off": 10, "val": d[10]},
-             {"label": "n lista D", "off": 0xc, "val": nd, "lock": 1}]
-        p = 0x10
-        for k in range(na):
-            f.append({"label": f"condizione[{k}]", "off": p, "val": _i32(d, p)})
-            p += 4
-        for k in range(max(nb, 0)):
-            f.append({"label": f"squadra[{k}]", "off": p, "val": _i32(d, p)})
-            p += 4
-        for k in range(nc):
-            f.append({"label": f"C[{k}]", "off": p, "val": _i32(d, p)})
-            p += 4
-        for k in range(nd):
-            f.append({"label": f"D[{k}]", "off": p, "val": _i32(d, p)})
-            p += 4
-        chi = "tutte le squadre" if nb <= 0 else "squadre in lista"
-        cosa = "BERSAGLIO missione (contato per la win)" if t in (14, 15) \
-            else "trigger win/lose"
-        note = (f"{cosa}: {na} condizioni (indici nella tabella eventi della "
-                f"missione) per {chi}. Azione 255 = esito standard; in campagna "
-                "il motore usa 0x37/0x38 per il completamento.")
+        m.update(id=_i32(d, 4), mode=_i32(d, 8), scope=_i32(d, 0xc), enabled=_i32(d, 0x1c), strength=_i32(d, 0x20),
+                 owner=_i32(d, 0x28))
+        o = 0x30
+        for key, width, at in (("units", 2, 0x10), ("teams", 2, 0x14), ("props", 2, 0x24), ("items", 1, 0x2c),
+                               ("zones", 4, 0x18)):
+            n = _i32(d, at)
+            m[key] = _take(d, o, max(n, 0), width) if n != -1 else None   # teams -1: any team
+            o += max(n, 0) * width * 4
+    elif t in ENDINGS:
+        nc, nt, nu, lose, screen, b9, win, b11 = struct.unpack_from("<bbbBBBBB", d, 4)
+        m.update(loseMsg=lose, winMsg=win, screen=screen, unread=[b9, b11])
+        o = 0x10
+        for key, n in (("conds", nc), ("teams", nt), ("unlocks", nu), ("missions", _i32(d, 0xc))):
+            m[key] = _take(d, o, max(n, 0), 1) if n != -1 else None       # teams -1: every team
+            o += max(n, 0) * 4
     elif t == 7:
-        n = _u32(d, 4)
-        f = [{"label": "n punti", "off": 4, "val": n}]
-        for k in range(n):
-            for j, lab in enumerate(("x (mezzi-tile)", "z (mezzi-tile)",
-                                     "tipo", "raggio")):
-                f.append({"label": f"p{k + 1}.{lab}", "off": 8 + k * 16 + j * 4,
-                          "val": _i32(d, 8 + k * 16 + j * 4)})
-        note = ("crateri/bruciature applicati al load (stessa routine delle "
-                "esplosioni): tipo 0 = deformazione con profondità raggio*10, "
-                "altrimenti solo segno. tile = valore/2")
+        m["craters"] = _take(d, 8, _u32(d, 4), 4)
     elif t == 8:
-        na, nb = _u32(d, 4), _u32(d, 8)
-        f = [{"label": "squadra", "off": 0xc, "val": _i32(d, 0xc)},
-             {"label": "flags", "off": 0x10, "val": _i32(d, 0x10)},
-             {"label": "extra14", "off": 0x14, "val": _i32(d, 0x14)},
-             {"label": "extra18", "off": 0x18, "val": _i32(d, 0x18)}]
-        note = (f"nemici={list(struct.unpack_from(f'<{na}I', d, 0x1c))} "
-                f"alleati={list(struct.unpack_from(f'<{nb}I', d, 0x1c + na * 4))}")
-    elif t == 9:
-        f = _fields_u32(d, ["angolo (0-4095)", "x (mezzi-tile)", "z (mezzi-tile)"])
-        note = "oggetto/prop piazzato a terra con rotazione (matrice GTE)"
-    elif t == 11:
-        f = _fields_u32(d, ["squadra/valore (-1=no)", "scorta target (-1=no)",
-                            "x (mezzi-tile)", "z (mezzi-tile)"])
-        note = ("override della zona casse più vicina a (x,z): squadra scritta "
-                "in +0x48 (flag 0x200) e scorta portata al valore dato")
+        ne, na = _u32(d, 4), _u32(d, 8)
+        m.update(zip(("team", "flags", "extra", "stack"), struct.unpack_from("<4i", d, 0xc)))
+        m["enemies"] = _take(d, 0x1c, ne, 1)
+        m["allies"] = _take(d, 0x1c + ne * 4, na, 1)
+    elif t == 12:
+        m["raw"] = list(struct.unpack_from(f"<{(len(d) - 4) // 4}i", d, 4))
+    return m
+
+
+def model_to_record(m):
+    t = m["t"]
+    if t in PLAIN:
+        d = struct.pack(f"<{len(PLAIN[t]) + 1}i", t, *(int(m[k]) for k in PLAIN[t]))
+    elif t == 1:
+        head = bytearray(0x1c)
+        struct.pack_into("<2i", head, 0, 1, int(m["mode"]))
+        struct.pack_into("<2h", head, 0x14, int(m["ownerPoints"]), int(m["otherPoints"]))
+        head[9] = m.get("unread", [0, 0])[0]
+        body = b""
+        for key, width, at in RULE_LISTS:
+            items = m.get(key) or []
+            if at is None:
+                struct.pack_into("<I", head, 0x18, len(items))
+            else:
+                head[at] = len(items)
+            body += _put(items, width)
+        d = bytes(head) + body
+    elif t == 3:
+        n = {k: -1 if m[k] is None else len(m[k]) for k in ("units", "teams", "props", "items", "zones")}
+        d = struct.pack("<12i", 3, int(m["id"]), int(m["mode"]), int(m["scope"]), n["units"], n["teams"], n["zones"],
+                        int(m["enabled"]), int(m["strength"]), n["props"], int(m["owner"]), n["items"])
+        for key, width in (("units", 2), ("teams", 2), ("props", 2), ("items", 1), ("zones", 4)):
+            d += _put(m[key] or [], width)
+    elif t in ENDINGS:
+        b9, b11 = m.get("unread", [255, 0])
+        d = struct.pack("<ibbbBBBBBi", t, len(m["conds"]), -1 if m["teams"] is None else len(m["teams"]),
+                        len(m["unlocks"]), int(m["loseMsg"]), int(m["screen"]), b9, int(m["winMsg"]), b11,
+                        len(m["missions"]))
+        for key in ("conds", "teams", "unlocks", "missions"):
+            d += _put(m[key] or [], 1)
+    elif t == 7:
+        d = struct.pack("<2i", 7, len(m["craters"])) + _put(m["craters"], 4)
+    elif t == 8:
+        d = struct.pack("<7i", 8, len(m["enemies"]), len(m["allies"]), int(m["team"]), int(m["flags"]),
+                        int(m["extra"]), int(m["stack"])) + _put(m["enemies"], 1) + _put(m["allies"], 1)
+    elif t == 12:
+        d = struct.pack(f"<{len(m['raw']) + 1}i", 12, *(int(v) for v in m["raw"]))
     else:
-        for k in range((len(d) - 4) // 4):
-            f.append({"label": f"campo[{k}]", "off": 4 + k * 4,
-                      "val": _i32(d, 4 + k * 4)})
-    # campi che guidano la lunghezza del record: non editabili dal pannello
-    locks = {3: (0x10, 0x14, 0x18, 0x24, 0x2c), 7: (4,), 12: (4, 8),
-             5: (4, 0xc), 6: (4, 0xc), 13: (4, 0xc), 14: (4, 0xc), 15: (4, 0xc)}
-    for fld in f:
-        if fld["off"] in locks.get(t, ()):
-            fld["lock"] = 1
-    return {"type": t, "name": TYPE_NAMES.get(t, f"tipo {t}"),
-            "size": len(d), "fields": f, "note": note}
+        raise ValueError(f"mission script: unknown record type {t}")
+    if record_size(d, 0) != len(d):
+        raise ValueError(f"mission script: a record of type {t} has the wrong length")
+    return {"type": t, "off": -1, "data": d}
+
+
+def to_model(ms):
+    h = ms["header"]
+    return {"timeLimit": _i32(h, 0x2c), "hudSensor": struct.unpack_from("<h", h, 0x30)[0],
+            "hudTotal": struct.unpack_from("<h", h, 0x32)[0], "powerUps": _i32(h, 0x34),
+            "start": list(ms["indices"]), "records": [record_to_model(r) for r in ms["records"]]}
+
+
+def check_model(m, was=None):
+    """Refuses what the engine would read past or write over: a condition, sensor or rule that is not there, and lists
+    longer than the engine's room for them (unless the disc's own script, was, had one as long)."""
+    recs = m["records"]
+    count = {t: sum(r["t"] == t for r in recs) for t in range(1, 16)}
+
+    def at(i, t, what, none=False):
+        if not (0 <= int(i) < count[t] or (none and int(i) == -1)):
+            raise ValueError(f"mission script: {what} {i} does not exist")
+
+    def longest(t, key):
+        return max((len(r.get(key) or []) for r in (was or {"records": []})["records"] if r["t"] == t), default=0)
+
+    # two of the disc's scripts test a sensor -1: kept as they are, not to be made anew
+    odd = {(r["op"], r["a"]) for r in (was or {"records": []})["records"] if r["t"] == 4 and r["a"] == -1}
+    limits = {1: RULE_LIMITS, 3: SENSOR_LIMITS, **{t: ENDING_LIMITS for t in ENDINGS}}
+    for r in recs:
+        t = r["t"]
+        for key, most in limits.get(t, {}).items():
+            if len(r.get(key) or []) > max(most, longest(t, key)):
+                raise ValueError(f"mission script: at most {most} {key} fit in one record")
+        for c in r.get("conds") or []:
+            at(c, 4, "condition")
+        if t == 1:
+            for c in r["rearm"]:
+                at(c, 1, "rule")
+            for c in r["anims"]:
+                at(c, 10, "ground animation")
+            for c, _ in r["strengths"]:
+                at(c, 3, "sensor")
+        elif t == 4:
+            at(r["a"], 3, "sensor", none=r["op"] in (19, 20) or (r["op"], r["a"]) in odd)
+            at(r["b"], 3, "sensor", none=not 7 <= r["op"] <= 12)
+    if len(m["start"]) > START_LIMIT:
+        raise ValueError(f"mission script: at most {START_LIMIT} actions fit at the start")
+    for c in m["start"]:
+        at(c, 4, "start action")
+    check_points(recs)
+    at(m["hudSensor"], 3, "HUD sensor", none=True)
+    ids = [r["id"] for r in recs if r["t"] == 3]
+    if ids != list(range(len(ids))):
+        raise ValueError("mission script: the sensors are not numbered in order")
+    if len(recs) > 0x7fff:
+        raise ValueError("mission script: too many records")
+
+
+def check_points(recs):
+    """A rule that gives points looks for the zone in its own conditions (op 13; Capture: op 0), else in another rule
+    with an op 13 that shares its clock (GAME 800efa10); with none of them it reads through a null pointer."""
+    conds, sensors, rules = ([r for r in recs if r["t"] == t] for t in (4, 3, 1))
+
+    def of(r):
+        return [conds[c] for c in r["conds"]]
+
+    def clocks(r):
+        return {c["a"] for c in of(r) if c["a"] >= 0 and sensors[c["a"]]["mode"] == 5}
+
+    for n, r in enumerate(rules):
+        if not (r["ownerPoints"] or r["otherPoints"]):
+            continue
+        if any(c["op"] == 13 or (c["op"] == 0 and c["a"] >= 0 and sensors[c["a"]]["zones"]) for c in of(r)):
+            continue
+        if not any(x is not r and clocks(x) & clocks(r) and any(c["op"] == 13 for c in of(x)) for x in rules):
+            raise ValueError(f"mission script: rule {n + 1} gives points, but no rule with its clock watches a zone")
+
+
+def from_model(m, ms):
+    """the script with the model's contents; ms: the one it was made from (what the header has besides)"""
+    check_model(m, to_model(ms))
+    recs = [model_to_record(r) for r in m["records"]]
+    h = bytearray(ms["header"])
+    types = [r["type"] for r in recs]
+    struct.pack_into("<12h", h, 0x10, *(sum(t in kinds for t in types) for kinds in COUNTED))
+    struct.pack_into("<i2hi", h, 0x2c, int(m["timeLimit"]), int(m["hudSensor"]), int(m["hudTotal"]), int(m["powerUps"]))
+    return {"header": bytes(h), "indices": [int(i) for i in m["start"]], "records": recs, "tail": ms["tail"]}
 
 
 # ------------------------------------------------------------------ file IO --
-def raw_bytes(mission):
-    """Bytes dello script: mod se esiste, altrimenti slice del DAT vanilla
-    (settore+size dalla tabella SYS — i raw estratti hanno size sfasate)."""
-    mod = os.path.join(MODS, f"{ENTRY_BASE + slot_of(mission):04d}.bin")
-    if os.path.exists(mod):
-        return open(mod, "rb").read()
-    sec, size = _res(mission)
-    f = open(DAT_ORIG, "rb")
-    f.seek(sec * 2048)
-    d = f.read(size)
-    f.close()
-    return d
+# the battle types of MISSION_SLOTS' leaves (SYS DAT_8004d8da): 0 the story, 5 the tutorial, 1-4 what BATTLE SELECT
+# offers, by the name a .tbmap's manifest and rules/ use
+BATTLES = {1: "deathmatch", 2: "capture", 3: "domination", 4: "bombball"}
 
 
-def load(mission):
-    return parse(raw_bytes(mission))
+def battle_slot(mission, mode):
+    """the slot whose script the PC port gives a battle of this type on this map: the map's own, else the first of the
+    game's maps that has the type (the port's cdrom.cpp, maps_table); None when there is none"""
+    for m in [mission] + sorted(MISSION_SLOTS):
+        for kind, slot in MISSION_SLOTS.get(m, []):
+            if kind == mode:
+                return slot
+    return None
 
 
-def save(mission, ms):
+def disc_bytes(slot):
+    """a slot's script as the disc has it (settore+size dalla tabella SYS: i raw estratti hanno size sfasate)"""
+    sec, size = _res(slot)
+    with open(DAT_ORIG, "rb") as f:
+        f.seek(sec * 2048)
+        return f.read(size)
+
+
+def slot_path(slot):
+    return os.path.join(MODS, f"{ENTRY_BASE + slot:04d}.bin")
+
+
+def load(slot, path=None):
+    """a slot's script: the edited file (path, default mods/<entry>.bin) when there is one, else the disc's"""
+    path = path or slot_path(slot)
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            return parse(f.read())
+    return parse(disc_bytes(slot))
+
+
+def save(slot, ms):
     """Scrive mods/<entry>.bin. Se lo script è più corto dell'originale viene
     paddato (la lettura è cappata dalla size di tabella SYS); se è più lungo
     la tabella SYS va aggiornata: lo fa sync_restable() alla build."""
     os.makedirs(MODS, exist_ok=True)
     out = serialize(ms)
-    _, size = _res(mission)
+    _, size = _res(slot)
     if len(out) < size:
         out += b"\0" * (size - len(out))
-    mod = os.path.join(MODS, f"{ENTRY_BASE + slot_of(mission):04d}.bin")
-    open(mod, "wb").write(out)
-    return mod
+    with open(slot_path(slot), "wb") as f:
+        f.write(out)
+    return slot_path(slot)
 
 
 def sync_restable():

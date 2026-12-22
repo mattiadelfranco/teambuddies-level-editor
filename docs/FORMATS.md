@@ -96,22 +96,22 @@ against all 45 levels):
 | # | arg | what it is | shape | present in |
 |---|-----|------------|-------|-----------|
 | s0 | 0x00 | **team spawns + capture pads** | `u32 n` + n×8B `{x,z,w,h}` 8.8 | 45/45 (2–11) |
-| s1 | 0x04 | **random spawn candidates** — at level start each team draws `rand % n` (`FUN_800717a0`); 7 readers across ENG/GAME | `u32 n` + n×8B | 44/45 |
+| s1 | 0x04 | **finale spots** — when the battle ends the survivors gather around one and the camera looks at it; with several, one is drawn at random (`rand % n`, `FUN_800717a0`) | `u32 n` + n×8B `{x, -, z, -}` | 44/45 |
 | s2 | 0x08 | **hidden weapon crates** — `{s16 x, s16 pad, s16 z, s16 which}` (the `pad` word is overwritten with the terrain height before use). See below | `u32 n` + n×8B | 20/45 |
-| s3 | 0x0c | **crate-launch zones** — delivery goes to the zone nearest the requester | `u32 n` + per zone `u32 m` + m×u16 half-tile indices | 41/45 |
-| s4 | 0x10 | **mission objective points** (`FUN_80072ed8`): marks the object found at each point with flag `0x10000` and counts it in `DAT_800be818`, or spawns resource `0x54` if the spot is empty. Only processed when `d8ce == 1` (mission 1, "That's Rubbish" — its 61 points are the litter) | `u32 n` + n×8B | 3/45 |
+| s3 | 0x0c | **crate zones** — where the crates fall; settings: see "Crate zones" below. A computer's buddy goes to the nearest zone that has crates | `u32 n` + per zone `u32 m` + m×u16 half-tile indices | 41/45 |
+| s4 | 0x10 | **litter of "That's Rubbish"** (`FUN_80072ed8`): marks the object found at each point with flag `0x10000` and counts it in `DAT_800be818`, or spawns resource `0x54` if the spot is empty. Only read when `d8ce == 1` (mission 1; 61 points) | `u32 n` + n×8B | 3/45 |
 | s5 | 0x14 | **unused** — empty in every level, no reader | — | 0/45 |
-| s6 | 0x18 | **placed units** — `u16 n` + `u16 extra`, then 8B `{type, team|route, x, z}` | see below | 34/45 |
-| s7 | 0x1c | **AI patrol network** — loaded with the level (`FUN_80081ddc`) | `u32 n` + per route `u32 m` + m×12B waypoints | 45/45 |
+| s6 | 0x18 | **placed units** — `u16 n` + `u16` highest side + 1 (at least 1), then 8B `{type, side|route, x, z}`. Placed in the story and in Capture only | see below | 34/45 |
+| s7 | 0x1c | **obstacle outlines** — the edges a unit walks around when something is in its way (`FUN_80081ddc`), tied to the CL2 shapes; the editor makes them again (`tools/tb_walls.py`) | `u32 n` + per outline `u32 m` + m×12B waypoints | 45/45 |
 | s8 | 0x20 | **unused** — empty everywhere, no reader | — | 0/45 |
 | s9 | 0x24 | **unused** — empty everywhere, no reader | — | 0/45 |
 | s10 | 0x28 | **teleport zones** — `{dest, flags, x0, z0, x1, z1}`: `dest` is the index of the paired zone, `flags` bit 8 = entrance (low nibble = effect variant), and the rect is in **half-tiles** (`tile = value/2`). Entering an entrance launches the buddy on a ballistic arc to the paired zone's centre (`FUN_80076dfc` and friends, with sound + effect). Loading also flags every vertex inside via `FUN_800a79f4(…,1)`, which makes the explosion code (`FUN_800ac1f0`) skip scorch marks (bit 0) and terrain deformation (bit 1) — so teleport pads never get cratered | `u32 n` + n×12B | 17/45 |
 | s11 | 0x2c | **unused** — empty everywhere, no reader | — | 0/45 |
-| s12 | 0x30 | **delivery/reinforcement drop points** — consumed by `FUN_8008397c`, which pairs them with the 28-byte per-mission config in LEVELS.BIN (timers `param[1..3] × 25`, resources via `FUN_8007409c`) | `u32 n` + n×4B `{x,z}` 8.8 | 10/45 |
-| s13 | 0x34 | **scripted drops** — reader in GAME (`0x800e46d0`), never populated in the shipped levels | `u32 n` | 0/45 |
-| s14 | 0x38 | **"nearest point" query list** (GAME `FUN_800dfca8` and callers) | `u32 n` + n×8B | 42/45 |
-| s15 | 0x3c | **second "nearest point" list**, same shape and users | `u32 n` + n×8B | 41/45 |
-| s16 | 0x40 | **unit routes** — indexed 1-based by `FUN_80082054`; the *high byte* of an s6 record's `team|route` field selects the route (0 = none). Same structure as s7 | `u32 n` + per route `u32 m` + m×12B | 33/45 |
+| s12 | 0x30 | **timed power-ups** (`FUN_80083818`, `FUN_8008397c`) — point *k* drops what timer *k* of the map's record in LEVELS.BIN says. See below | `u32 n` + n×4B `{x,z}` | 10/45 |
+| s13 | 0x34 | **special parachuted crate** — reader in GAME (`0x800e46d0`): one crate at a random entry; never populated in the shipped levels | `u32 n` + n×u16 half-tile index | 0/45 |
+| s14 | 0x38 | **computer buddies' forward posts** (GAME `FUN_800dfca8` and callers) — a waiting buddy takes the nearest post no teammate has. "Forward" and "home" are read from the distances to the bases, not from the code | `u32 n` + n×8B | 42/45 |
+| s15 | 0x3c | **computer buddies' home posts**, same shape and users | `u32 n` + n×8B | 41/45 |
+| s16 | 0x40 | **unit routes** — indexed 1-based by `FUN_80082054`; the *high byte* of an s6 record's `side|route` field selects the route (0 = none). At most 10. Like s7 with one more u32 at the start of each: 0 = loop, 1 = the last point does not lead back to the first | `u32 n` + per route `u32 open`, `u32 m` + m×12B | 33/45 |
 
 Teleport pairing is visible straight in the data: most levels are perfect
 involutions (A↔B two-way pads, both `0x0100`), while the bigger ones mix
@@ -130,15 +130,63 @@ capture-vehicle levels give all four teams route 1 (one shared path).
 Waypoint record (s7 and s16), 12 bytes:
 
 ```
-0   u16  x, half-tile encoded
+0   u16  x, world units from the middle of the map (tile = 32 + s16 / 512)
 2   u16  z
-4   s16  x, center-relative 8.8
-6   s16  z
-8   u32  facing angle (PSX units, 0x1000 = full turn)
+4   s16  direction x: the mean of the outward normals of the two sides that meet here, 4096 = 1
+6   s16  direction z   (in a route that is not a loop: x >> 8 and z >> 8)
+8   u32  distance to the next point, 46340 from the last one of a route that is not a loop
 ```
+
+The game compares the distances to choose the shorter way round.
+
+### s12 — the power-ups' timers
+
+A map record of LEVELS.BIN has its number of timers at `+0x64` and the first one's index at `+0x68`. After the
+records: `u32` timers, `u32` items, the timers (28 bytes), the items (`u32` toy numbers), `u32` crate zone rows, the
+rows (40 bytes) to the end of the file.
+
+```
+0   u32  once: a single drop, which stays until taken
+4   u32  every: seconds between two drops, less 16 (the game adds 400 ticks; read in the European disc only)
+8   u32  seconds before the first drop
+12  u32  seconds after which it stops, 0 = never
+16  u32  1 in every timer
+20  u32  first item
+24  u32  items: one of them at random each time
+```
+
+Shipped timers use toys 64 to 83. The mission script's `+0x34` = 0 turns them off (five story missions). A point with
+no timer drops nothing.
 
 Header note: the first u32 is **not** constant across levels (six distinct
 values: 744…2040); the second is a per-level value, different in all 45.
+
+### Crate zones (s3 and LEVELS.BIN)
+
+s3 has each zone's cells; what falls there is one row of ten 32-bit integers per zone in LEVELS.BIN (third table, the
+level's `+0x74` count and `+0x78` first row), identical on the European and the American disc:
+`[init0, init1, start0, start1, end0, end1, rate0, rate1, max0, max1]`. Stream 0 is the **red** (normal) crate, stream 1
+the **blue** one, the "mega" crate of this document: the same size, and one blue crate in a stack turns the whole stack
+blue, which builds the recipe's second column. Times are game ticks: 25 a second on the European disc, 30 on the American.
+
+- `init0` and `init1` both drop red crates at the start, up to `max0`.
+- A stream drops one crate at tick `start`, then one every `rate` + 1 ticks, while fewer than `max` of its crates wait in
+  the zone and fewer than 40 are on the map; a drop that finds no room is lost, and the next is an interval later.
+- `end` < 0: never stops. `end` = 0: only the crates at the start. `end` > 0: stops at that tick, or before, when the
+  zone has dropped `(end - start) / rate` crates, **those at the start included**; when fewer than 5 of them are left
+  each drop makes the interval a fifth longer (`rate * 4915 >> 12`).
+- `end` other than 0 with `rate` 0 is a division by zero.
+- Each crate falls on a random cell of the zone.
+- A zone without a row (the rows go with the first zones, so only the last can lack one): both streams from the start,
+  `rate` 60 (the level's `+0x4c`, 60 in all 48), `max` 5, no end.
+- A mission script's rule (record type 1) can start (`mode` 0: its streams wait until the rule fires) or stop
+  (`mode` 1) crate zones. For each of its points `[x, z]` that is the zone whose centre is the nearest to tile
+  `(x / 2, (127 - z) / 2)` and that the rule does not have yet, so moving or deleting a zone can change it. Firing adds
+  the current tick to `start` and `end`: the times count from then, and an `end` of 0 or less is already past. A zone
+  that a rule starts needs an `end` > 0, as all of the disc's have.
+
+From the European disc's code; the start, the intervals, the totals, the default row and the blue stack were also seen
+in battles on that disc. The mission script part and the American disc were not tried in play.
 
 ### s2 — hidden weapon crates
 
@@ -207,7 +255,7 @@ offset  size  field
 4   s16   x (world 0–512)
 6   s16   altitude
 8   s16   z (world 0–512)
-10  s16   type/param (e-param: bases 134/138/141, trees 162–169, benches 30, flags 0/29)
+10  s16   record of STATICS.BIN: life and drops (see "Static objects")
 12  s32   rotation field 1
 16  s32   rotation field 2
 ```
@@ -224,18 +272,18 @@ a strong self-check for the frame).
 
 ### Static-objects "extra list" (20 bytes)
 
-Turrets and other static props. `u16 count` then records of ten u16:
+Turrets and vehicles (see "Static objects"). `u16 count` then records of ten u16:
 
 ```
 0,1  (unused, 0 in vanilla)
 2    x (world)
 3    altitude (16)
 4    z (world)   — mirrored vs tile grid: visual z = 512 - z
-5    type        — indexes STATICS.BIN (see catalog)
+5    type        — indexes STATICS.BIN; its first drop says which vehicle
 6    (0)
 7    rotation
 8    (unused in vanilla) — repurposed as TEAM by the ENG patch
-9    (0)
+9    (0) — 1 in the PC port: the tank that follows the toys
 ```
 
 World transform: identical to object instances (`wx = 64*x - 0x4000`,
@@ -261,6 +309,15 @@ calibration predated the exact tile-array offset fix and is obsolete.
   ⚠️ The engine reserves **32 bytes per tile** in memory (28 used → 16 KB of
   padding), so the animation queue starts at `tiles_start + 64*64*32 = +131072`,
   not right after the file records.
+- **A pad's picture** is the 2×2 tiles centred on its s0 record (the coloured
+  square with its arrows) plus one animation entry of type 1 per tile, each with
+  frames of its own (the game recolours the frames for the team). Nothing in the
+  files links it to the record: without it the pad works but nobody sees it.
+  `tools/tb_padart.py` keeps the two together on every save, import and export.
+  EWEFIEND and BOSSANOVA have no cells for it in their atlas and pads between
+  tiles: a custom map made from them gets two cells and the colours from
+  QUARRELSOMEQUARRY's atlas, and its pads the nearest place where one fits.
+  Crate-launch zones (s3) have no picture of their own in any vanilla level.
 - **Animation queue** (`tiles_start + 131072`):
   `s16 n_tex` + `n_tex * 12-byte` animated-texture records, then
   `u16 n_desc` + `n_desc * 16-byte` descriptors whose field 0 is a **tile index**
@@ -298,6 +355,34 @@ Recipes are **per mission**, not per world: `FUN_80083304` (ENG) is called with
 (written by ENG `0x800a5368` and GAME `0x800f14b0`). The `N_BT_*.BIN` names
 (PARK_AREA, JUNGLE_AREA, ALL_FLAME_WEAPONS…) are just labels on some of the
 indices — they do **not** group missions.
+
+In a **battle** the mission's set is not used: BATTLE SELECT's TOYS row picks one of the `N_BT_*.BIN` sets, which have
+the same layout. A map of the PC port can bring its own (`crates` in `tbmap.json`, docs/TBMAP_FORMAT.md): they replace
+all of them. The editor's **Recipes** tab edits that key; where an ISO can be built, saving also writes the mission's
+`M_CRATECONTENTS.BIN`.
+
+The six pairs are the six piles the game knows, the same for every team: 1 crate; 2 side by side; 2 stacked; 4 flat;
+4 as a wall (2 wide, 2 high); 8 as a cube. The first toy of a pair comes from a pile of red crates only; one blue
+(mega) crate in the pile is enough for the second.
+
+What comes out goes by the toy's class (`TOYS.BIN`): a weapon or a power-up lands on the ground; a buddy joins the team,
+or leaves health and ammo if it has 4 already; a vehicle appears, or leaves health and ammo if the map is full.
+
+The red toy of some piles is also what a battle's teams start with, by its index alone, with no check of its class:
+"2 stacked" (and "4 as a wall", in some battle types) as buddies, "1 crate" as their weapon. A toy of another class
+there gives whatever has that index among the buddies (or the weapons), so the editor offers only the right class.
+
+**At most 8 vehicles.** The function that lists the vehicles to load (European disc: GAME `0x800F6B44`) writes them in
+an array of 8 on the stack and never checks: from the ninth on it overwrites saved registers. In game (European disc) 8
+start and 9 or 10 stay on the "BATTLE" screen. A place goes to each recipe slot, normal and mega, whose toy is a vehicle
+or a turret (**the same one twice takes two**), to each of the map's two special toys (`LEVELS.BIN` `+0x7c`/`+0x7e`)
+that is one, and to each kind in the extra list that is not in the array yet. A tank that follows the toys (below) is
+one of the crates' own by then and takes none, unless the recipes build no vehicle.
+
+A toy's files: vehicle, DAT entry `1120 + index`; weapon, `1058 +` the first `u32` of its `WEAPONS.BIN` record (4 +
+100 × index); buddy, `1004 + index`, the super ones (36–43) with the plain one's. Each has its models (`.LOD`) and most
+an icon (`.ICO`, a 64 × 64 TIM). The power-ups' icons are files of entry 0, by the third field of `TOYS.BIN` (62 =
+`AMMO_CA.TIM` and on; the list is in `tools/tb_toys.py`). The editor reads them from the disc while it runs.
 
 ---
 
@@ -491,20 +576,50 @@ members per team (extras spawn unregistered — spread units over two teams like
 vanilla WHORA's 4+4 to stay native), 8 spawn-points per type (9th+ of the same
 type spawn without a respawn slot).
 
-### Static objects (PND extra list `type`)
+### Static objects (`STATICS.BIN`)
 
-DAT entry **953** → `STATICS.BIN`: `u32 version + u32 count(=188)` then 64-byte
-records with a **name in the first 32 bytes** followed by 8 u32 fields; the extra
-list's `type` indexes it 1:1 (built into the runtime table by `FUN_80093a44`,
-stride 0x48, read from `DAT_800bffb0`).
+DAT entry **953** → `STATICS.BIN`: `u32 version, u32 count (188), u32 pairs`, then 64-byte records, then a table of
+8-byte pairs `(u32 toy id, u32 how many)`. A record is a **behaviour, not a model**, and the table is the same in every
+level (built into the runtime table by `FUN_80093a44`, stride 0x48, read from `DAT_800bffb0`):
 
-Highlights: 0 Bases; 1–13 trees/cacti; 16–21 rocks; 30–35 buildings;
-**113 Turret Cannon** (enterable; shows "Torretta 1" in game), 115 Cannon(Auto),
-116 Turret Gatling, 117 Gatling(Auto), 121 Homing(Auto), 122/123 Flame,
-124/125 Ice, 126/127 Laser, 128/129 FourPack, 130 Lightening, 131/132 DeathRay,
-133 Turret_Homing(enterable); 134/138/141–146 per-world bases;
-149–175 power-up trees/buildings (Tree Jetpack, Building Shield…);
-185 Ewe Fiend Teleporter Node; 186 Frozen Scientist.
+```
+0   char[32] name
+32  u32   flags       0x20 = takes no damage, 0x80 = a base; others not fully understood
+36  u32   life
+40  u32   (purpose unverified)
+44  u32   number of drops
+48  u32   its first drop in the pair table
+52  u32   chance to leave them when it breaks, of 4096
+56  u32   (purpose unverified)
+60  u32   (purpose unverified, larger for big objects)
+```
+
+The game reads it in two ways:
+
+- **Object instances** (bytes 10–11): the life of the object and what it leaves when it breaks. The model is the
+  instance's own. Seen in game: a tree with record 8 (life 5) breaks at one tank shell and leaves health, with 164
+  (life 40) it takes more of them, with 120 (flag 0x20) it never breaks.
+- **PND extra list** (`type`): the game takes the record's **first drop** only and uses that toy's index in its class
+  as a **vehicle index** (`FUN_800a7fbc`, `FUN_800a8780`), whatever the toy's class. So the list places vehicles and
+  turrets, never trees or buildings: the 16 turret records give vehicles 30–45, and the others whatever index their
+  first drop happens to have. The vehicle's model is DAT entry `1120 + index`. The pool holds 18 vehicles.
+- **The tank that follows the toys** (the PC port's own, from its protocol 31): a record whose last `u16` is 1, 0 in all
+  the game's levels, places the vehicle this battle's crates build instead of its type's. The type stays when they build
+  none, and in older versions of the port: the editor writes 6, a baby tank.
+- A battle has room for **8 vehicles** in all, those the crates build included; with 9 it never starts. How they are
+  counted: "Crate recipes" below.
+
+| extra-list types | what appears |
+|---|---|
+| 113, 115–117, 121–129, 131–133 | the turret of that name |
+| 6, 7, 8, 24, 118 | baby tank |
+| 13, 22, 36, 164, 173, 183, 185 | baby tandem tank |
+| 135 / 137 | laser bike / baby ice tank with a flame thrower |
+| the other 75 with a drop | bicycle |
+| the 83 without drops (29, 38–112 mostly, 130 "TurretLightening"…) | not predictable: memory nobody set is read |
+
+The playable levels only have turrets there. Tested in game on the European disc: the vehicles appear, and the baby
+tank can be driven and fires.
 
 > An earlier hypothesis mapped `type = toy_id + 26` against the 180-name toy
 > table (entries 15/16). That was a coincidence of names and is **wrong**:
@@ -621,3 +736,115 @@ statically (turrets get a data-driven rest-pose approximation).
 
 Turret models have **no PAD**: their assembly comes from elsewhere
 (VEHICLES.BIN records or code).
+
+## Teams
+
+How many teams a level has is the number of its pads (PLD s0), in order: team n is pad n. The editor's Teams list
+(Level tab) works the rest out from them (`tools/tb_teams.py`, `web/js/teams.js`). Read from the European code:
+
+- **Teams in play** = the least of the players and computer teams chosen, the map's slots in DAT 956 and its pads (ENG
+  `8007075C`). DAT 956 gives the first units; the map has 4 slots, but maps 0, 34, 37 and 45 have 2. It is not part of a
+  `.tbmap`, so a map made from one of those four has room for 2 teams.
+- **Most players** of a battle: its record in DAT 3, or `battles[].players` in a `.tbmap`. The export writes the number
+  of pads there; 5 and 6 (online, where the port adds the bases) are left as they are.
+- **House and flag pole**: each pad in its turn takes the nearest one no other has taken (GAME `800E3214`), however far.
+- **Who starts where**: team n at pad n in the story, Capture and Bomb Ball. In Death Match and Domination the game draws
+  the order, and online the port draws it for every battle. `"starts": "fixed"` in a `.tbmap` turns both draws off.
+- **Alliances** (type 8 records of the mission script) go by team number, one way, and are read in every battle type.
+  Allies can't hurt each other. The disc's Death Match scripts end when *one* team has anybody left, which two allies
+  never reach: with sides, each side gets an ending (type 5) of its own, true when none of the other teams is left. Of
+  its teams, those with somebody left win. Points (type 14) stay per team.
+- **Goals** of Capture and Bomb Ball (sensor mode 6) name their team by number: they are renumbered when teams change
+  places on the list.
+
+## Mission script
+
+A battle's or mission's rules: who wins, who loses, what happens meanwhile. DAT entry 558 + slot (resource id
+0x22f + slot, 54 slots; which slot a map uses for each battle type: `MISSION_SLOTS` in `tools/tb_mission.py`). In a
+`.tbmap` it is `rules/<type>.bin`. Read from the European code (loader ENG `8006FDA8`; every tick ENG `800A6A8C` runs
+the endings GAME `800F0038`, the rules `800ED5D8` and the sensors `800EBEB0`) and checked on the 54 scripts of the
+disc, which `tools/tb_mission.py` reads and writes back byte for byte. Tried in the running game (European disc, Death Match): endings by a clock
+and by a held zone, a crate dropped by a rule, zones of mode 2 and 3. What is marked *open* was not found.
+
+**Sensors** measure something, **conditions** compare a sensor with a number, **rules** and **endings** act when all
+their conditions hold. A record names another by its place among the records **of its own type**, from 0. Places are
+in half-tiles (0-127), z mirrored: an object's is `(x, 128 - z)` in the PLD's half-tiles, the others' cell
+`(x, 127 - z)`, a zone's near edge `127 - h - z`; the ground animation's are tiles.
+
+Header, 0x38 bytes: `+0x10` twelve s16, the number of records of type 1, 2, 3, 4, (5 + 13 + 14 + 15), 6, 7, 8, 9, 10,
+11, 12 (the engine allocates from them); `+0x28` s16 records, `+0x2a` s16 start actions; `+0x2c` s32 time limit in ms
+(-1000 none); `+0x30` s16 sensor shown on screen (-1 none), `+0x32` s16 out of how many; `+0x34` s32 0 = the level's
+timed power-ups (PLD s12) are off. Then the start actions (u32, type 4 records run once at the start), then the records.
+
+| Type | Record | Read by |
+|---|---|---|
+| 1 | **rule** | GAME `800EDE64`, tick `800EE6D8`, effects `800EE834` |
+| 2 | **unit health**: unit type, health, one word not read | ENG `80071920` |
+| 3 | **sensor** | GAME `800EC1C4`, `800EC638`, `800ED204`, tick `800EC2E0` |
+| 4 | **condition or action**: sensor A, op, value, sensor B (-1 none) | ENG `80072528` tests, `80072788` acts |
+| 5, 6 | **ending**: the listed teams win (5) or lose (6) | GAME `800F06F0`, `800F09E0` |
+| 7 | **craters** made at the start: n, then x, z, radius (its low byte), darkening / depth | ENG `80071AEC` |
+| 8 | **alliances**: n enemies, n allies, team, flags, *open*, crate stack on its pad, the lists | ENG `80071C8C` |
+| 9 | **turned prop**: angle (4096 a turn), x, z; the prop nearest | ENG `80071EFC` |
+| 10 | **ground animation** a rule can change: x, z, w, h in tiles, then two frame ranges | ENG `800967D4` |
+| 11 | **object colour and health** at the start: team (9 grey, -1 keep), health (-1 keep), x, z | ENG `800720B8` |
+| 12 | **smoke** with its sound along a line: x0, z0, x1, z1 from `+0xc` | ENG `80083D5C`, `80083E58` |
+| 13 | **bonus goal**: recorded if the mission is then won | GAME `800F1A44` |
+| 14, 15 | when the time is up (or the points limit reached) **most points win** (14) / **fewest lose** (15, unused) | GAME `800F1E00` |
+
+**Sensor**: `+4` its own number, `+8` mode, `+0xc` who counts (0 everybody, 1 the teams playing, 2 animals and
+civilians, 3 only the buddy a player controls), `+0x10` n unit types, `+0x14` n teams (-1 any), `+0x18` n zones,
+`+0x1c` on: 0 off (its conditions are false), -1 always, else a count that actions change; `+0x20` strength (modes 2 and
+3 only: elsewhere left-over bytes), `+0x24` n props, `+0x28` first owner, `+0x2c` n items; then units (type, 0), teams
+(team, 1 = its animals: team + 4), props (type, 0), items (type), zones (x, z, w, h).
+
+| Mode | Measures |
+|---|---|
+| 0 | the listed units on the map, or how many of the listed teams have anybody left; nothing listed: a counter of its own |
+| 1 | the same inside its zones |
+| 2 | a zone that changes health by its strength a second: below 0 it hurts, above 0 it heals |
+| 3 | a zone with its own temperature (strength -80 freezes) |
+| 4 | a zone taken by the team alone in it |
+| 5 | a clock, ms |
+| 6 | a goal: capture's pens, bomb ball's goals (owner = its team) |
+| 7 | the listed items (one script; whether lying or carried is *open*) |
+| 8 | the health of the listed props |
+
+**Ops**: 0 `==`, 1 `<`, 2 `>` the value; 7, 9, 11 the same against sensor B; 8, 10, 12 against B's on count; 13 the
+zone was just taken (1) or left (0); 14 the zone belongs to team *value*. Actions: 3 take from, 4 add to the sensor; 5
+lower, 6 raise its on count; 15 and 17 start a clock from zero, 16 and 18 stop it; 19 writes a number in the player's
+data (*open*); 20 shows a message.
+
+**Rule**: s32 mode, then u8 counts at `+8` crate zones, `+9` not read, `+0xa` units at a place, `+0xb` units anywhere,
+`+0xc` conditions, `+0xd` objects, `+0xe` props, `+0xf` crates, `+0x10` ground animations, `+0x11` rules made ready
+again, `+0x12` sensor strengths, `+0x13` 0; s16 `+0x14` points for the zone's team, `+0x16` for the others; u32 `+0x18`
+props to bring in. The lists follow in this order: crate zones (x, z), units anywhere (type, n), units at a place (type,
+n, x, z), conditions and actions, objects (x, z), props (x, z), crates (x, z, 0, kind = PLD s2's), animations, rules,
+strengths (sensor, value), props to bring in (type, n, x, z). Modes: -1 nothing more, 0 start / 1 stop the crates of the
+zone nearest (0: none fall there before), 2 send in units, 3 take the units in the zone away, 4 / 5 switch objects on /
+off, 6 paint them in the zone's team colour, 7 bring in props. A rule runs once, until a rule (itself too) makes it
+ready again; one of mode 4 starts as already run, except in Domination and in mission 29. With other modes than 4-6 the
+listed objects, and always the listed props, must be **destroyed** first.
+
+A rule takes the object **nearest** its place, however far (ENG `800ABD20`), so moving or deleting an object in the
+editor can change a rule. Type 11 wants the object **at** its place; the code does not check that there is one.
+
+In a Death Match and in Domination the teams get the bases in an order drawn for each battle (ENG `80071078`), so a
+place says nothing about whose base it is.
+
+**Ending**: s8 n conditions, s8 n teams (-1 all), s8 n unlocks, u8 message when lost, u8 kept but its reader is *open*,
+u8 not read, u8 message when won (255 the usual), u8 not read, s32 n missions; then conditions, teams, unlocks, and the
+missions to have done for the unlocks.
+
+The engine's records have room for, per rule: 2 of each list, 6 conditions, 4 animations, rules and strengths; per
+sensor: 4 unit types, teams and zones, 2 props and items; per ending: 10 conditions, 4 teams, 4 unlocks, 7 missions.
+More would write over what follows.
+The loader has room for 4 start actions (ENG `8006FDA8`).
+
+What the code takes for granted, and the editor's templates (`web/js/script_edit.js`) keep to:
+
+- A rule that gives points needs the zone: a condition 13 of its own (0 in Capture), or another rule with a 13 and the
+  same clock (GAME `800EFA10`). With neither it reads through a null pointer.
+- Units sent in join the group of the PLD's placed units (s6) of their type (GAME `800EEB08`), and only missions and
+  Capture set those groups up (ENG `8006F5E4`). Without one they would join the first player's team.
+- A sensor keeps 13 of the units it counts in its zones (GAME `800EC964`); nothing checks for more.

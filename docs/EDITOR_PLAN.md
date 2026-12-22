@@ -114,8 +114,8 @@ into either view:
 
 | category | source | preview | notes |
 |---|---|---|---|
-| Level models (instances) | level `MDL.BND` | WebGL thumbnail (offscreen render of the meshes we already load) | e-param cloned from a template instance as today; `alt` auto-snapped to ground (same unit as heightmap) |
-| Turrets & statics (extra list) | `STATICS.BIN` (188) | real model: resolve the record's resource pair → DAT entry → `.LOD` (research task; formulas partially known from `FUN_80093a44`/`FUN_8007409c`) — fallback icon | team selector (ENG patch field f8); vanilla-safe badge for the 12 types seen in shipped levels |
+| Level models (instances) | level `MDL.BND` | WebGL thumbnail (offscreen render of the meshes we already load) | life and drops (`STATICS.BIN` record) cloned from a template instance as today; `alt` auto-snapped to ground (same unit as heightmap) |
+| Turrets & vehicles (extra list) | `STATICS.BIN`, `TOYS.BIN` (`tools/tb_statics.py`) | the vehicle's own model (DAT entry 1120 + vehicle index) | team selector (ENG patch field f8) |
 | Units (s6) | BIND 958 catalog (62 slots) | buddy/animal model via `BUDDIES.BIN` resource ids (`id+0x3ed/0x3e5` → DAT model, research task) — fallback icon set | type 0–61 enforced; team picker |
 | Pads, crate zones, spawn helpers | PLD s0/s3 | schematic icons | existing logic (painted tiles, anim remap, claiming preview) unchanged |
 

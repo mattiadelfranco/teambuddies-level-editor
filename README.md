@@ -20,7 +20,8 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
 - **Drag & drop editing** of every placeable element, on top of a rendered
   top-down view of the real level terrain:
   - spawn points + capture pads (the engine draws pads at runtime; the editor
-    moves logic, painted tiles and tile animations together)
+    moves logic, painted tiles and tile animations together: a pad always has its
+    picture and a picture always has its pad, also in maps saved before that)
   - units and creatures (the full 62-entry catalog with real names: buddies,
     animals, mission objectives, mech bosses, capture animals)
   - decorative objects (trees, benches, buildings — cloned with correct
@@ -62,9 +63,9 @@ backs up the originals and renders the terrain of all 45 levels.
 ### Using the editor
 
 1. Pick a level, tick **"Modalità modifica"** (edit mode) and drag the markers:
-   red = spawn/pad, yellow = units, cyan = turrets/statics, purple = objects.
+   red = spawn/pad, yellow = units, cyan = turrets/vehicles, purple = objects.
 2. Add things with **+ unità** (units), **+ oggetto** (level objects),
-   **+ torretta/speciale** (turrets/statics by name). Select something to
+   **+ torretta/speciale** (turrets and vehicles). Select something to
    duplicate, delete, or assign a **team** to a turret.
 3. **💾 salva livello** writes your edits to `teambudd/mods/<level>/`
    (vanilla files are never modified).
@@ -115,7 +116,7 @@ mkpsxiso/       (created by setup.py, not in the repo) ISO build tool
 `BUDDIES.DAT` is a sector-indexed archive of 1269 entries; levels are nested
 "BIND" containers holding textures, models, placement data (PLD), terrain +
 objects (PND), collision and AI paths. The PLD is a 17-section table (spawns,
-placed units, patrol routes…); the PND holds object instances, a static-objects
+placed units, their routes, power-ups…); the PND holds object instances, a static-objects
 list, a heightmap and the textured tile grid with its animation queue. Catalogs
 for everything live in config BINs inside the same archive (units, statics,
 crate build recipes, localized names). Full details with struct layouts and the

@@ -1,7 +1,7 @@
 // 2D top-down view: ground + layers + markers, with the view transform
 // (mirror X/Y, rotate) applied via canvas matrix so picking stays exact.
 import { store } from './store.js';
-import { items, moveItem, owner, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
+import { items, shown, moveItem, owner, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
 import { b64u8 } from './api.js';
 import { api } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
@@ -10,11 +10,9 @@ import * as CAT from './catalog.js';
 import * as AI from './aiwalk.js';
 import { PA, setRect } from './playarea.js';
 import { openFor } from './ctxmenu.js';
+import { lines } from './mappanel.js';
 
 const W = 512;
-const SEC_COLORS = ['#ff4757', '#ffa502', '#2ed573', '#1e90ff', '#e84393',
-  '#00d2d3', '#f9ca24', '#a29bfe', '#fd79a8', '#55efc4', '#fab1a0',
-  '#74b9ff', '#ffeaa7', '#81ecec', '#dfe6e9', '#b2bec3', '#636e72'];
 
 let cv, ctx, ground = null, groundEntry = null, hover = null;
 let drag = null;
@@ -22,6 +20,8 @@ let cursor = null;      // last mouse pos in world units (brush cursor)
 let tileRect = null;    // fill-rect drag [[tx,tz],[tx,tz]]
 let tilePaint = false;  // painting drag active
 let aiPaint = false;    // AI-walk painting drag active
+let spots = null;       // what a sentence of the mission script points at: [{x, z} or {x, z, w, h}] (world)
+let placing = null;     // a new place for one of them: the next click goes to this function
 let selBox = null;      // Select tool: the rectangle dragged from empty ground [x0, z0, x1, z1] (world)
 
 function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
@@ -80,6 +80,7 @@ export function draw() {
     ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2 / Math.abs(m.a);
     ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
   }
+  if (spots) drawSpots(Math.abs(m.a));
   if (selBox) {   // the selection rectangle being dragged
     const lw = 1.5 / Math.abs(m.a);
     ctx.fillStyle = 'rgba(120,180,255,0.12)'; ctx.strokeStyle = '#8fc1ff'; ctx.lineWidth = lw;
@@ -145,6 +146,33 @@ export function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
+function drawSpots(scale) {
+  ctx.strokeStyle = '#ffc061'; ctx.fillStyle = 'rgba(255,192,97,0.3)'; ctx.lineWidth = 3 / scale;
+  for (const s of spots) {
+    if (s.w === undefined) {
+      ctx.beginPath(); ctx.arc(s.x, s.z, 11, 0, 7); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.fillRect(s.x, s.z, s.w, s.h); ctx.strokeRect(s.x, s.z, s.w, s.h);
+      if (Math.max(s.w, s.h) < 24) {   // a small zone: a ring to find it by
+        ctx.beginPath(); ctx.arc(s.x + s.w / 2, s.z + s.h / 2, 20, 0, 7); ctx.stroke();
+      }
+    }
+  }
+}
+export function setSpots(list) {
+  if (!list && !spots) return;
+  spots = list;
+  draw();
+}
+export function placeNext(fn, stopped) { stopPlacing(); placing = fn; placing.stopped = stopped; }
+export function dropPlacing() { placing = null; }     // its caller has all it needs
+export function stopPlacing() {   // whether a place was being chosen
+  const was = placing;
+  placing = null;
+  if (was && was.stopped) was.stopped();
+  return !!was;
+}
+
 function heightColor(t) {
   const stops = [[30, 60, 38], [64, 120, 66], [150, 140, 80], [190, 180, 160], [235, 235, 235]];
   const x = t * (stops.length - 1), i = Math.min(stops.length - 2, x | 0), f = x - i;
@@ -179,28 +207,24 @@ function drawPth() {
   }
 }
 
-function drawSections(m) {
-  const l = store.lvl;
-  const tos16 = x => (x >= 32768 ? x - 65536 : x);
-  const f = x => (32 + tos16(x) / 512) * 8;
-  for (const s of l.pld) {
-    if (!store.view.sections.has(s.i) || !s.pts.length || s.i === 0) continue;
-    ctx.fillStyle = SEC_COLORS[s.i];
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1 / m.a;
-    for (const p of s.pts) {
-      let X, Z;
-      if ([1, 2, 4, 14, 15].includes(s.i)) { X = f(p[0]); Z = f(p[2] !== undefined ? p[2] : p[1]); }
-      else { X = p[0] / 256 * 8; Z = p[1] / 256 * 8; }
-      ctx.fillRect(X - 2.5, Z - 2.5, 5, 5);
-      ctx.strokeRect(X - 2.5, Z - 2.5, 5, 5);
-    }
-  }
+function drawSections(m) {   // routes, outlines and the lists the editor only shows
+  const px = 1 / Math.abs(m.a || m.b);
+  lines((x0, z0, x1, z1, col, alpha) => {
+    ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.moveTo(x0, z0); ctx.lineTo(x1, z1);
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 4 * px; ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = 2.5 * px; ctx.stroke();
+    ctx.globalAlpha = 1;
+  }, (x, z, col) => {
+    ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = px;
+    ctx.fillRect(x - 2.5, z - 2.5, 5, 5);
+    ctx.strokeRect(x - 2.5, z - 2.5, 5, 5);
+  });
 }
 
 function drawMarkers(m) {
   const sel = store.sel;
-  const list = items();
+  const list = shown();
   const scale = Math.abs(m.a);          // world->px
   // footprints first (pads 4x4 tiles, zones 8x8)
   for (const it of list) {
@@ -260,8 +284,11 @@ function drawMarkers(m) {
     ctx.strokeStyle = isSel ? '#fff' : '#000';
     ctx.lineWidth = (isSel ? 2.5 : 1) / scale;
     ctx.fillStyle = it.k === 'in' ? modelColor(it.lbl) : it.col;
-    const r = (it.small ? 4.5 : 7) / scale * (cv.width / 1024) * 2;
-    ctx.beginPath(); ctx.arc(it.x, it.z, Math.max(r, it.small ? 2.2 : 3.5), 0, 7);
+    const wp = it.k === 'wp';
+    const r = Math.max((wp ? 2.5 : it.small ? 4.5 : 7) / scale * (cv.width / 1024) * 2, wp ? 1.4 : it.small ? 2.2 : 3.5);
+    ctx.beginPath();
+    if (it.k === 'hw' || it.k === 'pu') ctx.rect(it.x - r, it.z - r, 2 * r, 2 * r);   // things to take: square
+    else ctx.arc(it.x, it.z, r, 0, 7);
     ctx.fill(); ctx.stroke();
   }
   // pad numbers (unmirrored text)
@@ -271,15 +298,16 @@ function drawMarkers(m) {
     if (it.k !== 's0') continue;
     const [px, py] = apply(m, it.x, it.z);
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
-    ctx.strokeText(String(it.i + 1), px + 10, py + 5);
-    ctx.fillText(String(it.i + 1), px + 10, py + 5);
+    const text = it.i + 1 + (it.i === 0 && store.ed.teams.starts === 'fixed' ? ' ★ player 1' : '');
+    ctx.strokeText(text, px + 10, py + 5);
+    ctx.fillText(text, px + 10, py + 5);
   }
   ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
 }
 
 function pick(wx, wz) {
   let best = null, bd = 8;
-  for (const it of items()) {
+  for (const it of shown()) {
     if (it.k === 'in' && !store.view.layers.obj) continue;
     const d = Math.hypot(it.x - wx, it.z - wz);
     if (d < bd) { bd = d; best = it; }
@@ -306,6 +334,7 @@ export function init2d(canvas, statusPos, tipEl) {
 
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
+    if (stopPlacing()) { store.say(''); return; }
     if (CAT.pending) { CAT.cancel(); return; }   // right-click stops placing
     if (store.tool !== 'select') return;
     const [wx, wz] = evtWorld(e);
@@ -315,6 +344,13 @@ export function init2d(canvas, statusPos, tipEl) {
   cv.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
     const [wx, wz] = evtWorld(e);
+    if (placing) {
+      const put = placing;
+      placing = null;
+      put(wx, wz);
+      e.preventDefault();
+      return;
+    }
     if (CAT.pending) {
       if (CAT.placeAt(Math.max(0, Math.min(512, wx)), Math.max(0, Math.min(512, wz)))) {
         e.preventDefault();

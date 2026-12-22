@@ -1,24 +1,13 @@
 // Single source of truth for the editor. Every mutation goes through
 // store.apply(fn) so both views stay in sync (and undo can hook in later).
 import { api, b64i16, b64u8 } from './api.js';
+import * as TEAMS from './teams.js';
 
 function u8b64(a) {
   let s = '';
   for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
   return btoa(s);
 }
-
-// [initial, start, end, rate, max] x 2 stream (NORMAL, MEGA) — interleaved:
-// [iniN,iniM, startN,startM, endN,endM, rateN,rateM, maxN,maxM]
-export const ZONE_PRESETS = {
-  'rich (4 at start, every 30)':      [4, 0, 0, 0, -30, -30, 30, 3600, 8, 1],
-  'standard (3 at start, every 150)': [3, 0, 0, 0, 45000, 0, 150, 0, 4, 0],
-  'light (1 at start, every 150)':    [1, 0, 0, 0, 45000, 0, 150, 0, 2, 0],
-  'mega (10 at start, every 90)':     [10, 0, 0, 3600, -30, -30, 90, 900, 6, 1],
-  'campaign (5 at start, every 120)': [5, 0, 0, 1800, 45000, 45000, 120, 300, 5, 1],
-  'nearly dead (vanilla)':            [0, 0, 0, 0, 0, -30, 0, 900, 0, 2],
-  'engine default':                   null,
-};
 
 export const tos16 = v => (v >= 32768 ? v - 65536 : v);
 // native pad grid: odd half-tiles (like every vanilla s0 value)
@@ -27,16 +16,17 @@ export const snapOdd = r => {
   return (h * 256) & 0xffff;
 };
 
+const copyPairs = c => (c ? c.map(p => p.slice()) : null);
+
 const listeners = [];
 
 export const store = {
-  cat: null,            // catalogs (levels, names, recipes, zcfg, mset, mteams)
+  cat: null,            // catalogs (levels, names, recipes, toys, zcfg, mteams)
   entry: null,          // current level entry ("0512")
   lvl: null,            // parsed level data from /api/level
   hm: null,             // Int16Array 65x65
-  ed: null,             // editable state (s0/s3/s6/extra/inst/zcfg/tcount)
+  ed: null,             // editable state (s0/s3/s6/extra/inst/zcfg/teams)
   edits: {},            // per-entry editable states (kept across level switches)
-  rec: { set: 0, pairs: null, touched: false },
   sel: null,            // {k, i}
   group: [],            // with two or more selected: all of them ({k, i}), sel one of them
   dirty: false,
@@ -44,7 +34,8 @@ export const store = {
   view: {
     mode: '2d', mirrorX: false, mirrorY: true, rot: 0,
     layers: { ground: true, hm: false, pth: false, obj: true },
-    sections: new Set([0]),
+    sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16]),   // PLD lists shown on the map (mappanel.js)
+    spot: null,         // while the pointer is on a row of that panel: the only list shown
   },
   log: '',
 
@@ -59,8 +50,9 @@ export const store = {
     return {
       s0: ed.s0.map(r => r.slice()), s3: ed.s3.map(r => r.slice()),
       s10: ed.s10.map(r => r.slice()),
+      pts: JSON.parse(JSON.stringify(ed.pts)),
       zcfg: ed.zcfg.map(c => (c ? c.slice() : null)),
-      zcfgTouched: ed.zcfgTouched, tcount: ed.tcount, tcountTouched: ed.tcountTouched,
+      zcfgTouched: ed.zcfgTouched, teams: { ...ed.teams },
       s6: JSON.parse(JSON.stringify(ed.s6)),
       extra: ed.extra ? ed.extra.map(r => r.slice()) : null,
       inst: ed.inst.map(r => r.slice()),
@@ -68,9 +60,8 @@ export const store = {
       tiles: ed.tiles.slice(), tilesTouched: ed.tilesTouched,
       pth: ed.pth ? ed.pth.slice() : null, pthTouched: ed.pthTouched,
       addModels: ed.addModels.map(m => ({ ...m })),
-      mrel: ed.mrel ? JSON.parse(JSON.stringify(ed.mrel)) : null,
-      mfields: (ed.mfields || []).map(f => ({ ...f })),
-      rec: { set: this.rec.set, pairs: this.rec.pairs.map(p => p.slice()), touched: this.rec.touched },
+      scripts: JSON.stringify(ed.scripts),
+      crates: copyPairs(ed.crates), cratesTouched: ed.cratesTouched,
       sel: this.sel ? { ...this.sel } : null, group: (this.group || []).map(g => ({ ...g })), dirty: this.dirty,
       entry: this.entry,
     };
@@ -79,8 +70,9 @@ export const store = {
     const ed = this.ed;
     ed.s0 = s.s0.map(r => r.slice()); ed.s3 = s.s3.map(r => r.slice());
     ed.s10 = s.s10.map(r => r.slice());
+    ed.pts = JSON.parse(JSON.stringify(s.pts));
     ed.zcfg = s.zcfg.map(c => (c ? c.slice() : null));
-    ed.zcfgTouched = s.zcfgTouched; ed.tcount = s.tcount; ed.tcountTouched = s.tcountTouched;
+    ed.zcfgTouched = s.zcfgTouched; ed.teams = { ...s.teams };
     ed.s6 = JSON.parse(JSON.stringify(s.s6));
     ed.extra = s.extra ? s.extra.map(r => r.slice()) : null;
     ed.inst = s.inst.map(r => r.slice());
@@ -96,11 +88,10 @@ export const store = {
       ed.pth.set(s.pth); ed.pthTouched = s.pthTouched;
     }
     ed.addModels = s.addModels.map(m => ({ ...m }));
-    ed.mrel = s.mrel ? JSON.parse(JSON.stringify(s.mrel)) : null;
-    ed.mfields = (s.mfields || []).map(f => ({ ...f }));
+    ed.scripts = JSON.parse(s.scripts);
     this.lvl.models = this.lvl.models.slice(0, ed.baseModelCount)
       .concat(ed.addModels.map(m => m.name));
-    this.rec = { set: s.rec.set, pairs: s.rec.pairs.map(p => p.slice()), touched: s.rec.touched };
+    ed.crates = copyPairs(s.crates); ed.cratesTouched = s.cratesTouched;
     this.sel = s.sel ? { ...s.sel } : null;
     this.group = (s.group || []).map(g => ({ ...g }));
     this.dirty = s.dirty;
@@ -158,24 +149,23 @@ export const store = {
 
   async init() {
     this.cat = await api.catalogs();
-    const rs = this.cat.recipes[0];
-    this.rec = { set: 0, pairs: rs.pairs.map(p => p.slice()), touched: false };
   },
 
   async load(entry) {
-    this.lvl = await api.level(entry);
+    const known = this.edits[entry];
+    const [lvl, teams] = await Promise.all([api.level(entry), known ? null : api.teams(entry)]);
+    this.lvl = lvl;
     this.entry = entry;
-    if (!this.edits[entry]) {
+    if (!known) {
       const l = this.lvl, mis = this.mission();
       const zc = this.cat.zcfg[mis] || [];
       this.edits[entry] = {
         s0: l.s0.map(r => r.slice()),
         s3: l.s3.map(p => p.slice()),
         s10: (l.s10 || []).map(r => r.slice()),  // teleport zones (raw, half-tiles)
+        pts: this._points(),
         zcfg: l.s3.map((_, i) => (zc[i] ? zc[i].slice() : null)),
         zcfgTouched: false,
-        tcount: this.cat.mteams[mis] !== undefined ? this.cat.mteams[mis] : null,
-        tcountTouched: false,
         s6: JSON.parse(JSON.stringify(l.s6)),
         extra: l.extra ? l.extra.map(r => r.slice()) : null,
         inst: l.inst.map(r => r.slice()),
@@ -187,17 +177,15 @@ export const store = {
         pthTouched: false,
         addModels: [],                    // models imported from other levels
         baseModelCount: this.lvl.models.length,
-        mrel: null,                       // alleanze modificate (null = intatte)
-        mfields: [],                      // patch campi mission script
+        scripts: {},                      // changed mission scripts by battle type: {model, relations}
+        crates: copyPairs(l.crates),      // the map's own crate recipes (null: BATTLE SELECT's TOYS row picks)
+        cratesTouched: false,
       };
     }
     this.ed = this.edits[entry];
-    if (this.ed.mrel === undefined) { this.ed.mrel = null; this.ed.mfields = []; }
-    // mission script (alleanze + record): dati di sola visualizzazione
+    if (!known) TEAMS.start(this.ed, teams);
     this.msn = null;
-    api.mission(entry).then(m => {
-      if (this.entry === entry) { this.msn = m; this.emit('mission'); }
-    }).catch(() => {});
+    this.loadMission();
     // unsaved imports survive a level round-trip: re-extend the model list
     for (const m of this.ed.addModels)
       if (!this.lvl.models.some(n => (n || '').toUpperCase() === m.name.toUpperCase()))
@@ -205,23 +193,44 @@ export const store = {
     this.hm = this.ed.hm;                 // views read the editable copy
     this.sel = null;
     this.group = [];
-    // auto-follow the level's recipe set unless the user is mid-edit
-    const ds = this.cat.mset[this.mission()];
-    if (ds !== undefined && !this.rec.touched && this.rec.set !== ds) this.loadRecipeSet(ds);
     this.emit('level');
   },
 
-  loadRecipeSet(set) {
-    const rs = this.cat.recipes[set];
-    if (!rs) return;
-    this.rec = { set: +set, pairs: rs.pairs.map(p => p.slice()), touched: false };
-    this.emit('recipes');
+  // the mission script of a battle type of this level (default its first), as it is on disk
+  loadMission(mode) {
+    const entry = this.entry;
+    return api.mission(entry, mode).then(m => {
+      if (this.entry === entry) { this.msn = m; this.emit('mission'); }
+    }).catch(e => this.say('mission script: ' + e.message));
+  },
+  // the script shown, with the changes not saved yet
+  script() { return (this.ed.scripts[this.msn.mode] || {}).model || this.msn.model; },
+  relations() { return (this.ed.scripts[this.msn.mode] || {}).relations || this.msn.relations; },
+  // a change to it: fn gets a copy that becomes the level's (key: 'model' or 'relations')
+  editScript(key, fn) {
+    this.apply(s => {
+      const now = JSON.parse(JSON.stringify(key === 'model' ? s.script() : s.relations()));
+      fn(now);
+      s.ed.scripts[s.msn.mode] = { ...s.ed.scripts[s.msn.mode], [key]: now };
+    });
+    this.emit('mission');
+  },
+
+  // the level's lists of points (tools/tb_pld.py): raw world units as in the file. timers: what drops at each power-up
+  // point (LEVELS.BIN; null: nothing), in the points' order
+  _points() {
+    const l = this.lvl, own = (this.cat.powerups || {})[this.mission()] || [];
+    return JSON.parse(JSON.stringify({
+      s1: l.s1, s2: l.s2, s12: l.s12, s14: l.s14, s15: l.s15, s16: l.s16,
+      timers: l.s12.map((_, i) => own[i] || null), timersTouched: false,
+    }));
   },
 
   async save() {
     const ed = this.ed;
     const edits = {
-      s0: ed.s0.map(p => p.map(v => tos16(v) / 256)),
+      s0: ed.s0.map(p => p.slice(0, 4).map(v => tos16(v) / 256)),
+      teams: TEAMS.edits(ed),
       s6: {
         extra: ed.s6.extra,
         records: ed.s6.records.map(r => [r[0], r[1], r[2], tos16(r[3]) / 256, tos16(r[4]) / 256]),
@@ -230,34 +239,43 @@ export const store = {
     };
     if (ed.s3.length) edits.s3 = ed.s3;
     if (ed.s10.length || (this.lvl.s10 || []).length) edits.s10 = ed.s10;
+    // power-up point k runs on timer k: the points with nothing to drop go last
+    const pt = ed.pts, order = pt.s12.map((_, i) => i).sort((a, b) => !pt.timers[a] - !pt.timers[b] || a - b);
+    if (pt.timersTouched && order.some((v, i) => v !== i)) {
+      pt.s12 = order.map(i => pt.s12[i]);
+      pt.timers = order.map(i => pt.timers[i]);
+      if (this.sel && this.sel.k === 'pu') this.sel = { k: 'pu', i: order.indexOf(this.sel.i) };
+      this.group = [];
+    }
+    for (const k of ['s1', 's2', 's12', 's14', 's15', 's16']) edits[k] = pt[k];
+    if (pt.timersTouched) edits.powerups = pt.timers.filter(t => t);
     if (ed.zcfgTouched) edits.zoneCfg = ed.zcfg;
-    if (this.rec.touched) edits.recipes = { set: this.rec.set, pairs: this.rec.pairs };
-    if (ed.tcountTouched) edits.teamCount = ed.tcount;
+    if (ed.cratesTouched) edits.crates = ed.crates;
     if (ed.extra) edits.extra = ed.extra;
     if (ed.hmTouched) edits.hm = u8b64(new Uint8Array(ed.hm.buffer.slice(0)));
     if (ed.tilesTouched) edits.tiles = u8b64(ed.tiles);
     if (ed.pthTouched && ed.pth) edits.pth = u8b64(ed.pth);
     if (ed.addModels.length) edits.addModels = ed.addModels;
-    if (ed.mrel) edits.relations = ed.mrel;
-    if (ed.mfields && ed.mfields.length) edits.missionFields = ed.mfields;
+    if (Object.keys(ed.scripts).length) edits.scripts = ed.scripts;
     const r = await api.save(this.entry, edits);
     if (r.ok) {
       this.dirty = false;
-      if (r.recipes) this.rec.touched = false;
+      if (r.powerups) {
+        pt.timersTouched = false;
+        this.cat.powerups[this.mission()] = edits.powerups.map(t => ({ ...t, items: t.items.slice() }));
+      }
+      ed.cratesTouched = false;
       ed.hmTouched = false;
       ed.tilesTouched = false;
       ed.pthTouched = false;
+      TEAMS.saved(ed);
       if (r.mission) {
-        ed.mrel = null;
-        ed.mfields = [];
-        const entry = this.entry;
-        api.mission(entry).then(m => {
-          if (this.entry === entry) { this.msn = m; this.emit('mission'); }
-        }).catch(() => {});
-        if (r.mission.cresciuto) this.say('⚠ ' + r.mission.nota);
+        ed.scripts = {};
+        await this.loadMission(this.msn && this.msn.mode);
+        if (r.mission.note) this.say('⚠ ' + r.mission.note);
       }
       this.say(r.exported ? '✓ saved: ' + r.exported.manifest.name + ' is in the game (Maps, BATTLE SELECT)'
-        : '✓ saved to mods/' + this.entry + (r.recipes ? ' (+recipe set ' + r.recipes.set + ')' : ''));
+        : '✓ saved to mods/' + this.entry);
       // reload from disk so the baseline matches what was written
       this.lvl = await api.level(this.entry);
       ed.hm.set(b64i16(this.lvl.hm));     // keep the shared references alive

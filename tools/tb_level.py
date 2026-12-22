@@ -24,7 +24,11 @@ import struct
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tb_padart  # noqa: E402
+import tb_pld  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
+import tb_toys  # noqa: E402
+from tb_statics import VEHICLE_ENTRY, parse_statics, parse_toys, placed_vehicles, vehicle_toys  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 RAW = os.path.join(DATA, "dat_estratto/raw")
 
@@ -170,6 +174,13 @@ def parse_level(entry):
                    for k in range(c10)]
     lvl["s10"] = tps
 
+    # the point lists the editor changes, and what it only shows (tb_pld.py)
+    for i in tb_pld.POINTS:
+        lvl[f"s{i}"] = tb_pld.points(d, i)
+    lvl["s16"] = tb_pld.routes(d)
+    lvl["outlines"] = tb_pld.outlines(d)
+    lvl["parachute"] = tb_pld.half_tiles(d)
+
     # ---- tile array (64x64 x 28B) + animated-tile indices ----
     d = open(pnds[0], "rb").read()
     off_tiles = hm_off + 65 * 65 * 2
@@ -189,6 +200,15 @@ def parse_level(entry):
                 # an invisible liquid trap (the save drops the animation)
                 lvl["animWater"] = sorted({struct.unpack_from("<H", d, o2 + 2 + k * 16)[0]
                                            for k in range(n2) if d[o2 + 2 + k * 16 + 2] == 2})
+
+    # what a pad's picture looks like in this level (tb_padart.py): the page shows it on every pad, as a save makes it
+    art, bare = tb_padart.source(BIND, folder, entry)
+    lvl["padArt"] = {"recs": {i: _b64(b"".join(p["recs"])) for i, p in art.pads.items()},
+                     "bare": sorted(bare)} if art and art.pads else None
+    # and what each pad leaves on its tiles when it is moved or taken away
+    atlas, off = tb_padart.atlas_of(folder), tb_padart.tiles_offset(d)
+    lvl["padUnder"] = {t: _b64(tb_padart.ground_under(d, off, t, atlas))
+                       for t in tb_padart.pad_tiles(open(plds[0], "rb").read()) if t is not None}
 
     # ---- PTH (AI walkability): the 128x128 half-tile grid starts at OFFSET 0
     # (no header!); the trailing 32B (112B on 0543) are an unknown footer.
@@ -384,32 +404,15 @@ S6_NAMES = [
 def catalogs():
     out = {"levels": list_levels(), "s6Names": S6_NAMES}
 
-    # extra-list catalog = STATICS.BIN (188 records, proper names)
-    statics = {}
-    sd = open(os.path.join(BIND, "0953/STATICS.BIN"), "rb").read()
-    scnt = int.from_bytes(sd[4:8], "little")
-    for i in range(scnt):
-        statics[i] = sd[0xc + i * 0x40: 0xc + i * 0x40 + 0x20] \
-            .split(b"\0")[0].decode("latin-1").strip()
-    out["statics"] = statics
-    out["extraVanilla"] = [113, 116, 117, 121, 122, 123, 124, 125, 127, 128, 129, 133]
-
-    # turret type -> global model DAT entry. Each record stores resource
-    # pairs (count @+0x2c, start @+0x30 into the 8B-pair table after the
-    # records); the turret resource ids in ascending order map 1:1 onto the
-    # TURRET* model entries 1150-1165 (calibrated on the model names:
-    # Cannon->TURRET1, Gatling->G, Ice->I, Laser->L, Homing->H/AH...).
-    tail = 12 + scnt * 64
-    tres = {}
-    for i in range(scnt):
-        if not statics[i].startswith("Turret"):
-            continue
-        n, start = struct.unpack_from("<2I", sd, 12 + i * 64 + 0x2c, )
-        if n == 1:
-            tres[i] = struct.unpack_from("<H", sd, tail + start * 8)[0]
-    order = sorted(set(tres.values()))
-    out["staticModels"] = {i: 1150 + order.index(r) for i, r in tres.items()
-                          if order.index(r) < 16}
+    # objects' life and drops, and what each extra-list type really places (tb_statics.py)
+    with open(os.path.join(BIND, "0953/STATICS.BIN"), "rb") as f:
+        statics = parse_statics(f.read())
+    with open(os.path.join(BIND, "0953/TOYS.BIN"), "rb") as f:
+        toy_table = parse_toys(f.read())
+    out["statics"] = {i: s["name"] for i, s in enumerate(statics)}
+    out["profiles"] = [{k: s[k] for k in ("hp", "flags", "chance", "drops")} for s in statics]
+    placed = placed_vehicles(statics, toy_table)
+    out["staticModels"] = {i: VEHICLE_ENTRY + v for i, v in placed.items()}
 
     # s6 slot -> global buddy/animal model entry, for catalog previews.
     # Slots 0-35 are LINEAR: entry = 1004 + slot (verified on the names:
@@ -452,6 +455,8 @@ def catalogs():
         for i, line in enumerate(lines[1:181]):
             toys[i] = re.sub(r"^_C", "", line).strip()
     out["toyNames"] = toys
+    names = vehicle_toys(toy_table)
+    out["staticVehicles"] = {i: toys.get(names.get(v), f"vehicle {v}") for i, v in placed.items()}
 
     # per-mission zone crate config + recipe set (LEVELS.BIN, modded if present)
     lvp = os.path.join(MODS, "0955/LEVELS.BIN")
@@ -462,7 +467,8 @@ def catalogs():
     tab = 4 + nrec * 0x80
     n1, n2 = struct.unpack_from("<II", lv, tab)
     t3 = tab + 12 + n1 * 28 + n2 * 4
-    zcfg, mset, f68 = {}, {}, {}
+    zcfg, mset, f68, special = {}, {}, {}, {}
+    out["powerups"], out["mapWeapons"] = {}, {}   # timed power-ups' timers; the 2 weapons of its own (hidden crates)
     for m in range(nrec):
         r = 4 + m * 0x80
         zc, zs = struct.unpack_from("<II", lv, r + 0x74)
@@ -475,8 +481,12 @@ def catalogs():
         # something else (it indexes the internal tbl1). _DAT_8004d8d4
         # overrides the set when != -1 (ENG 0x800a5368 / GAME 0x800f14b0).
         mset[m] = m
+        out["powerups"][m] = tb_pld.timers(lv, m)
+        out["mapWeapons"][m] = [None if v == 0xffff else v for v in struct.unpack_from("<2H", lv, r + 0x7c)]
         f68[m] = struct.unpack_from("<I", lv, r + 0x68)[0]
+        special[m] = [t for t in struct.unpack_from("<2H", lv, r + 0x7c) if t != 0xffff]   # the map's own two toys
     out["zcfg"], out["mset"], out["levelsField68"] = zcfg, mset, f68
+    out["specialToys"] = special
 
     # crate recipe sets (BIND 0953, modded files override)
     c53m = os.path.join(MODS, "0953")
@@ -496,6 +506,8 @@ def catalogs():
                       "pairs": [list(struct.unpack_from("<2H", d2, 4 + k * 4))
                                 for k in range(min(cn, 6))]}
     out["recipes"] = recipes
+    # what a crate recipe can hold, and the sets BATTLE SELECT's TOYS row offers (tb_toys.py)
+    out["toys"], out["toySets"] = tb_toys.catalog(BIND), tb_toys.battle_sets(BIND)
 
     # per-mission team count (entry 0956, modded if present)
     p56 = os.path.join(MODS, "0956.bin")

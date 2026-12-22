@@ -1,0 +1,210 @@
+// The toys (what a pile of crates turns into), shown so they can be told apart, and the big window that picks one.
+// Pictures come from the player's disc through the server: weapons and power-ups by their icon, buddies and vehicles
+// by their 3D model (tools/tb_toys.py says which toy has what).
+import { api } from './api.js';
+import { store } from './store.js';
+import { globalThumb } from './thumbs.js';
+import { title } from './statics.js';
+
+export const GROUPS = { weapon: 'Weapons', buddy: 'Buddies', vehicle: 'Vehicles', turret: 'Turrets', powerup: 'Power-ups' };
+const ABOUT = {
+  weapon: 'Lands on the ground, for whoever picks it up.',
+  buddy: 'Joins the team. A team that already has 4 gets health and ammo instead.',
+  vehicle: 'Ready to drive. With too many vehicles on the map, health and ammo come out instead.',
+  turret: 'Counts as a vehicle: with too many on the map, health and ammo come out instead.',
+  powerup: 'Lands on the ground, for whoever picks it up.',
+};
+
+export const toyName = id => title(store.cat.toyNames[id] || 'Toy ' + id);
+export const toyGroup = id => (store.cat.toys[id] || {}).group || '';
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+};
+
+// a picture without the empty space around it
+const trimmed = new Map();
+function trim(key, picture) {
+  if (!trimmed.has(key)) trimmed.set(key, picture().then(u => u && new Promise(res => {
+    const im = new Image();
+    im.onerror = () => res(u);
+    im.onload = () => {
+      const c = document.createElement('canvas');
+      const w = c.width = im.width, h = c.height = im.height;
+      const x = c.getContext('2d');
+      x.drawImage(im, 0, 0);
+      const px = x.getImageData(0, 0, w, h).data;
+      let l = w, t = h, r = -1, b = -1;
+      for (let i = 3, n = 0; i < px.length; i += 4, n++) if (px[i]) {
+        l = Math.min(l, n % w); r = Math.max(r, n % w); t = Math.min(t, n / w | 0); b = n / w | 0;
+      }
+      if (r < 0) return res(u);
+      c.width = r - l + 1; c.height = b - t + 1;
+      x.drawImage(im, -l, -t);
+      res(c.toDataURL());
+    };
+    im.src = u;
+  })));
+  return trimmed.get(key);
+}
+
+export function toyPicture(id) {
+  const box = el('span', 'toy-pic');
+  const t = store.cat.toys[id] || {};
+  const show = (u, px) => {
+    if (!u) { box.textContent = 'no picture'; box.title = 'The game has no picture of it'; return; }
+    const im = new Image();
+    im.alt = '';
+    im.src = u;
+    if (px) im.className = 'px';
+    box.replaceChildren(im);
+  };
+  const icon = () => trim('i' + id, () => api.toyIcons().then(all => all[id])).then(u => show(u, true)).catch(() => show(null));
+  if (t.model) trim('m' + t.model, () => globalThumb(String(t.model).padStart(4, '0'))).then(u => (u ? show(u, false) : icon())).catch(icon);
+  else icon();
+  return box;
+}
+
+export function toyCard(id, onclick) {
+  const b = el('button', 'toy');
+  b.type = 'button';
+  b.dataset.toy = id;
+  b.title = toyName(id);
+  b.append(toyPicture(id), el('span', 'toy-name', toyName(id)));
+  if ((store.cat.toys[id] || {}).super) b.append(el('span', 'toy-super', 'SUPER'));
+  b.onclick = onclick;
+  return b;
+}
+
+// the mega partner the game's own sets give a toy most often (undefined: none)
+export function partner(id) {
+  for (const sets of [store.cat.toySets, Object.values(store.cat.recipes)]) {
+    const n = {};
+    for (const s of sets) for (const [a, b] of s.pairs) if (a === id) n[b] = (n[b] || 0) + 1;
+    const best = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+    if (best !== undefined) return +best;
+  }
+  return undefined;
+}
+
+// opts: {title, sub, picture (an element), current (toy id), only (a group: the others can't be picked), why (the
+// reason), pair (a normal toy: offer its mega partner too), note(id) -> a warning or ''}
+// answers [toy] or [toy, mega partner]; null when closed without picking
+export function pickToy(opts) {
+  return new Promise(resolve => {
+    const d = el('dialog', 'pk');
+    d.setAttribute('aria-label', opts.title);
+    let picked = opts.current, answer = null;
+    let group = opts.only || toyGroup(picked) || 'weapon';
+
+    const top = el('div', 'pk-top');
+    const head = el('div');
+    head.append(el('h2', '', opts.title), el('div', 'hint', opts.sub));
+    const search = el('input');
+    search.type = 'text';
+    search.placeholder = 'Search by name…';
+    search.setAttribute('aria-label', 'Search by name');
+    const close = el('button', '', '✕');
+    close.type = 'button';
+    close.title = 'Close without changing it (Esc)';
+    close.onclick = () => d.close();
+    top.append(opts.picture, head, search, close);
+
+    const chips = el('div', 'pk-chips');
+    for (const [k, label] of [['', 'All'], ...Object.entries(GROUPS)]) {
+      const b = el('button', '', label);
+      b.type = 'button';
+      b.dataset.group = k;
+      if (opts.only && k !== opts.only) { b.disabled = true; b.title = opts.why; }
+      b.onclick = () => { group = k; list(); };
+      chips.append(b);
+    }
+    if (opts.only) chips.append(el('span', 'hint', opts.why));
+
+    const body = el('div', 'pk-body'), grid = el('div', 'pk-list'), side = el('div', 'pk-side');
+    body.append(grid, side);
+    d.append(top, chips, body);
+
+    const use = ids => { answer = ids; d.close(); };
+    const mark = () => grid.querySelectorAll('.toy').forEach(c => {
+      c.classList.toggle('on', +c.dataset.toy === picked);
+      c.setAttribute('aria-pressed', String(+c.dataset.toy === picked));
+    });
+
+    function preview() {
+      side.replaceChildren();
+      const big = el('div', 'pk-big');
+      big.append(toyPicture(picked));
+      side.append(big, el('h3', '', toyName(picked)), el('div', 'hint', ABOUT[toyGroup(picked)] || 'The game never finished this one: better another.'));
+      const mega = opts.pair ? partner(picked) : undefined;
+      if (mega !== undefined) {
+        const p = el('div', 'pk-pair'), t = el('div');
+        t.append(el('span', 'hint', 'With a blue crate'), el('b', '', toyName(mega)), el('span', 'hint', 'the game\'s own pair'));
+        p.append(toyPicture(mega), t);
+        side.append(p);
+      }
+      const why = opts.note(picked);
+      if (why) side.append(el('div', 'rc-warn', why));
+      const go = el('div', 'pk-go');
+      const button = (label, ids, main) => {
+        const b = el('button', main ? 'accent' : '', label);
+        b.type = 'button';
+        b.onclick = () => use(ids);
+        go.append(b);
+      };
+      if (mega !== undefined) {
+        button('Use both', [picked, mega], true);
+        button('Only this one', [picked]);
+      } else button('Use it', [picked], true);
+      side.append(go);
+    }
+
+    function list() {
+      const q = search.value.trim().toLowerCase();
+      // a search looks everywhere it may
+      const shown = opts.only || (q ? '' : group);
+      chips.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.group === shown));
+      grid.replaceChildren();
+      for (const [g, label] of Object.entries(GROUPS)) {
+        if (shown && g !== shown) continue;
+        const ids = store.cat.toys.map((t, i) => i).filter(i => toyGroup(i) === g && toyName(i).toLowerCase().includes(q));
+        if (!ids.length) continue;
+        if (!shown) grid.append(el('h4', '', label));
+        const box = el('div', 'pk-grid');
+        for (const i of ids) {
+          const c = toyCard(i, () => { picked = i; mark(); preview(); });
+          c.ondblclick = () => use([i]);
+          box.append(c);
+        }
+        grid.append(box);
+      }
+      if (!grid.firstChild) grid.append(el('div', 'hint', `Nothing called “${search.value.trim()}” here.`));
+      mark();
+    }
+    search.oninput = list;
+
+    d.addEventListener('keydown', e => e.stopPropagation());   // the map's keys (Delete, B, C…) stay out of it
+    d.addEventListener('click', e => { if (e.target === d) d.close(); });   // outside the window
+    d.addEventListener('close', () => { removeEventListener('resize', place); d.remove(); resolve(answer); }, { once: true });
+    // over the map, so the recipes stay in sight
+    function place() {
+      const r = document.getElementById('viewport').getBoundingClientRect();
+      const w = Math.max(560, Math.min(1000, r.width - 24)), h = Math.min(820, r.height - 24);
+      d.style.width = w + 'px';
+      d.style.height = h + 'px';
+      d.style.left = Math.max(8, r.left + (r.width - w) / 2) + 'px';
+      d.style.top = r.top + (r.height - h) / 2 + 'px';
+    }
+    addEventListener('resize', place);
+    list();
+    preview();
+    document.body.append(d);
+    place();
+    d.showModal();
+    const on = grid.querySelector('.toy.on');
+    if (on) { on.scrollIntoView({ block: 'center' }); on.focus(); } else search.focus();
+  });
+}

@@ -21,7 +21,7 @@ same package's edit is left as it is (work since the last export is not lost).
 
 The level is the edited one (teambudd/mods/<entry>/) when there is one, else the game's (dat_estratto/bind/<entry>).
 Its base map is the level's own BATTLE SELECT map: entry 512 + n is map n (0-45). Edits kept outside the level's
-files (mission config: zone settings, crate recipes, team count, relations) and the engine patch's turret teams
+files (mission config: zone settings, crate recipes, team count) and the engine patch's turret teams
 do not travel in a package: export() lists them as warnings.
 """
 import argparse
@@ -36,6 +36,10 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tb_padart  # noqa: E402
+import tb_pld  # noqa: E402
+import tb_toys  # noqa: E402
+import tb_teams  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 EXPORT = os.path.join(CACHE, "export")
@@ -60,12 +64,32 @@ def level_files(entry):
     return folder, out
 
 
+def pad_count(pld):
+    """the pads (block 0) of a .PLD file"""
+    with open(pld, "rb") as f:
+        d = f.read()
+    return struct.unpack_from("<I", d, struct.unpack_from("<I", d, 8)[0] + 8)[0]
+
+
 def saved_manifest(entry):
     """the manifest of the package this level was imported from or last exported as ({} none)"""
     try:
         return json.load(open(os.path.join(MODS, str(entry).zfill(4), "tbmap.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def own_crates(entry):
+    """the level's own crate recipes: 6 pairs [normal, mega], None when BATTLE SELECT's TOYS row picks them"""
+    pairs = saved_manifest(entry).get("crates")
+    return pairs if tb_toys.valid_pairs(pairs) else None
+
+
+def set_crates(entry, pairs):
+    """the level's own crate recipes into its tbmap.json (None: none of its own)"""
+    if pairs is not None and not tb_toys.valid_pairs(pairs):
+        raise ValueError("crates: 6 pairs [normal, mega] of toy numbers, 0 to 179")
+    settings(entry, {"crates": pairs})
 
 
 def package_id(path):
@@ -117,6 +141,7 @@ def import_(path):
     kept = ""
     if os.path.isdir(dst):
         if saved_manifest(entry).get("id") == manifest.get("id"):
+            tb_padart.settle_folder(BIND, dst, entry)
             return {"entry": entry, "manifest": manifest, "kept": ""}   # this package's own edit: left as it is
         kept = os.path.join(CACHE, "mods-kept", entry + "-" + time.strftime("%Y%m%d-%H%M%S"))
         os.makedirs(os.path.dirname(kept), exist_ok=True)
@@ -131,9 +156,13 @@ def import_(path):
         open(os.path.join(dst, n), "wb").write(b)
     json.dump(manifest, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     level_files(entry)   # the 7 files the game reads are all there
+    tb_padart.settle_folder(BIND, dst, entry)   # a map made before pads and their picture were kept together
     if isinstance(manifest.get("zones"), list):   # its crate zones' settings back into the edit's LEVELS.BIN
         import editor_server
         editor_server.apply_zonecfg(int(entry) - 512, [list(map(int, r)) for r in manifest["zones"]])
+    if isinstance(manifest.get("powerups"), list):   # and its timed power-ups
+        import editor_server
+        editor_server.apply_powerups(int(entry) - 512, manifest["powerups"])
     return {"entry": entry, "manifest": manifest, "kept": kept}
 
 
@@ -164,12 +193,14 @@ def has_song(entry):
 
 def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=False):
     """Format 2's settings of the level from the Export dialog: "battles", "crates" and "music" as given (empty or
-    None: the base map's, the key goes) into its tbmap.json, loading.png (PNG bytes; loading_clear: none) and
+    None: the base map's, the key goes; not given: left as it is) into its tbmap.json, loading.png (PNG bytes; loading_clear: none) and
     music.mp3 (MP3 bytes; song_clear: none)"""
     dst = edit_folder(entry)
     man = saved_manifest(entry)
     for key in ("battles", "crates", "music"):
-        v = s.get(key)
+        if key not in s:
+            continue
+        v = s[key]
         if v in (None, [], ""):
             man.pop(key, None)
         else:
@@ -201,6 +232,8 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     if not 0 <= n <= 45:
         raise ValueError(f"level {entry} is not one of the game's BATTLE SELECT maps (entries 0512-0557)")
     folder, files = level_files(entry)
+    if not folder.startswith(BIND):   # every pad with its picture in the package, also an edit saved before that was so
+        tb_padart.settle_folder(BIND, folder, entry)
     saved = saved_manifest(entry) if not folder.startswith(BIND) else {}   # imported or exported before: same package
     name = name.strip() or saved.get("name", "") or files[3].rsplit(".", 1)[0].title()
     author = author.strip() or saved.get("author", "")
@@ -224,7 +257,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         manifest["modes"] = modes
     # format 2 (the port's docs/TBMAP_FORMAT.md): battles, crates and music from the level's tbmap.json (edited by
     # hand or kept from an imported package); rules/, units/ and loading.png from the level's folder
-    for key in ("battles", "crates", "music"):
+    for key in ("battles", "crates", "music", "starts"):
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2
@@ -232,8 +265,18 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     if zones is not None:   # format 2: the crate zones' own settings (the base map's LEVELS.BIN row block)
         manifest["zones"] = zones
         manifest["format"] = 2
+    pups = powerup_rows(entry) if not folder.startswith(BIND) else None
+    if pups is not None:   # format 2: the timed power-ups' timers, one per point of the level's PLD block 12
+        manifest["powerups"] = pups
+        manifest["format"] = 2
     if isinstance(saved.get("made_from"), int):   # the game's level it was made from (a story level: not its base)
         manifest["made_from"] = saved["made_from"]
+    if not folder.startswith(BIND):   # as many players as the level has pads
+        pads = pad_count(os.path.join(folder, files[3]))
+        had = manifest.get("battles")
+        tb_teams.set_count(manifest, n, min(pads, tb_teams.slots(n)))
+        if manifest.get("battles") != had:
+            manifest["format"] = 2
     if "battles" in manifest:
         manifest.pop("modes", None)
     extra = []
@@ -251,6 +294,11 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     warnings = []
     if folder.startswith(BIND):
         warnings.append("the level has no edits: the package is the game's own level")
+    else:
+        unseen = tb_padart.without_picture(BIND, folder, entry)
+        if unseen:
+            warnings.append(f"pads {', '.join(map(str, unseen))} can't be seen in the game: the level's textures have no "
+                            "free cell for their picture (free one in the Palette)")
     if os.path.exists(os.path.join(DATA, "estratto/ENG.BIN.orig")):
         warnings.append("turret teams (engine patch) are not in the PC port: placed turrets take the nearest base's team")
     out_path = out_path or os.path.join(EXPORT, mod_id + ".tbmap")
@@ -298,6 +346,16 @@ def zone_rows(entry):
         return None
     rows = _levels_rows(mod, n)
     return rows if rows != _levels_rows(os.path.join(BIND, "0955", "LEVELS.BIN"), n) else None
+
+
+def powerup_rows(entry):
+    """the level's own power-up timers ("powerups" in the manifest) when the edit changed them, else None"""
+    n = int(entry) - 512
+    mod = os.path.join(MODS, "0955", "LEVELS.BIN")
+    if not os.path.exists(mod):
+        return None
+    rows = tb_pld.timers(open(mod, "rb").read(), n)
+    return rows if rows != tb_pld.timers(open(os.path.join(BIND, "0955", "LEVELS.BIN"), "rb").read(), n) else None
 
 
 def free_id(want, folder):
@@ -418,11 +476,11 @@ def new_empty(name="", author="", out_dir=None):
     lvl = tb_level.parse_level(entry)
     hm = struct.unpack("<%dh" % (65 * 65), base64.b64decode(lvl["hm"]))
     tiles = bytearray(base64.b64decode(lvl["tiles"]))
-    # the pads' painted 4x4 blocks stay; every other tile becomes the level's most common still tile (its grass)
+    # the pads' pictures stay (what a player sees of them); every other tile becomes the level's most common still tile (its grass)
     keep = set()
-    for p in lvl["s0"]:
-        cx, cz = 32 + p[0] / 2, 32 + p[1] / 2
-        keep |= {z * 64 + x for x, z in editor_server._pad_block((cx, cz))}
+    pld = open(os.path.join(dst, level_files(entry)[1][3]), "rb").read()
+    for t in tb_padart.pad_tiles(pld):
+        keep |= {t + q for q in tb_padart.QUAD}
     anim = set(lvl["animTiles"])
     plain = Counter(bytes(tiles[i * 28:(i + 1) * 28]) for i in range(4096) if i not in anim and i not in keep).most_common(1)[0][0]
     for i in range(4096):

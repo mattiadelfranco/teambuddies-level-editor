@@ -25,7 +25,11 @@ import tb_lod
 import tb_level
 import tb_fastiso
 import tb_mission
+import tb_padart
+import tb_pld
 import tb_tbmap
+import tb_toys
+import tb_teams
 import tb_walls
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -51,7 +55,7 @@ def _tiles_layout(d):
     return off_extra, extra_cnt, off_hm, off_tiles
 
 
-def _repaint_pads(d, off_hm, off_tiles, moves):
+def _repaint_pads(d, off_hm, off_tiles, moves, atlas=None):
     """Sposta l'ARTE dipinta delle pedane [(old_c, new_c), ...] (centri tile
     x.5) e spiana il terreno sotto le nuove posizioni. L'arte è il SOLO centro
     2x2 (quadrato colorato + frecce, clut della squadra): l'anello del blocco
@@ -69,7 +73,7 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
 
     moves = [m for m in moves
              if all(0 <= x < 64 and 0 <= z < 64
-                    for x, z in _pad_block(m[0]) + _pad_block(m[1]))]
+                    for x, z in _pad_center(m[0]) + _pad_center(m[1]))]
     if not moves:
         return
     # what was animated where the pads go (water, another pad's arrows...) would cover their art: its entries go
@@ -77,7 +81,7 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
                   - set().union(*[set(_pad_center(m[0])) for m in moves]))
     # snapshot pre-edit: arte del centro 2x2 + tappo dall'anello di ogni pedana
     snap = [(oc, nc, [rd(x, z) for x, z in _pad_center(oc)],
-             _ring_filler(d, off_tiles, oc)) for oc, nc in moves]
+             _under(d, off_tiles, oc, atlas)) for oc, nc in moves]
     # tappo su tutti i vecchi centri, POI arte sui nuovi centri
     for oc, _, _, filler in snap:
         for x, z in _pad_center(oc):
@@ -92,7 +96,7 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
     for oc, nc, _, _ in snap:
         for t, nt in zip(_pad_center(oc), _pad_center(nc)):
             remap.setdefault(t, nt)
-    al = _anim_desc(d, off_tiles)
+    al = tb_padart.anim_desc(d, off_tiles)
     if al:
         o2, n2 = al
         for i in range(n2):
@@ -102,61 +106,38 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
             if t in remap:
                 nx, nz = remap[t]
                 struct.pack_into("<H", d, pp, nz * 64 + nx)
-    # spiana i vertici sotto il blocco 4x4 di ogni nuova posizione
     for _, nc, _, _ in snap:
-        vx, vz = _pad_block(nc)[0]
-        hs = [struct.unpack_from("<h", d, off_hm + (zz * 65 + xx) * 2)[0]
-              for zz in range(vz, vz + 5) for xx in range(vx, vx + 5)]
-        med = sorted(hs)[len(hs) // 2]
-        for zz in range(vz, vz + 5):
-            for xx in range(vx, vx + 5):
-                struct.pack_into("<h", d, off_hm + (zz * 65 + xx) * 2, med)
+        _level_ground(d, off_hm, nc)
 
 
-def _pad_block(c):
-    """Impronta 4x4 della pedana centrata in c (centri tile x.5)."""
-    x, z = int(c[0] - 0.5) - 1, int(c[1] - 0.5) - 1
-    return [(x + i, z + j) for j in range(4) for i in range(4)]
+def _level_ground(d, off_hm, c):
+    """Spiana i vertici sotto i 2x2 tile della pedana centrata in c."""
+    vx, vz = _pad_center(c)[0]
+    at = [(zz * 65 + xx) * 2 + off_hm for zz in range(vz, vz + 3) for xx in range(vx, vx + 3)
+          if 0 <= zz < 65 and 0 <= xx < 65]
+    med = sorted(struct.unpack_from("<h", d, o)[0] for o in at)[len(at) // 2]
+    for o in at:
+        struct.pack_into("<h", d, o, med)
 
 
 def _pad_center(c):
-    """L'arte dipinta della pedana: tutto il blocco 4x4 (il quadrato colorato al centro E l'anello di frecce che
-    puntano verso di lui: in gioco la pedana e' 4x4 tile, vedi Battle Hill e Quarry). Copiarne solo il centro 2x2
-    lasciava le pedane nuove o spostate senza frecce, quasi invisibili."""
-    return _pad_block(c)
+    """L'arte dipinta della pedana centrata in c (centri tile x.5): i soli 2x2 tile del quadrato colorato, frecce
+    comprese (ogni tile ne ha 2x2 quarti). Quello che c'e' attorno, anche una cornice, e' terreno: resta dov'e'."""
+    x, z = int(c[0] - 0.5), int(c[1] - 0.5)
+    return [(x + i, z + j) for j in range(2) for i in range(2)]
 
 
-def _ring_filler(d, off_tiles, c):
-    """Tile piu' comune dell'anello attorno al blocco 4x4 (il terreno locale che circonda la pedana): il tappo giusto
-    per il posto lasciato da una pedana spostata o eliminata."""
-    from collections import Counter
-    x0, z0 = _pad_block(c)[0]
-    per = [bytes(d[off_tiles + (z * 64 + x) * 28:off_tiles + (z * 64 + x) * 28 + 28])
-           for z in range(z0 - 1, z0 + 5) for x in range(x0 - 1, x0 + 5)
-           if not (x0 <= x < x0 + 4 and z0 <= z < z0 + 4) and 0 <= x < 64 and 0 <= z < 64]
-    return Counter(per).most_common(1)[0][0]
-
-
-def _anim_desc(d, off_tiles):
-    """(offset lista desc, count) della coda animazioni, o None se non decodificabile."""
-    anim = off_tiles + 131072
-    if anim + 2 > len(d):
-        return None
-    n1 = struct.unpack_from("<h", d, anim)[0]
-    o2 = anim + 2 + max(n1, 0) * 12
-    if not (0 <= n1 < 2000 and o2 + 2 <= len(d)):
-        return None
-    n2 = struct.unpack_from("<H", d, o2)[0]
-    if n2 > 2000 or o2 + 2 + n2 * 16 > len(d):
-        return None
-    return o2, n2
+def _under(d, off_tiles, c, atlas):
+    """Il terreno per il posto lasciato da una pedana spostata o eliminata (tb_padart.ground_under)."""
+    x, z = _pad_center(c)[0]
+    return tb_padart.ground_under(d, off_tiles, z * 64 + x, atlas)
 
 
 def _drop_anim_at(d, off_tiles, tiles):
     """Le voci animazione dei tile dati (acqua, fiori, frecce di un'altra pedana) tolte: sotto una pedana nuova o
     spostata il gioco ridisegnerebbe ogni frame la loro animazione al posto dell'arte della pedana, che cosi' spariva
     dove la pedana copriva acqua o tile animati. Modifica d (bytearray) sul posto."""
-    al = _anim_desc(d, off_tiles)
+    al = tb_padart.anim_desc(d, off_tiles)
     if not al or not tiles:
         return d
     o2, n2 = al
@@ -173,23 +154,16 @@ def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
     l'anello di terreno NON viene trapiantato), spiana il terreno sotto la
     destinazione e clona le voci animazione del centro 2x2 in coda alla
     lista desc. Ritorna il bytearray (il PND cresce)."""
-    src_b, dst_b = _pad_block(src_c), _pad_block(dst_c)
-    if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in src_b + dst_b):
-        return d
     src_ctr, dst_ctr = _pad_center(src_c), _pad_center(dst_c)
+    if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in src_ctr + dst_ctr):
+        return d
     _drop_anim_at(d, off_tiles, set(dst_ctr) - set(src_ctr))   # what was animated there (water...) would cover the art
     for (sx, sz), (dx, dz) in zip(src_ctr, dst_ctr):
         so = off_tiles + (sz * 64 + sx) * 28
         do = off_tiles + (dz * 64 + dx) * 28
         d[do:do + 28] = d[so:so + 28]
-    vx, vz = dst_b[0]
-    hs = [struct.unpack_from("<h", d, off_hm + (zz * 65 + xx) * 2)[0]
-          for zz in range(vz, vz + 5) for xx in range(vx, vx + 5)]
-    med = sorted(hs)[len(hs) // 2]
-    for zz in range(vz, vz + 5):
-        for xx in range(vx, vx + 5):
-            struct.pack_into("<h", d, off_hm + (zz * 65 + xx) * 2, med)
-    al = _anim_desc(d, off_tiles)
+    _level_ground(d, off_hm, dst_c)
+    al = tb_padart.anim_desc(d, off_tiles)
     if al:
         o2, n2 = al
         anim = off_tiles + 131072
@@ -230,18 +204,17 @@ def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
     return d
 
 
-def _erase_pad(d, off_tiles, c):
+def _erase_pad(d, off_tiles, c, atlas=None):
     """Pedana ELIMINATA: tappo di terreno locale sull'arte centro 2x2 (l'anello
-    resta: è già il terreno del posto) e rimozione delle voci animazione del
-    blocco. Ritorna il bytearray (il PND si accorcia)."""
-    b = _pad_block(c)
+    resta: è già il terreno del posto) e rimozione delle sue voci animazione. Ritorna il bytearray (il PND si accorcia)."""
+    b = _pad_center(c)
     if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in b):
         return d
-    filler = _ring_filler(d, off_tiles, c)
-    for x, z in _pad_center(c):
+    filler = _under(d, off_tiles, c, atlas)
+    for x, z in b:
         o = off_tiles + (z * 64 + x) * 28
         d[o:o + 28] = filler
-    al = _anim_desc(d, off_tiles)
+    al = tb_padart.anim_desc(d, off_tiles)
     if al:
         o2, n2 = al
         bset = set(b)
@@ -339,6 +312,19 @@ def apply_zonecfg(mission, entries):
     return {"ok": True, "missione": mission, "voci": len(entries)}
 
 
+def apply_powerups(mission, rows):
+    """The map's timed power-ups (LEVELS.BIN in the edit): one timer per point of PLD block 12 (tb_pld.set_timers)"""
+    src, dst = os.path.join(BIND, "0955"), os.path.join(MODS, "0955")
+    p = os.path.join(dst if os.path.isdir(dst) else src, "LEVELS.BIN")
+    old = open(p, "rb").read()
+    new = tb_pld.set_timers(old, mission, rows)
+    if new != old:
+        if not os.path.isdir(dst):
+            shutil.copytree(src, dst)
+        open(os.path.join(dst, "LEVELS.BIN"), "wb").write(new)
+    return {"ok": True, "count": len(rows)}
+
+
 def apply_recipes(set_idx, pairs):
     """Ricette casse di un set (BIND 0953, <set>_CRATECONTENTS.BIN, 28B):
     [u32 6][6 x (u16 toy_normale, u16 toy_mega)] nello spazio-180.
@@ -359,6 +345,21 @@ def apply_recipes(set_idx, pairs):
     blob = struct.pack("<I", 6) + b"".join(struct.pack("<2H", int(a), int(b)) for a, b in pairs)
     open(p, "wb").write(blob)
     return {"ok": True, "set": int(set_idx)}
+
+
+def apply_crates(entry, pairs):
+    """The level's own crate recipes (None: none). A battle of the PC port takes them from the level's tbmap.json; the
+    ISO's story mission has its recipes in the set of the same number, so there that set follows them."""
+    tb_tbmap.set_crates(entry, pairs)
+    mission = int(entry) - 512
+    if PORT_MAPS or not 0 <= mission <= 40:
+        return
+    if pairs is None:
+        name = f"{mission}_CRATECONTENTS.BIN"
+        if os.path.exists(os.path.join(MODS, "0953", name)):
+            shutil.copyfile(os.path.join(BIND, "0953", name), os.path.join(MODS, "0953", name))
+    else:
+        apply_recipes(mission, pairs)
 
 
 RAW = os.path.join(DATA, "dat_estratto/raw")
@@ -433,51 +434,143 @@ def _mission_teams(mission):
     return struct.unpack_from("<I", d, 8 + mission * 8)[0]
 
 
-def api_mission(mission):
-    """Script della missione per il pannello: record decodificati + relazioni."""
-    ms = tb_mission.load(mission)
-    n = max(_mission_teams(mission), 2)
-    return {"mission": mission, "entry": tb_mission.ENTRY_BASE + tb_mission.slot_of(mission),
-            "teams": n,
-            "relations": tb_mission.get_relations(ms, n),
-            "records": [tb_mission.decode_record(r) for r in ms["records"]],
-            "indices": ms["indices"]}
+def mission_battles(entry):
+    """The battles whose rules a level's page shows: [{mode, name, slot, path}]. The launcher's custom map: the ones it
+    is played in, each with its own script (rules/<type>.bin, which travels in the .tbmap) or, until it is changed,
+    the script of the game's map it takes its rules from. The game's own levels: every script of theirs."""
+    n = int(entry) - 512
+    if not (WORK and entry == EDIT_LEVEL):
+        return [{"mode": mode, "name": tb_mission.BATTLES.get(mode, "story"), "slot": slot,
+                 "path": tb_mission.slot_path(slot)}
+                for mode, slot in tb_mission.MISSION_SLOTS.get(n, [])]
+    man = tb_tbmap.saved_manifest(entry)
+    mode_of = {name: mode for mode, name in tb_mission.BATTLES.items()}
+    if man.get("battles"):
+        want = [(mode_of[b["type"]], b.get("rules", n)) for b in man["battles"] if b.get("type") in mode_of]
+    else:
+        want = [(mode, n) for mode, _ in tb_mission.MISSION_SLOTS.get(n, []) if mode in tb_mission.BATTLES
+                and (not man.get("modes") or tb_mission.BATTLES[mode] in man["modes"])]
+    out = []
+    for mode, rules in want:
+        slot = tb_mission.battle_slot(rules, mode)
+        if slot is not None:
+            out.append({"mode": mode, "name": tb_mission.BATTLES[mode], "slot": slot,
+                        "path": rules_path(entry, mode)})
+    return out
 
 
-def apply_mission(mission, relations=None, fields=None):
-    """Applica al mission script: relations = {team: {nemici, alleati}},
-    fields = [{rec, off, val}] (patch dei campi u32 dei record; i campi che
-    guidano il walker sono protetti dal check di lunghezza)."""
-    ms = tb_mission.load(mission)
-    if fields:
-        for f in fields:
-            i, off, val = int(f["rec"]), int(f["off"]), int(f["val"])
-            if not 0 <= i < len(ms["records"]):
-                raise ValueError(f"missione: record {i} inesistente")
-            d = bytearray(ms["records"][i]["data"])
-            if not (4 <= off <= len(d) - 4):
-                raise ValueError(f"missione: offset {off} fuori dal record {i}")
-            struct.pack_into("<i", d, off, val)
-            if tb_mission.record_size(bytes(d), 0) != len(d):
-                raise ValueError(
-                    f"missione: il campo a +{off:#x} del record {i} ne cambia "
-                    "la lunghezza (contatore): non modificabile da qui")
-            ms["records"][i]["data"] = bytes(d)
-    if relations:
-        n = max(_mission_teams(mission), 2)
-        rel = {int(t): {"nemici": [int(v) for v in c.get("nemici", []) if 0 <= int(v) < n],
-                        "alleati": [int(v) for v in c.get("alleati", []) if 0 <= int(v) < n]}
-               for t, c in relations.items() if 0 <= int(t) < n}
-        tb_mission.set_relations(ms, rel)
-    out = tb_mission.serialize(ms)
-    tb_mission.parse(out)                          # sanity: stream ricamminabile
-    tb_mission.save(mission, ms)
-    grew = len(out) > tb_mission._res(mission)[1]
-    return {"ok": True, "missione": mission, "size": len(out),
-            "cresciuto": grew,
-            "nota": ("script più lungo dell'originale: la tabella risorse viene "
-                     "aggiornata alla build (serve riavvio completo dell'emulatore)"
-                     if grew else "")}
+def rules_path(entry, mode):
+    """a level's own script for a battle type, as tb_tbmap.py puts it in the package"""
+    return os.path.join(MODS, entry, "rules", tb_mission.BATTLES[mode] + ".bin")
+
+
+def api_mission(entry, mode=None):
+    """A battle's mission script for the page: its model and alliances (mode: the battle type, default the first)."""
+    battles = mission_battles(entry)
+    if not battles:
+        return {"entry": entry, "battles": []}
+    b = next((b for b in battles if b["mode"] == mode), battles[0])
+    ms = tb_mission.load(b["slot"], b["path"])
+    n = max(_mission_teams(int(entry) - 512), 2)
+    return {"entry": entry, "mode": b["mode"], "dat": tb_mission.ENTRY_BASE + b["slot"], "teams": n,
+            "battles": [{"mode": x["mode"], "name": x["name"]} for x in battles],
+            "limits": {"rule": tb_mission.RULE_LIMITS, "sensor": tb_mission.SENSOR_LIMITS,
+                       "ending": tb_mission.ENDING_LIMITS},
+            "relations": tb_mission.get_relations(ms, n), "model": tb_mission.to_model(ms)}
+
+
+def api_teams(entry):
+    """What the Teams list needs besides the pads: room (the most teams of a battle on this map), set (the teams the map
+    was set to until now), starts, and sides (tb_teams.get_sides; None too when it has no battle to be allied in)."""
+    n = int(entry) - 512
+    man = tb_tbmap.saved_manifest(entry)
+    folder, files = tb_tbmap.level_files(entry)
+    pads = tb_tbmap.pad_count(os.path.join(folder, files[3]))
+    room = min(tb_teams.MAX_TEAMS, tb_teams.slots(n)) if PORT_MAPS else tb_teams.MAX_TEAMS
+    counts = [b.get("players", 4) for b in tb_teams.battles(man, n)] if PORT_MAPS else [_mission_teams(n)]
+    played = [b for b in mission_battles(entry) if b["mode"] in tb_mission.BATTLES]
+    count = min(pads, room)
+    sides = [tb_teams.get_sides(tb_mission.load(b["slot"], b["path"]), count) for b in played] if count > 1 else []
+    return {"room": room, "set": max((c for c in counts if c <= tb_teams.MAX_TEAMS), default=None),
+            "starts": man.get("starts") if man.get("starts") in tb_teams.STARTS else "shuffled",
+            "battles": [b["name"] for b in played],
+            "sides": None if not sides else sides[0] if all(s == sides[0] for s in sides) else "custom"}
+
+
+def team_scripts(entry, teams, made):
+    """The scripts of every battle of the level for the teams as they are now, on top of make_scripts()' (made): the
+    goals of the teams that changed places, and the sides. teams: {order, sides} as the page sends them, "sides" only
+    when they are to be written."""
+    done = {b["mode"]: (b, ms) for b, ms in made}
+    for b in mission_battles(entry):
+        if b["mode"] not in tb_mission.BATTLES:
+            continue
+        ms = done[b["mode"]][1] if b["mode"] in done else tb_mission.load(b["slot"], b["path"])
+        new = tb_teams.renumber_goals(ms, [int(v) for v in teams["order"]])
+        if "sides" in teams:
+            new = tb_teams.set_sides(new, teams["sides"], len(teams["order"]))
+        if tb_mission.serialize(new) != tb_mission.serialize(ms):
+            done[b["mode"]] = (b, new)
+    return list(done.values())
+
+
+def save_teams(entry, teams):
+    """where the teams start, in the level's manifest (how many they are goes in when it is exported: tb_tbmap.py)"""
+    path = os.path.join(MODS, entry, "tbmap.json")
+    man = tb_tbmap.saved_manifest(entry)
+    if teams.get("starts") == "fixed":
+        man["starts"] = "fixed"
+    else:
+        man.pop("starts", None)
+    if teams.get("sides"):   # the bases the port adds for players 5 and 6 are on no side: a side would win over them
+        for b in man.get("battles", []):
+            if b["type"] == "deathmatch":
+                b["players"] = min(b.get("players", 4), tb_teams.MAX_TEAMS)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(man, f, indent=2, ensure_ascii=False)
+
+
+def make_scripts(entry, scripts):
+    """The page's changed scripts, {mode: {model, relations}} (either can be missing), as (battle, script) to write
+    with save_scripts(): made before anything of the level is written, so a script that is refused changes nothing."""
+    battles = {b["mode"]: b for b in mission_battles(entry)}
+    out = []
+    for mode, change in scripts.items():
+        b = battles.get(int(mode))
+        if b is None:
+            raise ValueError(f"mission script: this level has no battle of type {mode}")
+        ms = tb_mission.load(b["slot"], b["path"])
+        model = change.get("model")
+        if model:
+            ms = tb_mission.from_model(model, ms)
+        if change.get("relations"):
+            n = max(_mission_teams(int(entry) - 512), 2)
+            rel = {int(t): {"nemici": [int(v) for v in c.get("nemici", []) if 0 <= int(v) < n],
+                            "alleati": [int(v) for v in c.get("alleati", []) if 0 <= int(v) < n]}
+                   for t, c in change["relations"].items() if 0 <= int(t) < n}
+            tb_mission.set_relations(ms, rel)
+            ms = tb_mission.from_model(tb_mission.to_model(ms), ms)   # its counters, with the records added
+        tb_mission.parse(tb_mission.serialize(ms))   # it can be walked again
+        out.append((b, ms))
+    return out
+
+
+def save_scripts(entry, made):
+    """Writes make_scripts()' scripts. A battle's goes to the level's rules/ folder (the .tbmap carries it); the game's
+    own levels also keep mods/<entry>.bin, which the ISO is built from."""
+    grew = False
+    for b, ms in made:
+        if b["mode"] in tb_mission.BATTLES:
+            path = rules_path(entry, b["mode"])
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(tb_mission.serialize(ms))
+        if not (WORK and EDIT_LEVEL):
+            tb_mission.save(b["slot"], ms)
+            grew = grew or len(tb_mission.serialize(ms)) > tb_mission._res(b["slot"])[1]
+    return {"ok": True, "saved": [b["name"] for b, _ in made],
+            "note": "the script is longer than the disc's: Build ISO makes room for it (restart the emulator)"
+                    if grew else ""}
 
 
 def apply_edits(entry, edits):
@@ -627,6 +720,8 @@ def apply_edits(entry, edits):
             if delta:
                 offs = [v + delta if v > offs[10] else v for v in offs]
                 struct.pack_into("<17I", d, 8, *offs)
+    # the lists of points: finale, hidden weapons, power-ups, the computer's posts, the units' routes
+    tb_pld.apply(d, edits)
     open(pld_path, "wb").write(d)
 
     # --- PND ---
@@ -714,7 +809,7 @@ def apply_edits(entry, edits):
             changed = {i for i in range(4096)
                        if old[i * 28:(i + 1) * 28] != tl[i * 28:(i + 1) * 28]}
             d[off_tiles:off_tiles + len(tl)] = tl
-            al = _anim_desc(d, off_tiles)
+            al = tb_padart.anim_desc(d, off_tiles)
             if al:
                 o2, n2 = al
                 keep = []
@@ -770,9 +865,12 @@ def apply_edits(entry, edits):
         old_size = 2 + old_cnt * 20
         d[o:o + old_size] = new
 
-    # pedane <-> tile dipinti: record spostati = sposta i tile; record eliminati
-    # = tappo d'erba; record NUOVI = copia i tile dalla pedana 1 (posizione
-    # corrente) + clone delle frecce animate
+    # pads <-> their painted picture, one thing (tb_padart.py): a moved pad takes its picture along, one taken away
+    # leaves the local ground, a new one gets a copy with its own animated arrows. What the edit itself changed on the
+    # ground wins: a picture painted over is not carried around, one already at the new place (play area moved to the
+    # middle: the ground went along) stays. Then settle(): no pad without its picture, no picture without its pad.
+    art, bare = tb_padart.source(BIND, dst, entry)
+    was, now = tb_padart.pad_tiles(pld_before), tb_padart.pad_tiles(open(pld_path, "rb").read())
     if "s0" in edits:
         orig = pld_before          # stato PRE-edit del PLD (mod o vanilla)
         ooffs = struct.unpack_from("<17I", orig, 8)
@@ -787,22 +885,34 @@ def apply_edits(entry, edits):
             ox, oz = struct.unpack_from("<2H", orig, oo + 4 + i * 8)
             return (32 + st(ox) / 2, 32 + st(oz) / 2)
 
+        def painted(t):   # a level whose pads' picture is not known: as if it were there
+            return not (art and art.pads) or (t is not None and art.painted(d, t, off_tiles))
+
         recs = edits["s0"]
         moves = []
         for i, r in enumerate(recs[:ocnt]):
             old_c = ocenter(i)
             new_c = (32 + r[0] / 2, 32 + r[1] / 2)
             if abs(old_c[0] - new_c[0]) > 0.01 or abs(old_c[1] - new_c[1]) > 0.01:
-                moves.append((old_c, new_c))
-        _repaint_pads(d, off_hm, off_tiles, moves)
-        for i in range(len(recs), ocnt):
-            d = _erase_pad(d, off_tiles, ocenter(i))
-        if len(recs) > ocnt and ocnt > 0:
-            src_c = (32 + recs[0][0] / 2, 32 + recs[0][1] / 2)
-            for r in recs[ocnt:]:
-                d = _clone_pad(d, off_hm, off_tiles, src_c,
-                               (32 + r[0] / 2, 32 + r[1] / 2))
-    # NB zone casse (s3): SOLO DATI, su richiesta dell'utente niente modifiche
+                if painted(was[i]):
+                    moves.append((old_c, new_c))
+                elif not painted(now[i]):
+                    _level_ground(d, off_hm, new_c)
+        gone = [i for i in range(len(recs), ocnt) if painted(was[i])]
+        src = next((i for i in range(min(ocnt, len(recs))) if painted(was[i]) or painted(now[i])), None)
+        atlas = tb_padart.atlas_of(dst)
+        _repaint_pads(d, off_hm, off_tiles, moves, atlas)
+        for i in gone:
+            d = _erase_pad(d, off_tiles, ocenter(i), atlas)
+        for r in recs[ocnt:]:
+            new_c = (32 + r[0] / 2, 32 + r[1] / 2)
+            if src is None:
+                _level_ground(d, off_hm, new_c)
+            else:
+                d = _clone_pad(d, off_hm, off_tiles, (32 + recs[src][0] / 2, 32 + recs[src][1] / 2), new_c)
+    if art:
+        tb_padart.settle(d, now, art, bare, was)
+    # NB zone di lancio casse (s3): SOLO DATI, su richiesta dell'utente niente modifiche
     # al PND (né anello dipinto né spianamento) — l'anello vanilla è decorazione
     # e resta dov'è; la zona funziona ovunque la si metta.
     open(pnd_path, "wb").write(d)
@@ -1021,16 +1131,17 @@ def _pose_turret(lod_bytes):
 
 
 def api_global3d(dat):
-    """Modello GLOBALE (entry DAT tipo 1150-1165 TURRET*): la cartella
+    """Modello GLOBALE (entry DAT tipo 1120-1203 veicoli e TURRET*): la cartella
     bind/<dat> estratta contiene .LOD e .TIM sciolti. Ritorna lo stesso JSON
-    di api_3d (i proiettili P_* vengono saltati; part alte in posa statica)."""
+    di api_3d (i proiettili P_* vengono saltati, se c'e' altro: il modello
+    della bici si chiama P_BIKE; part alte in posa statica)."""
     key = "g" + dat
     if key in _3D_CACHE:
         return _3D_CACHE[key]
     folder = os.path.join(BIND, dat)
+    lods = [f for f in sorted(os.listdir(folder)) if f.endswith(".LOD")]
     models = [(f, open(os.path.join(folder, f), "rb").read())
-              for f in sorted(os.listdir(folder))
-              if f.endswith(".LOD") and not f.startswith("P_")]
+              for f in [f for f in lods if not f.startswith("P_")] or lods]
     tims = [(f, open(os.path.join(folder, f), "rb").read())
             for f in sorted(os.listdir(folder)) if f.endswith(".TIM")]
     pads = [open(os.path.join(folder, f), "rb").read()
@@ -1387,17 +1498,34 @@ class H(BaseHTTPRequestHandler):
             if not (entry.isdigit() and 512 <= int(entry) < 560):
                 return self._json({"err": "unknown level"}, 404)
             try:
-                return self._json(api_mission(int(entry) - 512))
+                mode = dict(parse_qsl(self.path.partition("?")[2])).get("battle", "")
+                return self._json(api_mission(entry, int(mode) if mode.isdigit() else None))
+            except Exception as e:
+                return self._json({"err": str(e)}, 500)
+        if self.path.startswith("/api/teams/"):
+            entry = self.path.split("/")[-1]
+            if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
+                return self._json({"err": "unknown level"}, 404)
+            try:
+                return self._json(api_teams(entry))
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
         if self.path == "/api/catalogs":
             return self._json(tb_level.catalogs())
+        if self.path == "/api/toyicons":
+            return self._json(tb_toys.icons(BIND))
         if self.path.startswith("/api/level/"):
             entry = self.path.split("/")[-1].split("?")[0]
             if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
                 return self._json({"err": "unknown level"}, 404)
             try:
-                return self._json(tb_level.parse_level(entry))
+                edit, is_mod = tb_level.level_folder(entry)
+                if is_mod:   # an edit saved before pads and their picture were kept together: put right when opened
+                    tb_padart.settle_folder(BIND, edit, entry)
+                lvl = tb_level.parse_level(entry)
+                if lvl:
+                    lvl["crates"] = tb_tbmap.own_crates(entry)
+                return self._json(lvl)
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
         if self.path.startswith("/api/atlas/"):
@@ -1477,19 +1605,35 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/save":
                 os.makedirs(MODS, exist_ok=True)
                 zcfg = body["edits"].pop("zoneCfg", None)
+                pups = body["edits"].pop("powerups", None)
                 rec = body["edits"].pop("recipes", None)
-                tc = body["edits"].pop("teamCount", None)
-                rel = body["edits"].pop("relations", None)
-                mf = body["edits"].pop("missionFields", None)
+                own = "crates" in body["edits"]
+                crates = body["edits"].pop("crates", None)
+                if crates is not None and not tb_toys.valid_pairs(crates):   # before anything is written
+                    raise ValueError("crates: 6 pairs [normal, mega] of toy numbers, 0 to 179")
+                tc = body["edits"].pop("teamCount", None)   # the old page's (build_editor.py)
+                teams = body["edits"].pop("teams", None)
+                scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
+                if teams is not None:
+                    scripts = team_scripts(body["entry"], teams, scripts)
                 res = apply_edits(body["entry"], body["edits"])
                 if zcfg is not None:
                     res["zoneCfg"] = apply_zonecfg(int(body["entry"]) - 512, zcfg)
+                if pups is not None:
+                    res["powerups"] = apply_powerups(int(body["entry"]) - 512, pups)
                 if rec is not None:
                     res["recipes"] = apply_recipes(rec["set"], rec["pairs"])
+                if own:
+                    apply_crates(body["entry"], crates)
                 if tc is not None:
                     res["teams"] = apply_teams(int(body["entry"]) - 512, tc)
-                if rel is not None or mf is not None:
-                    res["mission"] = apply_mission(int(body["entry"]) - 512, rel, mf)
+                if teams is not None:
+                    save_teams(body["entry"], teams)
+                    if not PORT_MAPS:   # the ISO's own count: a .tbmap has it in its battles
+                        apply_teams(int(body["entry"]) - 512, len(teams["order"]))
+                    res["teams"] = len(teams["order"])
+                if scripts:
+                    res["mission"] = save_scripts(body["entry"], scripts)
                 # il PNG del terreno si rigenera da solo alla prossima richiesta
                 # (ground3d_png invalida sul mtime del PND moddato)
                 if WORK and EDIT_LEVEL:   # the launcher's editor: saving is the custom map itself, in the game at once

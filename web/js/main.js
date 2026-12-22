@@ -1,6 +1,6 @@
 import { store } from './store.js';
 import { api, cfg } from './api.js';
-import { init2d, draw, loadGround, reloadGround } from './view2d.js';
+import { init2d, draw, loadGround, reloadGround, stopPlacing } from './view2d.js';
 import * as V3 from './view3d.js';
 import { initUI, setViewButtons, setTool } from './ui.js';
 import { deleteSelection, duplicateSelection, clearSelection } from './items.js';
@@ -96,7 +96,8 @@ async function boot() {
     } else if ((e.metaKey || e.ctrlKey) && (e.key === 'd' || e.key === 'D')) {
       if (store.sel && store.tool === 'select') { e.preventDefault(); store.apply(() => duplicateSelection()); }
     } else if (e.key === 'Escape') {
-      if (IM.pickActive()) IM.cancelPick();
+      if (stopPlacing()) store.say('');
+      else if (IM.pickActive()) IM.cancelPick();
       else if (CAT.pending) CAT.cancel();
       else if (store.sel) store.apply(() => clearSelection(), 'select');
       else if (store.tool !== 'select') setTool('select');
@@ -140,7 +141,7 @@ async function boot() {
     $('save').textContent = '💾 Save map';
     $('save').title = 'Save the map: it is in the game at once (Maps, BATTLE SELECT)';
     $('export').textContent = '⚙ Map settings';
-    $('export').title = 'Name, battles, music, crates and loading picture of this custom map';
+    $('export').title = 'Name, battles, music and loading picture of this custom map';
     await store.load(cfg.map.entry);
     return;
   }

@@ -13,7 +13,7 @@
     <button id="v2d" class="on">2D</button><button id="v3d">3D</button>
   </div>
   <button id="q-kit" class="qbtn" title="Click, then click the map: a new team there (pad + base + flag), selected together so one drag moves it">➕ Team kit</button>
-  <button id="q-zone" class="qbtn" title="Click, then click the map: a crate zone there, ready to play (3 crates at the start, then one every 150); its settings are in the Inspector">📦 Crate zone</button>
+  <button id="q-zone" class="qbtn" title="Click, then click the map: a crate zone there, ready to play (3 crates at the start, then one every 6 s); its settings are in the Inspector">📦 Crate zone</button>
   <span class="grow"></span>
   <span id="dirty"></span>
   <button id="undo" title="Undo (⌘Z / Ctrl+Z)">↶</button>
@@ -100,6 +100,7 @@
       <button data-tab="inspector" class="on">Inspector</button>
       <button data-tab="catalog">Catalog</button>
       <button data-tab="palette">Palette</button>
+      <button data-tab="recipes" title="What each pile of crates turns into">Recipes</button>
       <button data-tab="level">Level</button>
       <button data-tab="layers">Layers</button>
     </div>
@@ -162,7 +163,7 @@
       <div class="row">
         <button id="cat-addteam" title="New s0 pad + cloned base + flag (B: a kit where the pointer is; right-click on the ground too). The effective team count is capped by the mission config (Level tab).">➕ Team</button>
         <button id="cat-addtp" title="New teleport pair (entrance + linked exit)">🌀 Teleport pair</button>
-        <button id="cat-addzone" title="New crate-launch zone (delivery always goes to the nearest zone). C: a ready one where the pointer is; right-click on the ground too">📦 Crate zone</button>
+        <button id="cat-addzone" title="New zone where crates fall. C: a ready one where the pointer is; right-click on the ground too">📦 Crate zone</button>
         <button id="cat-defenses" title="Two turrets of the armed type (or Gatling Auto) around every base, owner's team">🛡 Defenses</button>
       </div>
       <h3>Units (s6) — team <select id="cat-s6team">
@@ -171,7 +172,7 @@
       <div id="cat-units" class="grid-cat"></div>
       <h3>Level objects (instances)</h3>
       <div id="cat-models" class="grid-cat"></div>
-      <h3>Turrets &amp; statics — team <select id="cat-trteam">
+      <h3>Turrets &amp; vehicles — team <select id="cat-trteam">
           <option value="0">auto</option><option value="1">1 (P1)</option>
           <option value="2">2</option><option value="3">3</option>
           <option value="4">4</option></select></h3>
@@ -186,7 +187,10 @@
       <div id="cat-note" class="hint"></div>
     </section>
 
+    <section id="tab-recipes" class="tab"></section>
+
     <section id="tab-level" class="tab">
+      <div id="lv-teamlist"></div>
       <h3>Play area <span class="hint">make the map smaller</span></h3>
       <div class="hint">Drag a rectangle on the 2D map: the part you keep. Around it the ground drops into a pit (or
         rises into a wall), what stands there is taken away and the pads, bases and crate zones come inside. The map stays 64 x 64 tiles
@@ -201,37 +205,19 @@
         <label class="xchk"><input type="checkbox" id="pa-centre"> move it to the middle</label>
       </div>
       <div class="row"><button id="pa-apply" class="danger" disabled>✂ Cut away the rest</button></div>
-      <h3>Mission</h3>
-      <div class="row">
-        <label>Teams</label>
-        <select id="lv-teams"></select>
+      <div id="lv-allies">
+        <h3>Alliances <span class="hint">(story mission)</span></h3>
+        <div id="lv-almx"></div>
+        <div class="hint">Row = how that team treats the column team: E = enemy,
+          A = ally, – = neutral. A team with no explicit relations is the enemy of everyone. T1 = you. Relations are one-way:
+          set both directions for a true alliance.</div>
       </div>
-      <div class="hint">Team count of THIS mission slot (config 0956+0003).
-        The s0 pad count is the cap: add as many pads. &gt;4 is experimental.</div>
-      <h3>Crate recipes <span id="lv-rsetlbl" class="hint"></span></h3>
-      <div class="row"><select id="lv-rset"></select></div>
-      <div id="lv-ruse" class="hint"></div>
-      <div id="lv-rwarn" class="hint" style="display:none"></div>
-      <div id="lv-rrows"></div>
-      <div class="hint">Col 1 = normal crate, col 2 = mega version. Sets are
-        SHARED between the levels listed above.</div>
-      <h3>Alliances <span class="hint">(mission script)</span></h3>
-      <div id="lv-almx"></div>
-      <div class="hint">Row = how that team treats the column team: E = enemy,
-        A = ally, – = neutral. A team with no explicit relations defaults to
-        "enemy of everyone" (engine rule). T1 = you. Relations are one-way:
-        set both directions for a true alliance.</div>
-      <h3>Mission script <span id="lv-msinfo" class="hint"></span></h3>
+      <h3>Mission script <span class="hint">the rules of the battle</span></h3>
+      <div class="hint">Who wins, who loses and what happens meanwhile. Point at an
+        <span class="ms-spot">orange name</span> to see it on the 2D map; click it, then the map, to move it. A rule takes
+        the object nearest its place, so check here after moving or deleting objects.</div>
+      <div id="lv-msbattle" class="row"></div>
       <div id="lv-msrec"></div>
-      <div class="hint">Per-mission typed records, engine-verified. The
-        useful ones: <b>vita unità</b> = HP override for a unit type;
-        <b>trigger (win/lose)</b> and <b>bersaglio missione</b> = the win
-        conditions — their "condizione[k]" values index the mission's event
-        table, "squadra[k]" says who they apply to (n=-1 → everyone);
-        <b>crateri terreno</b> = baked scorch/deform marks at (x/2, z/2);
-        <b>override zona casse</b> retargets the crate zone nearest (x/2,
-        z/2); <b>spawner</b> drives reinforcements. Numbers are editable
-        (sizes locked); alliances have their own matrix above.</div>
     </section>
 
     <section id="tab-layers" class="tab">
@@ -255,7 +241,8 @@
       <label title="The grid the ENGINE'S AI uses to path (enemies, animals, AI buddies). Red = blocked cells (bit 16) — edit with the 🧭 tool; yellow = vanilla AI hints (encoding unknown, never touched). The player ignores this grid.">
         <input type="checkbox" id="ly-pth"> AI walk grid (PTH)</label>
       <label><input type="checkbox" id="ly-obj" checked> Objects (PND)</label>
-      <h3>PLD sections</h3>
+      <h3>What's on this map</h3>
+      <div class="hint">Ticked = shown on the map. Point at a row to see only that. Click a marker on the map, then Inspector, to change it.</div>
       <div id="ly-secs"></div>
       <h3>Objects in level</h3>
       <div id="ly-legend"></div>
