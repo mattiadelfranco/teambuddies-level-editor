@@ -375,6 +375,36 @@ class Builder:
         ground = k.ground.colour[k.fill[p.ground][0]]
         return p.area >= 12 or all(abs(k.ground.colour[v] - ground).max() < 45 for v in p.used)
 
+    # ------------------------------------------------- what the plan puts --
+    def put_pieces(self):
+        """the pieces the plan names, each as near as it fits to where the plan wants its middle"""
+        for t in self.plan.get("pieces", []):
+            if not 0 <= t["piece"] < len(self.kit.pieces):
+                self.notes.append(f"there is no piece {t['piece']} in this world")
+                continue
+            p, op = self.kit.pieces[t["piece"]], (t.get("turn", 0), False)
+            h, w = turned(p.piece.tiles, op).shape
+            r, q = round(t["at"][1] - h / 2), round(t["at"][0] - w / 2)
+            around = sorted((a * a + b * b, a, b) for a in range(-4, 5) for b in range(-4, 5))
+            if not any(self.place(p, r + a, q + b, op, 1) for _, a, b in around):
+                self.notes.append(f"no room for piece {t['piece']} ({w} x {h} tiles) near {t['at']}")
+
+    def put_objects(self):
+        known = {m.lower(): (m, rest) for (m, *rest), _ in reversed(self.models(""))}
+        for t in self.plan.get("objects", []):
+            got = known.get(t["object"].lower())
+            if not got:
+                self.notes.append(f"there is no object {t['object']} in this world")
+                continue
+            model, (profile, low, r2) = got
+            x, z = (min(math.floor(v), 63) + .5 for v in t["at"])
+            if not self.level_tile(x, z) or self.canvas.use[int(z), int(x)] not in (FREE, KEPT) or self.wet(int(self.canvas.at[int(z), int(x)])):
+                self.notes.append(f"no level, dry, free ground for {t['object']} at {t['at']}")
+                continue
+            for k, p in enumerate(self.orbit(x, z)):
+                self.canvas.prop(model, *p, profile, (t.get("turn", 0) + k * 4 // self.folds) * 1024, low, r2)
+                self.canvas.use[min(int(p[1]), 63), min(int(p[0]), 63)] = KEPT
+
     # -------------------------------------------------------------- props --
     def scatter(self, count):
         """trees and rocks where the game puts them: a few kinds, singly and in small groups, off the ways"""
@@ -433,9 +463,10 @@ class Builder:
             self.draw("hill", half)
         for s in plan.get("regions", []):
             if not self.region(s).any():
-                self.notes.append(f"left out: {s['kind']} at {s.get('at') or s.get('points')}")
+                self.notes.append(f"left out: {s['kind']} at {s.get('at') or s.get('points')}: it has no room or this ground has no such edge")
         if plan.get("landmark", True) and self.folds > 1:
             self.landmark = self.middle()
+        self.put_pieces()
         cover = plan.get("furniture", .2)
         self.furnish(cover * .5, 50, 4)
         self.bases()
@@ -443,6 +474,7 @@ class Builder:
             objectives.place_points(self)
         if self.goal != "bombball":                    # no crates fall in the game's own Bomb Ball maps
             self.crates()
+        self.put_objects()
         self.furnish(cover)
         self.flowers(plan.get("flowers", .06))
         self.scatter(plan.get("props", 24))

@@ -49,6 +49,17 @@ def smooth(mask):
     return ~opened(~opened(mask))
 
 
+def polygon(points):
+    """the grid corners inside an outline, its border too"""
+    out = np.zeros((65, 65), bool)
+    for (x0, z0), (x1, z1) in zip(points, points[1:] + points[:1]):
+        if z0 != z1:
+            out ^= ((z0 > Z) != (z1 > Z)) & (X < (x1 - x0) * (Z - z0) / (z1 - z0) + x0)
+    for a, b in zip(points, points[1:] + points[:1]):
+        out |= line([a, b], 1) if a[0] == b[0] or a[1] == b[1] or abs(a[0] - b[0]) == abs(a[1] - b[1]) else False
+    return smooth(out)
+
+
 def rim(depth, rng, gaps=()):
     """the hills around the map: a scalloped border depth tiles wide on average, open at the gaps [(x, z, radius)]"""
     out = np.zeros((65, 65), bool)
@@ -83,6 +94,8 @@ def from_plan(s, rng):
     kind = s.get("shape", "blob")
     if kind == "way":
         return line(s["points"], s.get("width", 3))
+    if kind == "polygon":
+        return polygon([list(p) for p in s["points"]])
     x, z = s["at"]
     w, h = (s["size"] * 2)[:2] if isinstance(s["size"], list) else (s["size"], s["size"])
     if kind == "round":
