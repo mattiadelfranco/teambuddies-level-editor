@@ -11,8 +11,8 @@ import { store } from './store.js';
 import * as It from './items.js';
 
 export const WAS = 4, SIDE = 5;
-export const COLORS = ['#4c9bff', '#ff5a5f', '#37c978', '#f2b33d'];      // the pads' own, in the game's order
-export const SIDE_NAMES = ['A', 'B', 'C', 'D'];
+export const COLORS = ['#4c9bff', '#ff5a5f', '#37c978', '#f2b33d', '#b98cff', '#ff8fc7'];      // the pads' own, in the game's order; 5 and 6 are the port's
+export const SIDE_NAMES = ['A', 'B', 'C', 'D', 'E', 'F'];
 const FAR = 24 * 8;      // the farthest a base has its nearest crate zone in the game's own maps: 23 tiles
 
 export const count = () => Math.min(store.ed.s0.length, store.ed.teams.room);

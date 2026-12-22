@@ -18,23 +18,17 @@ const MIN_RATE = 4;                                                   // ticks; 
 // ---- what the game does ----
 export const isOn = (row, k) => row[8 + k] > 0 && (row[4 + k] !== 0 || (k === 0 && row[0] + row[1] > 0));
 
-// the ticks at which stream k's crates fall in the first len ticks, every crate being picked up at once
+// the ticks at which stream k's crates fall in the first len ticks, every crate being picked up at once. As the PC port
+// plays a map with crate zones of its own (its runtime/crate_zones.cpp): the end is only a time
 export function drops(row, k, len) {
   const [start, end, max] = [row[2 + k], row[4 + k], row[8 + k]];
-  let rate = row[6 + k];
-  const out = [];
+  const rate = row[6 + k], out = [];
   if (max <= 0) return out;
-  // the most crates in all, those at the start included: the game keeps the low 16 bits of an unsigned division
-  const budget = end !== 0 && rate > 0 ? (Math.floor(((end - start) >>> 0) / rate) << 16) >> 16 : -1;
-  const drop = t => {
-    out.push(t);
-    if (budget > 0 && budget - out.length < 5) rate = (rate * 4915) >> 12;     // the last ones come slower and slower
-  };
-  if (k === 0) for (let i = Math.min(row[0] + row[1], max); i > 0; i--) drop(0);
+  if (k === 0) for (let i = Math.min(row[0] + row[1], max); i > 0; i--) out.push(0);
   for (let t = Math.max(0, start), wait = 0; t < len; t++) {
-    if ((end >= 0 && t >= end) || (budget >= 0 && out.length >= budget)) break;
+    if (end >= 0 && t >= end) break;
     if (wait > 0) wait--;
-    else { drop(t); wait = rate; }
+    else { out.push(t); wait = rate; }
   }
   return out;
 }
@@ -218,7 +212,8 @@ export function render(F, o) {
     ${stream(0, 'Red crates', '')}
     ${stream(1, 'Blue crates', 'One blue crate in a pile is enough to build the super version.')}
     <h4>The first ${SHOWN / 60} minutes</h4>${timeline(row)}
-    <p class="hint">Each crate falls on a random spot of the square. With 40 crates on the whole map no more fall.${o.effects.length ? ' The rule above is left out of this picture.' : ''}
+    <p class="hint">Each crate falls on a random spot of the square. With 40 crates on the whole map
+      the next ones wait for room, the blue ones first.${o.effects.length ? ' The rule above is left out of this picture.' : ''}
       On the American disc times are a sixth shorter.</p>`;
   F.querySelectorAll('[data-zf]').forEach(el => {
     el.onchange = () => {

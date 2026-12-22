@@ -4,7 +4,7 @@
 import { store } from './store.js';
 import { api, cfg } from './api.js';
 import { mapName } from './statics.js';
-import { count, sidesNow } from './teams.js';
+import { count } from './teams.js';
 import { esc } from './card.js';
 
 const $ = id => document.getElementById(id);
@@ -51,16 +51,12 @@ function touch(fn) {
 // those chosen, or those of the map this one is made from when none is
 const playedNow = () => (info.battles.length ? info.battles : BATTLES.filter(t => t.maps.includes(base())).map(t => ({ type: t.key, players: Math.max(2, count()) })));
 function battles() {
-  const n = count(), six = t => !(t.key === 'deathmatch' && sidesNow());      // the bases the game adds are on no side
-  const players = (t, b) => [...new Set([Math.max(2, n), ...(six(t) && n === 4 ? [5, 6] : []), ...(b && b.players > 4 ? [b.players] : [])])];
   $('ru-battles').innerHTML = `<h3>Battles to play here</h3>
-    <p class="hint">Turn on those this map appears in. With none on, it takes those of ${esc(mapName(base()))}, the map it is made from.</p>
+    <p class="hint">Turn on those this map appears in, for up to ${Math.max(2, count())} teams: as many as it has bases. With none on, it takes those of ${esc(mapName(base()))}, the map it is made from.</p>
     ${BATTLES.map(t => {
       const b = playedNow().find(x => x.type === t.key);
       return `<div class="battle"><label class="switch"><input type="checkbox" data-bt="${t.key}"${b ? ' checked' : ''}><b>${t.label}</b> <small>${t.text}</small></label>
-        ${b ? `<div class="field"><label>Players, up to</label><select data-pl="${t.key}">${players(t, b).map(k =>
-          `<option value="${k}"${b.players === k ? ' selected' : ''}>${k}${k > n && k > 4 ? ' (online)' : ''}</option>`).join('')}</select></div>
-        <div class="field"><label>Rules</label><select data-ru="${t.key}"><option value="">as they are now</option>${t.maps.map(m =>
+        ${b ? `<div class="field"><label>Rules</label><select data-ru="${t.key}"><option value="">as they are now</option>${t.maps.map(m =>
           `<option value="${m}"${b.rules === m ? ' selected' : ''}>those of ${esc(mapName(m))}</option>`).join('')}</select></div>` : ''}</div>`;
     }).join('')}`;
 }
@@ -92,7 +88,7 @@ export function render(now) {
     $('in-form').innerHTML = '<p class="hint">Only the maps of BATTLE SELECT can go in a package of their own.</p>';
     return;
   }
-  const key = JSON.stringify([store.entry, info.battles, count(), sidesNow()]);
+  const key = JSON.stringify([store.entry, info.battles, count()]);
   if (key !== was || now) { was = key; battles(); }
   if (now) form();
 }
@@ -106,15 +102,14 @@ const read = (f, how) => new Promise((ok, no) => {
 
 export function wire() {
   $('ru-battles').addEventListener('change', e => {
-    const { bt, pl, ru } = e.target.dataset, b = t => info.battles.find(x => x.type === t);
+    const { bt, ru } = e.target.dataset, b = t => info.battles.find(x => x.type === t);
     touch(q => {
       q.battles = playedNow();
       if (bt) {
         q.battles = q.battles.filter(x => x.type !== bt);
         if (e.target.checked) q.battles.push({ type: bt, players: Math.max(2, count()) });
         if (q.battles.length) store.ed.teams.battles = q.battles.map(x => x.type);
-      } else if (pl) b(pl).players = +e.target.value;
-      else if (ru) { if (e.target.value === '') delete b(ru).rules; else b(ru).rules = +e.target.value; }
+      } else if (ru) { if (e.target.value === '') delete b(ru).rules; else b(ru).rules = +e.target.value; }
     });
   });
   const F = $('in-form');
@@ -142,7 +137,7 @@ export function wire() {
 async function pack() {
   const q = info, sent = JSON.stringify(q);
   const r = await api.exportTbmap({ entry: store.entry, name: q.name || 'Custom map', author: q.author, description: q.description, id: q.id,
-    battles: q.battles, music: q.music, loadingClear: q.loadingClear, songClear: q.songClear,
+    battles: q.battles.map(b => ({ ...b, players: Math.max(2, count()) })), music: q.music, loadingClear: q.loadingClear, songClear: q.songClear,
     ...(q.loading ? { loading: q.loading } : {}), ...(q.song ? { song: q.song } : {}) });
   localStorage.setItem('tbmapName:' + store.entry, q.name);
   localStorage.setItem('tbmapAuthor', q.author);

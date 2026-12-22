@@ -5,14 +5,10 @@ import { GAME_DEFAULT, PRESETS, change, clock, drops, parseClock, ruleText, time
 
 const row = (init, start, end, rate, max) => [init, 0, start, 0, end, 0, rate, 0, max, 0];
 
-// a battle on the European disc: one crate every 250 ticks until 1500, each picked up as it fell
-test('a stop time limits the crates in all, those at the start included', () => {
-  assert.equal(drops(row(5, 0, 1500, 250, 20), 0, 4500).length, 6);
-  assert.equal(drops(row(10, 0, 1500, 250, 20), 0, 4500).length, 10);
-});
-test('the last crates come slower: 1, 3 and 5 of them by ticks 236, 736 and 1736 of that battle', () => {
-  const t = drops(row(0, 0, 1500, 250, 20), 0, 4500);
-  assert.deepEqual([236, 736, 1736].map(now => t.filter(x => x <= now).length), [1, 3, 5]);
+// one crate every 250 ticks until 1500, each picked up as it fell, as the PC port plays a custom level
+test('a stop time is only a time: those at the start do not count, and the last ones come no slower', () => {
+  assert.equal(drops(row(5, 0, 1500, 250, 20), 0, 4500).length, 5 + 6);
+  assert.deepEqual(drops(row(0, 0, 1500, 250, 20), 0, 4500), [0, 251, 502, 753, 1004, 1255]);
 });
 test('without a stop time: at the start tick, then every rate + 1', () => {
   assert.deepEqual(drops(row(0, 100, -1, 149, 4), 0, 500), [100, 250, 400]);
