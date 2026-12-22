@@ -36,6 +36,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tb_pld  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 EXPORT = os.path.join(CACHE, "export")
@@ -134,6 +135,9 @@ def import_(path):
     if isinstance(manifest.get("zones"), list):   # its crate zones' settings back into the edit's LEVELS.BIN
         import editor_server
         editor_server.apply_zonecfg(int(entry) - 512, [list(map(int, r)) for r in manifest["zones"]])
+    if isinstance(manifest.get("powerups"), list):   # and its timed power-ups
+        import editor_server
+        editor_server.apply_powerups(int(entry) - 512, manifest["powerups"])
     return {"entry": entry, "manifest": manifest, "kept": kept}
 
 
@@ -232,6 +236,10 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     if zones is not None:   # format 2: the crate zones' own settings (the base map's LEVELS.BIN row block)
         manifest["zones"] = zones
         manifest["format"] = 2
+    pups = powerup_rows(entry) if not folder.startswith(BIND) else None
+    if pups is not None:   # format 2: the timed power-ups' timers, one per point of the level's PLD block 12
+        manifest["powerups"] = pups
+        manifest["format"] = 2
     if isinstance(saved.get("made_from"), int):   # the game's level it was made from (a story level: not its base)
         manifest["made_from"] = saved["made_from"]
     if "battles" in manifest:
@@ -298,6 +306,16 @@ def zone_rows(entry):
         return None
     rows = _levels_rows(mod, n)
     return rows if rows != _levels_rows(os.path.join(BIND, "0955", "LEVELS.BIN"), n) else None
+
+
+def powerup_rows(entry):
+    """the level's own power-up timers ("powerups" in the manifest) when the edit changed them, else None"""
+    n = int(entry) - 512
+    mod = os.path.join(MODS, "0955", "LEVELS.BIN")
+    if not os.path.exists(mod):
+        return None
+    rows = tb_pld.timers(open(mod, "rb").read(), n)
+    return rows if rows != tb_pld.timers(open(os.path.join(BIND, "0955", "LEVELS.BIN"), "rb").read(), n) else None
 
 
 def free_id(want, folder):

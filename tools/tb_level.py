@@ -24,6 +24,7 @@ import struct
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tb_pld  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 RAW = os.path.join(DATA, "dat_estratto/raw")
@@ -169,6 +170,13 @@ def parse_level(entry):
             tps = [list(struct.unpack_from("<2H4h", d, o10 + 4 + k * 12))
                    for k in range(c10)]
     lvl["s10"] = tps
+
+    # the point lists the editor changes, and what it only shows (tb_pld.py)
+    for i in tb_pld.POINTS:
+        lvl[f"s{i}"] = tb_pld.points(d, i)
+    lvl["s16"] = tb_pld.routes(d)
+    lvl["outlines"] = tb_pld.outlines(d)
+    lvl["parachute"] = tb_pld.half_tiles(d)
 
     # ---- tile array (64x64 x 28B) + animated-tile indices ----
     d = open(pnds[0], "rb").read()
@@ -463,6 +471,7 @@ def catalogs():
     n1, n2 = struct.unpack_from("<II", lv, tab)
     t3 = tab + 12 + n1 * 28 + n2 * 4
     zcfg, mset, f68 = {}, {}, {}
+    out["powerups"], out["mapWeapons"] = {}, {}   # timed power-ups' timers; the 2 weapons of its own (hidden crates)
     for m in range(nrec):
         r = 4 + m * 0x80
         zc, zs = struct.unpack_from("<II", lv, r + 0x74)
@@ -475,6 +484,8 @@ def catalogs():
         # something else (it indexes the internal tbl1). _DAT_8004d8d4
         # overrides the set when != -1 (ENG 0x800a5368 / GAME 0x800f14b0).
         mset[m] = m
+        out["powerups"][m] = tb_pld.timers(lv, m)
+        out["mapWeapons"][m] = [None if v == 0xffff else v for v in struct.unpack_from("<2H", lv, r + 0x7c)]
         f68[m] = struct.unpack_from("<I", lv, r + 0x68)[0]
     out["zcfg"], out["mset"], out["levelsField68"] = zcfg, mset, f68
 

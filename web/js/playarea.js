@@ -61,7 +61,7 @@ export function apply() {
     for (let z = 0; z <= 64; z++) for (let x = 0; x <= 64; x++)
       if (!(x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3])) hm[z * 65 + x] = out;
     ed.hmTouched = true;
-    // 3. what is out there: the pads and crate zones come inside (a level needs them), the rest goes
+    // 3. what is out there: the pads, crate zones and finale spots come inside (a level needs them), the rest goes
     const drop = [];
     for (const it of items()) {
       const tx = it.x / 8, tz = it.z / 8;
@@ -76,6 +76,9 @@ export function apply() {
         // a team's base and its flag come inside with the pads (a pad claims the nearest base)
         moveItem(it, Math.max(r[0] + 2, Math.min(r[2] - 2, tx)) * 8, Math.max(r[1] + 2, Math.min(r[3] - 2, tz)) * 8);
         moved++;
+      } else if (it.k === 'fs') {
+        moveItem(it, Math.max(r[0] + 4, Math.min(r[2] - 4, tx)) * 8, Math.max(r[1] + 4, Math.min(r[3] - 4, tz)) * 8);
+        moved++;
       } else drop.push({ k: it.k, i: it.i });
     }
     if (drop.length) {
@@ -89,6 +92,6 @@ export function apply() {
   }, 'hm');
   store.emit('tiles-restored');
   store.endGesture();
-  return `play area ${r[2] - r[0]} x ${r[3] - r[1]} tiles: ${gone} item(s) outside taken away, ${moved} pad(s), base(s) and crate zone(s) brought inside`
+  return `play area ${r[2] - r[0]} x ${r[3] - r[1]} tiles: ${gone} item(s) outside taken away, ${moved} pad(s), base(s), crate zone(s) and finale spot(s) brought inside`
     + ' — Save map makes the walls again so nobody can leave it';
 }

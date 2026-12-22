@@ -115,7 +115,7 @@ mkpsxiso/       (created by setup.py, not in the repo) ISO build tool
 `BUDDIES.DAT` is a sector-indexed archive of 1269 entries; levels are nested
 "BIND" containers holding textures, models, placement data (PLD), terrain +
 objects (PND), collision and AI paths. The PLD is a 17-section table (spawns,
-placed units, patrol routes…); the PND holds object instances, a static-objects
+placed units, their routes, power-ups…); the PND holds object instances, a static-objects
 list, a heightmap and the textured tile grid with its animation queue. Catalogs
 for everything live in config BINs inside the same archive (units, statics,
 crate build recipes, localized names). Full details with struct layouts and the

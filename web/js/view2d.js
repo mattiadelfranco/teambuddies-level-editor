@@ -1,7 +1,7 @@
 // 2D top-down view: ground + layers + markers, with the view transform
 // (mirror X/Y, rotate) applied via canvas matrix so picking stays exact.
 import { store } from './store.js';
-import { items, moveItem, owner, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
+import { items, shown, moveItem, owner, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
 import { b64u8 } from './api.js';
 import { api } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
@@ -10,11 +10,9 @@ import * as CAT from './catalog.js';
 import * as AI from './aiwalk.js';
 import { PA, setRect } from './playarea.js';
 import { openFor } from './ctxmenu.js';
+import { lines } from './mappanel.js';
 
 const W = 512;
-const SEC_COLORS = ['#ff4757', '#ffa502', '#2ed573', '#1e90ff', '#e84393',
-  '#00d2d3', '#f9ca24', '#a29bfe', '#fd79a8', '#55efc4', '#fab1a0',
-  '#74b9ff', '#ffeaa7', '#81ecec', '#dfe6e9', '#b2bec3', '#636e72'];
 
 let cv, ctx, ground = null, groundEntry = null, hover = null;
 let drag = null;
@@ -179,28 +177,24 @@ function drawPth() {
   }
 }
 
-function drawSections(m) {
-  const l = store.lvl;
-  const tos16 = x => (x >= 32768 ? x - 65536 : x);
-  const f = x => (32 + tos16(x) / 512) * 8;
-  for (const s of l.pld) {
-    if (!store.view.sections.has(s.i) || !s.pts.length || s.i === 0) continue;
-    ctx.fillStyle = SEC_COLORS[s.i];
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1 / m.a;
-    for (const p of s.pts) {
-      let X, Z;
-      if ([1, 2, 4, 14, 15].includes(s.i)) { X = f(p[0]); Z = f(p[2] !== undefined ? p[2] : p[1]); }
-      else { X = p[0] / 256 * 8; Z = p[1] / 256 * 8; }
-      ctx.fillRect(X - 2.5, Z - 2.5, 5, 5);
-      ctx.strokeRect(X - 2.5, Z - 2.5, 5, 5);
-    }
-  }
+function drawSections(m) {   // routes, outlines and the lists the editor only shows
+  const px = 1 / Math.abs(m.a || m.b);
+  lines((x0, z0, x1, z1, col, alpha) => {
+    ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.moveTo(x0, z0); ctx.lineTo(x1, z1);
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 4 * px; ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = 2.5 * px; ctx.stroke();
+    ctx.globalAlpha = 1;
+  }, (x, z, col) => {
+    ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = px;
+    ctx.fillRect(x - 2.5, z - 2.5, 5, 5);
+    ctx.strokeRect(x - 2.5, z - 2.5, 5, 5);
+  });
 }
 
 function drawMarkers(m) {
   const sel = store.sel;
-  const list = items();
+  const list = shown();
   const scale = Math.abs(m.a);          // world->px
   // footprints first (pads 4x4 tiles, zones 8x8)
   for (const it of list) {
@@ -260,8 +254,11 @@ function drawMarkers(m) {
     ctx.strokeStyle = isSel ? '#fff' : '#000';
     ctx.lineWidth = (isSel ? 2.5 : 1) / scale;
     ctx.fillStyle = it.k === 'in' ? modelColor(it.lbl) : it.col;
-    const r = (it.small ? 4.5 : 7) / scale * (cv.width / 1024) * 2;
-    ctx.beginPath(); ctx.arc(it.x, it.z, Math.max(r, it.small ? 2.2 : 3.5), 0, 7);
+    const wp = it.k === 'wp';
+    const r = Math.max((wp ? 2.5 : it.small ? 4.5 : 7) / scale * (cv.width / 1024) * 2, wp ? 1.4 : it.small ? 2.2 : 3.5);
+    ctx.beginPath();
+    if (it.k === 'hw' || it.k === 'pu') ctx.rect(it.x - r, it.z - r, 2 * r, 2 * r);   // things to take: square
+    else ctx.arc(it.x, it.z, r, 0, 7);
     ctx.fill(); ctx.stroke();
   }
   // pad numbers (unmirrored text)
@@ -279,7 +276,7 @@ function drawMarkers(m) {
 
 function pick(wx, wz) {
   let best = null, bd = 8;
-  for (const it of items()) {
+  for (const it of shown()) {
     if (it.k === 'in' && !store.view.layers.obj) continue;
     const d = Math.hypot(it.x - wx, it.z - wz);
     if (d < bd) { bd = d; best = it; }

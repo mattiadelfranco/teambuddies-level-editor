@@ -25,6 +25,7 @@ import tb_lod
 import tb_level
 import tb_fastiso
 import tb_mission
+import tb_pld
 import tb_tbmap
 import tb_walls
 
@@ -339,6 +340,19 @@ def apply_zonecfg(mission, entries):
     return {"ok": True, "missione": mission, "voci": len(entries)}
 
 
+def apply_powerups(mission, rows):
+    """The map's timed power-ups (LEVELS.BIN in the edit): one timer per point of PLD block 12 (tb_pld.set_timers)"""
+    src, dst = os.path.join(BIND, "0955"), os.path.join(MODS, "0955")
+    p = os.path.join(dst if os.path.isdir(dst) else src, "LEVELS.BIN")
+    old = open(p, "rb").read()
+    new = tb_pld.set_timers(old, mission, rows)
+    if new != old:
+        if not os.path.isdir(dst):
+            shutil.copytree(src, dst)
+        open(os.path.join(dst, "LEVELS.BIN"), "wb").write(new)
+    return {"ok": True, "count": len(rows)}
+
+
 def apply_recipes(set_idx, pairs):
     """Ricette casse di un set (BIND 0953, <set>_CRATECONTENTS.BIN, 28B):
     [u32 6][6 x (u16 toy_normale, u16 toy_mega)] nello spazio-180.
@@ -627,6 +641,8 @@ def apply_edits(entry, edits):
             if delta:
                 offs = [v + delta if v > offs[10] else v for v in offs]
                 struct.pack_into("<17I", d, 8, *offs)
+    # the lists of points: finale, hidden weapons, power-ups, the computer's posts, the units' routes
+    tb_pld.apply(d, edits)
     open(pld_path, "wb").write(d)
 
     # --- PND ---
@@ -1477,6 +1493,7 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/save":
                 os.makedirs(MODS, exist_ok=True)
                 zcfg = body["edits"].pop("zoneCfg", None)
+                pups = body["edits"].pop("powerups", None)
                 rec = body["edits"].pop("recipes", None)
                 tc = body["edits"].pop("teamCount", None)
                 rel = body["edits"].pop("relations", None)
@@ -1484,6 +1501,8 @@ class H(BaseHTTPRequestHandler):
                 res = apply_edits(body["entry"], body["edits"])
                 if zcfg is not None:
                     res["zoneCfg"] = apply_zonecfg(int(body["entry"]) - 512, zcfg)
+                if pups is not None:
+                    res["powerups"] = apply_powerups(int(body["entry"]) - 512, pups)
                 if rec is not None:
                     res["recipes"] = apply_recipes(rec["set"], rec["pairs"])
                 if tc is not None:
