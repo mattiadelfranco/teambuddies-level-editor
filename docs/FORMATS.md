@@ -256,7 +256,7 @@ Turrets and vehicles (see "Static objects"). `u16 count` then records of ten u16
 6    (0)
 7    rotation
 8    (unused in vanilla) — repurposed as TEAM by the ENG patch
-9    (0)
+9    (0) — 1 in the PC port: the tank that follows the toys
 ```
 
 World transform: identical to object instances (`wx = 64*x - 0x4000`,
@@ -349,7 +349,8 @@ there gives whatever has that index among the buddies (or the weapons), so the e
 an array of 8 on the stack and never checks: from the ninth on it overwrites saved registers. In game (European disc) 8
 start and 9 or 10 stay on the "BATTLE" screen. A place goes to each recipe slot, normal and mega, whose toy is a vehicle
 or a turret (**the same one twice takes two**), to each of the map's two special toys (`LEVELS.BIN` `+0x7c`/`+0x7e`)
-that is one, and to each kind in the extra list that is not in the array yet.
+that is one, and to each kind in the extra list that is not in the array yet. A tank that follows the toys (below) is
+one of the crates' own by then and takes none, unless the recipes build no vehicle.
 
 A toy's files: vehicle, DAT entry `1120 + index`; weapon, `1058 +` the first `u32` of its `WEAPONS.BIN` record (4 +
 100 × index); buddy, `1004 + index`, the super ones (36–43) with the plain one's. Each has its models (`.LOD`) and most
@@ -575,6 +576,9 @@ The game reads it in two ways:
   as a **vehicle index** (`FUN_800a7fbc`, `FUN_800a8780`), whatever the toy's class. So the list places vehicles and
   turrets, never trees or buildings: the 16 turret records give vehicles 30–45, and the others whatever index their
   first drop happens to have. The vehicle's model is DAT entry `1120 + index`. The pool holds 18 vehicles.
+- **The tank that follows the toys** (the PC port's own, from its protocol 31): a record whose last `u16` is 1, 0 in all
+  the game's levels, places the vehicle this battle's crates build instead of its type's. The type stays when they build
+  none, and in older versions of the port: the editor writes 6, a baby tank.
 - A battle has room for **8 vehicles** in all, those the crates build included; with 9 it never starts. How they are
   counted: "Crate recipes" below.
 
