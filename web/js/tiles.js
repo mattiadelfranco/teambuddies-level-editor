@@ -219,12 +219,14 @@ function copyTile(src, dst) {
 
 // ---- what a click would put on the map, shown under the pointer in both views ----
 const pasteAt = (c, tx, tz) => [Math.max(0, Math.min(64 - c.w, Math.round(tx - c.w / 2))), Math.max(0, Math.min(64 - c.h, Math.round(tz - c.h / 2)))];
-// how much higher the copy goes than where it was taken from
+// how much higher the copy goes than where it was taken from: its lowest places come to the ground there, so that a
+// wall copied onto a wall stands on the same foot
 function lift(c, x0, z0) {
   if (!T.rel) return 0;
-  let mn = 32767;
-  for (const v of c.hm) if (v < mn) mn = v;
-  return Math.round((store.ed.hm[Math.min(64, z0 + (c.h >> 1)) * 65 + Math.min(64, x0 + (c.w >> 1))] - mn) / 4) * 4;
+  const low = c.hm.reduce((a, b) => Math.min(a, b)), there = [];
+  c.hm.forEach((v, k) => { if (v === low) there.push(store.ed.hm[(z0 + (k / (c.w + 1) | 0)) * 65 + x0 + k % (c.w + 1)]); });
+  there.sort((a, b) => a - b);
+  return Math.round((there[there.length >> 1] - low) / 4) * 4;
 }
 const picture = { key: '', canvas: null, n: 0 };
 function pictureOf(key, w, h, cell) {      // cell(x, z): the ImageData of one of its tiles, null for none

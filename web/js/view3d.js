@@ -371,19 +371,30 @@ function ray(mx, my, w, h) {
   const l = Math.hypot(...d);
   return [d[0] / l, d[1] / l, d[2] / l];
 }
+// the tile coordinates under the pointer: on the ground as it is drawn, walls included; with planeY, on that level plane
 function groundHit(mx, my, w, h, planeY) {
-  const d = ray(mx, my, w, h), e = E3.eye;
-  let y = planeY !== undefined ? planeY : 0;
-  for (let i = 0; i < 4; i++) {
-    if (Math.abs(d[1]) < 1e-4) break;
-    const t = (y - e[1]) / d[1];
-    if (t < 0) return null;
-    const px = e[0] + d[0] * t, pz = e[2] + d[2] * t;
-    if (planeY !== undefined) return [px, pz];
-    y = heightAt(px, pz);
-    if (i === 3) return [px, pz];
+  const d = ray(mx, my, w, h), e = E3.eye, hm = store.hm;
+  let t = Infinity, low = 0;
+  if (planeY === undefined && hm) {
+    const cut = (x, y, z, ax, ay, az, bx, by, bz) => {      // the triangle at x, y, z with these two sides (Moller-Trumbore)
+      const px = d[1] * bz - d[2] * by, py = d[2] * bx - d[0] * bz, pz = d[0] * by - d[1] * bx, det = ax * px + ay * py + az * pz;
+      if (Math.abs(det) < 1e-9) return;
+      const sx = e[0] - x, sy = e[1] - y, sz = e[2] - z, u = (sx * px + sy * py + sz * pz) / det;
+      if (u < 0 || u > 1) return;
+      const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax, v = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
+      if (v < 0 || u + v > 1) return;
+      const far = (bx * qx + by * qy + bz * qz) / det;
+      if (far > 0 && far < t) t = far;
+    };
+    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {      // the same two triangles as buildTerrain
+      const k = j * 65 + i, y0 = hm[k] / 8, y1 = hm[k + 1] / 8, y2 = hm[k + 65] / 8, y3 = hm[k + 66] / 8;
+      cut(i, y0, j, 1, y1 - y0, 0, 0, y2 - y0, 1);
+      cut(i + 1, y3, j + 1, -1, y2 - y3, 0, 0, y1 - y3, -1);
+      if (y0 < low) low = y0;
+    }
   }
-  const t = (y - e[1]) / d[1];
+  // past the edge of the map: the plane under all of it, so that the answer stays outside
+  if (t === Infinity) t = Math.abs(d[1]) < 1e-4 ? -1 : ((planeY === undefined ? low : planeY) - e[1]) / d[1];
   return t > 0 ? [e[0] + d[0] * t, e[2] + d[2] * t] : null;
 }
 
@@ -608,7 +619,7 @@ function drawPaint() {
   const line = T === 'pick' ? [1, 0.84, 0.04, 1] : T === 'clone' || T === 'copy' ? [0, 0.82, 0.83, 1] : [1, 1, 1, 1];
   const y = (i, j) => (g.hm ? (g.hm[j * (g.w + 1) + i] + g.up) / 8 : heightAt(g.x + i, g.z + j)) + 0.1;
   const v = [], put = (i, j) => v.push(g.x + i, y(i, j), g.z + j, 0, 1, 0, i / g.w, j / g.h);
-  for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) put(i + a, j + b);
+  for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]) put(i + a, j + b);
   if (T === 'clone' && TL.T.cloneSrc) { const [cx, cz] = TL.T.cloneSrc.map(Math.floor); drapedQuadRect(cx, cz, cx + 1, cz + 1, [0, 0.82, 0.83, 0.6]); }
   if (g.canvas) {
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -810,7 +821,7 @@ function input() {
       if (!g) return;
       const kind = TL.press(g[0], g[1], e.altKey);
       d.what = kind || 'none';
-      if (kind === 'rect') { d.plane = heightAt(...g); E3.rectA = E3.rectB = g; }
+      if (kind === 'rect') { E3.rectA = E3.rectB = g; }
     } else if (e.altKey) d.what = 'orbit';
     else {
       const it = pick3(...p);
@@ -827,7 +838,7 @@ function input() {
     if (!E3.on || !E3.vp || !E3.tanF) return;
     const p = local(e), here = e.target === c;
     if (!d || ['sculpt', 'ai', 'paint', 'none'].includes(d.what) || d.place) {
-      const g = here ? inMap(hit(p, d && d.plane)) : null;
+      const g = here ? inMap(hit(p, d ? d.plane : undefined)) : null;
       if (g) { store.mouse = [g[0] * 8, g[1] * 8]; STAGE.showCoords(...store.mouse); }
       E3.ghostAt = E3.brushPos = g;
       if (!d) {
