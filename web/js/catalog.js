@@ -1,5 +1,6 @@
 // The Things section: everything that can be put on the map, with its picture, and what each click on one arms
 // (placing.js). Pictures come from thumbs.js (WebGL renders of the real models).
+import { cfg } from './api.js';
 import { store } from './store.js';
 import * as It from './items.js';
 import * as TH from './thumbs.js';
@@ -33,7 +34,7 @@ export async function catalogPicture(k, i) {
   const ed = store.ed, cat = store.cat;
   if (k === 'in') return TH.levelModelThumb(imported(ed.inst[i][0]), store.lvl.models[ed.inst[i][0]] || '');
   if (k === 's6') { const d = (cat.s6Models || {})[ed.s6.records[i][0]]; return d ? TH.globalThumb(String(d)) : null; }
-  if (k === 'tr') { const d = cat.staticModels[ed.extra[i][5]]; return d ? TH.globalThumb(String(d)) : null; }
+  if (k === 'tr') { const d = ST.recordModel(ed.extra[i]); return d ? TH.globalThumb(String(d)) : null; }
   return k === 'cz' ? ZONE_PIC : k === 'tp' ? TUNNEL_PIC : dotPic(k === 'wp' ? It.routeColor(It.wpAt(i)[0]) : POINT_COL[k] || '#fff');
 }
 // the level a model comes from: this one, or the one it was taken from since the last save
@@ -115,21 +116,22 @@ function sceneryOf() {
     arm() { P.arm({ label: this.name, img: this.pic(), ghost: [{ dx: 0, dz: 0, model: raw }], put: put((x, z) => It.addObject(m, x, z)) }); },
   })).filter(Boolean);
 }
-function turretsOf() {
-  const cat = store.cat;
-  return [ST.TOYS_TANK, ...ST.turrets()].map(id => {
-    const rec = ST.newRecord(id, 0, 0, 0), dat = String(cat.staticModels[rec[5]]);
-    return thing(ST.recordName(rec), 'turrets', {
-      id, find: 'turret tank ' + cat.statics[rec[5]], pic: () => TH.globalThumb(dat),
-      same: it => it.k === 'tr' && (id === ST.TOYS_TANK ? ST.followsToys(store.ed.extra[it.i]) : !ST.followsToys(store.ed.extra[it.i]) && store.ed.extra[it.i][5] === id),
+// turrets, and the vehicles that wait on the map: the one that follows the toys, then every other
+function placedOf() {
+  const one = (id, group) => {
+    const rec = ST.newRecord(id, 0, 0, 0), dat = String(ST.recordModel(rec)), turret = group === 'turrets';
+    return thing(ST.recordName(rec), group, {
+      find: turret ? 'turret' : 'vehicle tank', pic: () => TH.globalThumb(dat),
+      same: it => it.k === 'tr' && ST.recordId(store.ed.extra[it.i]) === id,
       arm() {
-        const why = !store.ed.extra ? 'Turrets of this map can’t be changed: its list is not readable.' : ST.tooManyKinds(id);
+        const why = !store.ed.extra ? 'Turrets and vehicles of this map can’t be changed: its list is not readable.' : ST.tooManyKinds(id);
         if (why) { store.say('⚠ ' + why); return; }
-        P.arm({ label: this.name, img: this.pic(), ghost: [{ dx: 0, dz: 0, dat }], team: id === ST.TOYS_TANK ? null : 'tr', kind: id,
-          put: (x, z) => ST.tooManyKinds(id) || put((a, b) => It.addExtra(id, id === ST.TOYS_TANK ? 0 : P.team.tr, a, b))(x, z) });
+        P.arm({ label: this.name, img: this.pic(), ghost: [{ dx: 0, dz: 0, dat }], team: turret ? 'tr' : null, kind: id,
+          put: (x, z) => ST.tooManyKinds(id) || put((a, b) => It.addExtra(id, turret ? P.team.tr : 0, a, b))(x, z) });
       },
     });
-  });
+  };
+  return [...ST.turrets().map(id => one(id, 'turrets')), one(ST.TOYS_TANK, 'vehicles'), ...ST.vehicles().map(id => one(id, 'vehicles'))];
 }
 function unitsOf() {
   const cat = store.cat;
@@ -166,7 +168,7 @@ function importThing(src, name, tpl) {
 }
 
 // ---- the page ----
-const CHIPS = [['scenery', 'Scenery'], ['turrets', 'Turrets and tanks'], ['units', 'Animals and units'], ['maps', 'From other maps']];
+const CHIPS = [['scenery', 'Scenery'], ['turrets', 'Turrets'], ['vehicles', 'Vehicles'], ['units', 'Animals and units'], ['maps', 'From other maps']];
 let chip = 'scenery', things = [], from = '', brought = [], busy = '';
 
 function tile(t) {
@@ -203,7 +205,7 @@ export function render() {
     + (store.ed.extra || []).map(r => r[5] + r[9]) + store.ed.s6.records.map(r => r[0])]);
   if (key === drawn) return;
   drawn = key;
-  things = [...sceneryOf(), ...turretsOf(), ...unitsOf()];
+  things = [...sceneryOf(), ...placedOf(), ...unitsOf()];
   const open = [...$('cat-list').querySelectorAll('details')].map(d => d.open);
   $('cat-chips').innerHTML = CHIPS.map(([k, t]) => `<button type="button" data-chip="${k}" aria-pressed="${!q && k === chip}">${t}</button>`).join('');
   const out = [];
@@ -223,6 +225,8 @@ export function render() {
       b.type = 'button';
       b.onclick = defend;
       out.push(el('p', 'hint', `Choose the team while you place one. A map has room for ${ST.MAX_VEHICLES} kinds of turret and vehicle, 18 in all.`), b, grid(group('turrets')));
+    } else if (chip === 'vehicles') {
+      out.push(el('p', 'hint', `Ready to drive from the start. A battle has room for ${ST.MAX_VEHICLES} kinds of vehicle and turret, those that crates build included: now ${ST.vehiclePlaces()}.${cfg.port ? '' : ' Works in the PC game; on a disc image (ISO) they are baby tanks.'}`), grid(group('vehicles')));
     } else if (chip === 'units') {
       out.push(el('p', 'hint', 'They appear only in Capture and in story missions.'), grid(group('units')), folded('Made for one mission', 'On other maps these are often invisible, or do nothing.', group('odd')));
     } else out.push(maps());

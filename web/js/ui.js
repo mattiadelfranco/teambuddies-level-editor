@@ -84,7 +84,7 @@ function renderCrates() {
     all.filter(o => o.k === k).map(o => item(o, dropPics(o), o.lbl.split(': ')[1] || o.lbl, '')).join('')}
     <button type="button" class="add" data-add="${k}">+ Add ${word}</button></div>`;
   const extras = list('pu', 'Power-ups', 'They fall on one spot, once or every so often.', 'a power-up')
-    + list('hw', 'Hidden weapons', 'Already on the map at the start. Only in Bomb Ball and in story missions.', 'a hidden weapon');
+    + list('hw', 'Items at the start', 'Weapons, vehicles and power-ups that lie on the map when the battle starts. Only in Bomb Ball and in story missions.', 'an item');
   if (zones + extras === crates) return;
   crates = zones + extras;
   $('cr-zones').innerHTML = zones;

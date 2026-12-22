@@ -5,7 +5,7 @@
 //   instances AND extra list: canvas (x, 512 - z)   [z mirrored, x not]
 //   s0 / s6 raw values:       world units -> canvas (raw_x/... via tile*8)
 import { store, tos16, snapOdd } from './store.js';
-import { recordName, newRecord, defaultProfile, title } from './statics.js';
+import { OWN_TOY, recordName, newRecord, defaultProfile, title } from './statics.js';
 import { modelName, placeNames, unitName } from './names.js';
 import { COLORS, addPart, cratesNear, joinSide, parts as teamParts, wantsCrates } from './teams.js';
 
@@ -103,8 +103,10 @@ const toy = id => title((store.cat.toyNames || {})[id] || 'toy ' + id);
 
 // a hidden crate's weapon, by the record's choice 0-9 (ENG FUN_80071650): the map's own two, or a crate recipe's
 const RECIPE = [null, null, [0, 0], [1, 0], [3, 0], [0, 1], [1, 1], [3, 1], [5, 0], [5, 1]];
+// (or, OWN_TOY + n, toy n of the whole list, the port's addition)
 // where it comes from: {own: the map's, or pile and blue: what that pile of crates builds, toy: null when not known here}
 export function hiddenSource(which) {
+  if (which >= OWN_TOY) return { own: true, toy: which - OWN_TOY };
   if (which < 2) {
     const own = ((store.cat.mapWeapons || {})[store.mission()] || [])[which];
     return { own: true, toy: own === undefined ? null : own };
@@ -134,7 +136,7 @@ export const PERIOD = 16;
 function pointLabel(k, i) {
   const p = store.ed.pts;
   if (k === 'fs') return 'Ending spot ' + (i + 1);
-  if (k === 'hw') return 'Hidden weapon: ' + (hiddenWeapon(p.s2[i][2]) || 'not chosen');
+  if (k === 'hw') return 'Item at the start: ' + (hiddenWeapon(p.s2[i][2]) || 'not chosen');
   if (k === 'pu') return 'Power-up: ' + powerupText(p.timers[i]);
   return (k === 'fp' ? 'Forward post ' : 'Home post ') + (i + 1);
 }
@@ -252,7 +254,7 @@ export function countSides() {
 
 // ---- the lists of points (store.ed.pts) ----
 export const MOST = { fs: 32, hw: 32, pu: 32, fp: 64, hp: 64 };   // tools/tb_pld.py POINTS
-export const ONE = { fs: 'an ending spot', hw: 'a hidden weapon', pu: 'a power-up', fp: 'a forward post', hp: 'a home post' };
+export const ONE = { fs: 'an ending spot', hw: 'an item', pu: 'a power-up', fp: 'a forward post', hp: 'a home post' };
 export const MAX_ROUTES = 10, MAX_WAYPOINTS = 128;
 const POWERUP = { once: false, every: 14, start: 10, end: 0, items: [66] };   // a drop every 30 s, first after 10
 

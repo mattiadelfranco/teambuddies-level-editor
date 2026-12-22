@@ -3,6 +3,7 @@
 // at tile (x/8, 64-z/8); models come placed part by part as the game places
 // them (server: tb_lod.placed), turned by the instance's +14 (instYaw), and the
 // screen's x flipped (vp) so the view is the game's way round.
+import { recordModel } from './statics.js';
 import { store } from './store.js';
 import { lines } from './mappanel.js';
 import { shown, heightAt, isSelected, selectRect } from './items.js';
@@ -542,8 +543,7 @@ function render() {
       // spawn yaw = (-rot)^0x800 -> rot+0x800 in our Y-up frame
       const yaw = (((it.rot & 4095) + 2048) & 4095) / 4096 * 6.2832;
       const y = heightAt(it.tx, it.tz);
-      const type = store.ed.extra ? store.ed.extra[it.i][5] : -1;
-      const dat = store.cat.staticModels && store.cat.staticModels[type];
+      const dat = store.ed.extra && recordModel(store.ed.extra[it.i]);
       const gm = dat ? globalMesh(dat) : null;
       if (gm) {
         for (const b of gm)

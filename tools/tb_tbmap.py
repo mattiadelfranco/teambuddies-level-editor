@@ -92,6 +92,29 @@ def set_crates(entry, pairs):
     settings(entry, {"crates": pairs})
 
 
+# a hidden crate's choice on the page: 0-9 as in the PLD's s2, OWN_TOY + n toy n, whatever crates build (the manifest's
+# "hidden", one per s2 record: the toy, or -1 what the record says). In the PLD such a crate has HIDDEN_ELSE, what one
+# crate builds: that is what a build of the port that doesn't know "hidden" puts there
+OWN_TOY = 100
+HIDDEN_ELSE = 2
+
+
+def own_hidden(entry, s2):
+    """s2 as the page has it: the crates with a toy of their own as OWN_TOY + toy"""
+    own = saved_manifest(entry).get("hidden")
+    if not isinstance(own, list):
+        return s2
+    return [[x, z, OWN_TOY + own[i] if i < len(own) and type(own[i]) is int and 0 <= own[i] < 180 else w]
+            for i, (x, z, w) in enumerate(s2)]
+
+
+def split_hidden(s2):
+    """(s2 for the PLD, "hidden" for the manifest: None when no crate has a toy of its own) of the page's s2"""
+    own = [w - OWN_TOY if OWN_TOY <= w < OWN_TOY + 180 else -1 for _, _, w in s2]
+    return ([[x, z, HIDDEN_ELSE if own[i] >= 0 else w] for i, (x, z, w) in enumerate(s2)],
+            own if any(t >= 0 for t in own) else None)
+
+
 def package_id(path):
     """a .tbmap file's id ("" when it can't be read)"""
     try:
@@ -201,7 +224,7 @@ def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=
     music.mp3 (MP3 bytes; song_clear: none)"""
     dst = edit_folder(entry)
     man = saved_manifest(entry)
-    for key in ("battles", "crates", "music"):
+    for key in ("battles", "crates", "music", "hidden"):
         if key not in s:
             continue
         v = s[key]
@@ -261,7 +284,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         manifest["modes"] = modes
     # format 2 (the port's docs/TBMAP_FORMAT.md): battles, crates and music from the level's tbmap.json (edited by
     # hand or kept from an imported package); rules/, units/ and loading.png from the level's folder
-    for key in ("battles", "crates", "music", "starts"):
+    for key in ("battles", "crates", "music", "starts", "hidden"):
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2
