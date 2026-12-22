@@ -276,11 +276,11 @@ async function bring(src) {
 }
 
 export function wire() {
-  $('cat-search').oninput = render;
+  $('cat-search').oninput = () => store.emit('chip');
   $('cat-chips').onclick = e => {
     const b = e.target.closest('[data-chip]');
     if (b) showChip(b.dataset.chip);
   };
 }
 export function showChip(k) { chip = k; $('cat-search').value = ''; store.emit('chip'); }
-export const chipNow = () => chip;
+export const chipNow = () => ($('cat-search').value.trim() ? 'search' : chip);

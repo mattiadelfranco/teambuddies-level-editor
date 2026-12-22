@@ -22,7 +22,7 @@ const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', 
 
 // ---- sections: each shows on the map only the things it is about ----
 const SECTIONS = {
-  teams: [[0], 'teams'], crates: [[0, 3, 2, 12], 'teams and crates'], things: [[0, 6, 10], 'teams, tunnels and units'],
+  teams: [[0], 'teams'], crates: [[0, 3, 2, 12], 'teams and crates'], things: [[0, 6], 'teams and units'],
   ground: [[0], 'teams'], rules: [[0, 3], 'teams and crate zones'], info: [[0], 'teams'], advanced: [null, 'what you tick'],
 };
 const EVERYTHING = [0, 1, 2, 3, 6, 10, 12, 14, 15, 16];
@@ -31,8 +31,8 @@ let now = '', everything = false;
 function sections() {
   const list = everything ? EVERYTHING : now === 'advanced' ? [...PANEL.shownHere] : SECTIONS[now][0];
   store.view.sections = new Set(list);
-  if (now === 'things' && CAT.chipNow() === 'units') store.view.sections.add(16);      // the routes, with those who walk them
-  $('showing').querySelector('span').textContent = everything ? 'Showing everything' : 'Showing ' + SECTIONS[now][1];
+  if (now === 'things') for (const k of { units: [16], tunnels: [10], search: [10, 16] }[CAT.chipNow()] || []) store.view.sections.add(k);      // routes and tunnels cover much of the map: only with their own list
+  $('showing').querySelector('span').textContent = everything ? 'Showing everything' : 'Showing ' + (now === 'things' && CAT.chipNow() === 'tunnels' ? 'teams, units and tunnels' : SECTIONS[now][1]);
   $('show-all').textContent = everything ? 'Only this section' : 'Show everything';
   $('show-all').setAttribute('aria-pressed', everything);
   if (It.selection().some(s => !(It.SECTION[s.k] === undefined || store.view.sections.has(It.SECTION[s.k])))) It.clearSelection();      // nothing selected out of sight
