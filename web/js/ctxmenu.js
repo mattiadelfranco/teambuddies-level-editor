@@ -4,6 +4,7 @@ import { store } from './store.js';
 import * as It from './items.js';
 import { room } from './teams.js';
 import { addTeam, addZone } from './catalog.js';
+import { menu as groundMenu } from './ground.js';
 import { duplicate, remove, selectTeam, teamOf } from './card.js';
 
 let el = null;
@@ -45,6 +46,8 @@ function likeThis(it) {
 // x, y: the page position of the click; it: the item under it (null: empty ground); w: the ground point there
 // ([wx, wz] canvas world) for the placing entries
 export function openFor(x, y, it, w) {
+  const ground = !it && w && groundMenu(...w);
+  if (ground) { openMenu(x, y, ground); return true; }
   if (it && !It.isSelected(it)) {
     if (it.k === 's0') selectTeam(it.i); else store.apply(() => It.setSelection([it]), 'select');
   }

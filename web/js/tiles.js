@@ -37,6 +37,7 @@ export const T = {
   cloneSrc: null,       // [tx,tz] clone source anchor
   cloneDelta: null,     // stamp offset while clone-painting
   onPatch: null,        // callback(tileIdx) after a tile is painted
+  atlasN: 0,            // which atlas is loaded
   clip: null,           // region clipboard {w, h, recs, hm} — survives level switches
   rel: true,            // paste heights relative to the target terrain
 };
@@ -58,6 +59,7 @@ export async function loadAtlas(entry) {
   if (T.entry === entry && T.atlas) return;
   const a = decodeAtlas(await (await fetch('/api/atlas/' + entry)).json());
   T.atlas = a;
+  T.atlasN++;
   T.entry = entry;
   cellCache.clear();
   // per-cell dominant clut (for "auto" clut picking)
@@ -215,6 +217,60 @@ function copyTile(src, dst) {
   patchCanvas(dst);
 }
 
+// ---- what a click would put on the map, shown under the pointer in both views ----
+const pasteAt = (c, tx, tz) => [Math.max(0, Math.min(64 - c.w, Math.round(tx - c.w / 2))), Math.max(0, Math.min(64 - c.h, Math.round(tz - c.h / 2)))];
+// how much higher the copy goes than where it was taken from
+function lift(c, x0, z0) {
+  if (!T.rel) return 0;
+  let mn = 32767;
+  for (const v of c.hm) if (v < mn) mn = v;
+  return Math.round((store.ed.hm[Math.min(64, z0 + (c.h >> 1)) * 65 + Math.min(64, x0 + (c.w >> 1))] - mn) / 4) * 4;
+}
+const picture = { key: '', canvas: null, n: 0 };
+function pictureOf(key, w, h, cell) {      // cell(x, z): the ImageData of one of its tiles, null for none
+  if (picture.key === key) return;
+  const c = document.createElement('canvas'), one = document.createElement('canvas'), s = w * h > 256 ? 16 : 64, x = c.getContext('2d');
+  c.width = w * s; c.height = h * s;
+  one.width = one.height = 64;
+  for (let z = 0; z < h; z++) for (let i = 0; i < w; i++) {
+    const im = cell(i, z);
+    if (!im) continue;
+    one.getContext('2d').putImageData(im, 0, 0);
+    x.drawImage(one, i * s, z * s, s, s);
+  }
+  picture.key = key; picture.canvas = c; picture.n++;
+}
+// tx, tz: the pointer; from, to: the corners of the rectangle being dragged, if one is. Answers {x, z, w, h: in tiles,
+// canvas and n: its picture and that picture's number (none: only the outline), hm: its own heights, (w+1) x (h+1)}
+export function ghost(tx, tz, from, to) {
+  if (T.mode === 'paste' && T.clip) {
+    const c = T.clip, [x, z] = pasteAt(c, tx, tz), up = lift(c, x, z);
+    if (!c.id) c.id = ++copies;
+    pictureOf(`paste ${c.id} ${T.atlasN}`, c.w, c.h, (i, j) => renderRec(c.recs, (j * c.w + i) * 28));
+    return { x, z, w: c.w, h: c.h, canvas: picture.canvas, n: picture.n, hm: c.hm, up };
+  }
+  let g;
+  if (from) {
+    const x = Math.floor(Math.min(from[0], to[0])), z = Math.floor(Math.min(from[1], to[1]));
+    g = { x, z, w: Math.min(64, Math.floor(Math.max(from[0], to[0])) + 1) - x, h: Math.min(64, Math.floor(Math.max(from[1], to[1])) + 1) - z };
+  } else {
+    const s = ['paint', 'shade', 'clone'].includes(T.mode) ? T.size : 1, d = (s - 1) / 2;
+    g = { x: Math.floor(tx - d), z: Math.floor(tz - d), w: s, h: s };
+  }
+  const p = T.stamp;
+  if (T.mode === 'paint' || T.mode === 'fill') {
+    pictureOf(`tile ${p.cell} ${stampClut()} ${p.orient} ${g.w} ${g.h} ${T.atlasN}`, g.w, g.h, () => renderCell(p.cell, stampClut(), p.orient));
+    Object.assign(g, { canvas: picture.canvas, n: picture.n });
+  } else if (T.mode === 'clone' && T.cloneSrc && !T.cloneDelta) {
+    const dx = Math.floor(T.cloneSrc[0]) - Math.floor(tx) + g.x, dz = Math.floor(T.cloneSrc[1]) - Math.floor(tz) + g.z;
+    picture.key = '';      // the tiles there may have changed
+    pictureOf('copy brush', g.w, g.h, (i, j) => { const k = idxAt(dx + i, dz + j); return k < 0 ? null : renderRec(store.ed.tiles, k * 28); });
+    Object.assign(g, { canvas: picture.canvas, n: picture.n });
+  }
+  return g;
+}
+let copies = 0;
+
 export function beginPaintStroke() { T._stroked = new Set(); }
 
 export function paintAt(tx, tz, alt) {
@@ -281,22 +337,16 @@ export function copyRegion(tx0, tz0, tx1, tz1) {
   for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++)
     ch[z * (w + 1) + x] = hm[(z0 + z) * 65 + x0 + x];
   T.clip = { w, h, recs, hm: ch, from: store.entry };
-  store.say(`Copied ${w} x ${h} tiles. Now choose “Paste it” and click where it goes.`);
+  T.mode = 'paste';      // what comes next
+  store.emit('stamp');
+  store.say(`Copied ${w} x ${h} tiles. Click where the copy goes.`);
 }
 
 export function pasteRegion(tx, tz) {
   const c = T.clip;
   if (!c) { store.say('Copy an area first.'); return; }
-  const x0 = Math.max(0, Math.min(64 - c.w, Math.round(tx - c.w / 2)));
-  const z0 = Math.max(0, Math.min(64 - c.h, Math.round(tz - c.h / 2)));
+  const [x0, z0] = pasteAt(c, tx, tz), delta = lift(c, x0, z0);
   const tl = store.ed.tiles, hm = store.ed.hm;
-  let delta = 0;
-  if (T.rel) {
-    let mn = 32767;
-    for (const v of c.hm) if (v < mn) mn = v;
-    const target = hm[Math.min(64, z0 + (c.h >> 1)) * 65 + Math.min(64, x0 + (c.w >> 1))];
-    delta = Math.round((target - mn) / 4) * 4;
-  }
   store.beginGesture();
   let animHit = false;
   for (let z = 0; z < c.h; z++) for (let x = 0; x < c.w; x++) {
@@ -318,7 +368,7 @@ export function pasteRegion(tx, tz) {
 // ---- the paint tool's mouse, the same in both views (tile coordinates) ----
 // a press: what the drag from there does, 'paint' or 'rect', or null when the click was all
 export function press(tx, tz, alt) {
-  if (T.mode === 'pick' || alt && T.mode === 'paint') { readTile(tx, tz); store.emit('stamp'); return null; }
+  if (T.mode === 'pick' || alt && T.mode === 'paint') { readTile(tx, tz); T.mode = 'paint'; store.emit('stamp'); return null; }
   if (T.mode === 'fill' || T.mode === 'copy') return 'rect';
   if (T.mode === 'paste') {
     pasteRegion(tx, tz);
@@ -327,7 +377,7 @@ export function press(tx, tz, alt) {
   if (T.mode === 'clone') {
     if (alt || !T.cloneSrc) {
       T.cloneSrc = [tx, tz];
-      store.say('Now drag where to paint the copy.');
+      store.emit('stamp');
       return null;
     }
     T.cloneDelta = [Math.floor(T.cloneSrc[0]) - Math.floor(tx), Math.floor(T.cloneSrc[1]) - Math.floor(tz)];

@@ -40,7 +40,7 @@ function sections() {
 export function go(name) {
   if (name !== now) {
     P.stop();
-    if (now === 'ground') GROUND.leave();
+    if (name !== 'ground') fold(false);      // its settings are in the panel; the ground's tools are on the map
   }
   now = name;
   document.querySelectorAll('#rail .nav').forEach(b => {
@@ -50,11 +50,22 @@ export function go(name) {
   document.querySelectorAll('#panel .sec').forEach(s => s.classList.toggle('on', s.id === 'sec-' + name));
   $('panel').scrollTop = 0;
   setSpots(null);
-  GROUND.setTool(name === 'ground' ? GROUND.tool : 'select');
+  GROUND.show(name === 'ground');
   store.apply(sections, 'layers');
   try { localStorage.tbSection = name; } catch (e) {}
 }
-export function groundTool(t) { go('ground'); GROUND.setTool(t); }
+export function groundTool(t) { if (now !== 'ground') go('ground'); GROUND.take(t); }
+
+// the panel put away, for more room on the map
+let folded = false;
+function fold(on) {
+  folded = on;
+  const say = on ? 'Show the panel' : 'Hide the panel';
+  document.body.classList.toggle('folded', on);
+  $('panel-fold').title = say;
+  $('panel-fold').setAttribute('aria-label', say);
+  $('panel-fold').setAttribute('aria-expanded', !on);
+}
 
 // ---- Crates: the zones and the other things to pick up ----
 let crates = '';
@@ -103,7 +114,8 @@ function rowsOnMap(box) {      // the rows that stand for a thing of the map: sh
 export function initUI() {
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-go]');
-    if (b) go(b.dataset.go);
+    if (b && b.dataset.go === now && b.closest('#rail')) fold(!folded);
+    else if (b) go(b.dataset.go);
     const s = e.target.closest('.step [data-by]');      // − and + beside a number
     if (s) {
       const i = s.parentElement.querySelector('input'), v = (+i.value || 0) + s.dataset.by * i.step;
@@ -129,6 +141,9 @@ export function initUI() {
   $('v2d').onclick = () => STAGE.setMode('2d');
   $('v3d').onclick = () => STAGE.setMode('3d');
   $('show-all').onclick = () => { everything = !everything; store.apply(sections, 'layers'); };
+
+  $('panel-fold').onclick = () => fold(!folded);
+  fold(false);
 
   // moving around the map with the mouse alone
   for (const [id, fn] of [['nv-left', () => STAGE.turn(-1)], ['nv-right', () => STAGE.turn(1)], ['nv-out', () => STAGE.zoom(-1)], ['nv-in', () => STAGE.zoom(1)], ['nv-home', STAGE.whole]]) $(id).onclick = fn;

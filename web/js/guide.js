@@ -92,14 +92,14 @@ function help() {
     <p>Choose at the left what you want to change. Click anything on the map to see its settings beside it, or drag it to move it.</p>
     <h3>Moving around the map</h3>${r([
     ['Turn and tilt it', 'Drag the disc at the bottom left, or the map with the right mouse button' + (mac ? '. On a trackpad: two fingers sideways' : '')],
-    ['Move over it', 'Drag the ground, or click the small map'],
+    ['Move over it', 'Drag the ground, or click the small map. The arrow at the edge of the panel hides it, for more room'],
     ['Zoom', mac ? 'Mouse wheel, or two fingers up and down' : 'Mouse wheel'],
     ['See all of it', 'Whole map, under the disc']])}
-    <h3>With the mouse</h3>${r([['Several things at once', 'Hold Shift and drag around them, or click them one by one'], ['Copy, delete', 'Right-click a thing'], ['Stop placing', 'Esc, right-click, or the Stop button']])}
+    <h3>With the mouse</h3>${r([['Several things at once', 'Hold Shift and drag around them, or click them one by one'], ['Copy, delete', 'Right-click a thing'], ['Stop placing', 'Esc, right-click, or the Stop button'], ['The ground, in its section', 'Right-click it to paste there, paint with its tile, or change tool']])}
     <h3>With the keyboard</h3>${r([
     [k(mac ? '⌘' : 'Ctrl') + ' ' + k('Z'), 'Undo' ], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('S'), 'Save'], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('D'), 'Duplicate'], [k('Delete'), 'Delete what is selected'],
     [k('Q') + ' ' + k('E'), 'Turn the map'], [k('+') + ' ' + k('−'), 'Zoom'], [k('Arrows'), 'Move over the map'], [k('Space') + ' and drag', 'Move over the map while you paint or shape it'],
-    [k('T') + ' ' + k('C'), 'A team, a crate zone where the pointer is'], [k('H') + ' ' + k('P'), 'Shape, paint the ground']])}
+    [k('T') + ' ' + k('C'), 'A team, a crate zone where the pointer is'], [k('H') + ' ' + k('P') + ' ' + k('V'), 'Shape the ground, paint it, put the tool down']])}
     <footer><button type="button" class="pill" data-again>Show “Your first map” again</button></footer>`;
   document.body.append(d);
   d.querySelector('.round').onclick = () => d.close();

@@ -1,5 +1,5 @@
-// The Ground section: the brushes for its shape, the tiles to paint it with, the part of the map to keep; and the grid of
-// where computer players walk (Advanced).
+// The ground: the bar under the map with its tools (move, shape, paint, copy) and what the one in hand can be set to;
+// the part of the map to keep (Ground section); and the grid of where computer players walk (Advanced).
 import { store } from './store.js';
 import { brush } from './terrain.js';
 import * as TL from './tiles.js';
@@ -8,10 +8,32 @@ import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
 
 const $ = id => document.getElementById(id);
-export let tool = 'height';       // the one the section opens with
+
+// the bar: tool is store.tool, mode the brush's (terrain.js) or the paint's (tiles.js)
+const TOOLS = [
+  ['', [
+    { id: 'move', tool: 'select', label: 'Move', tip: 'Move the map, or click things (V)', icon: 'M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5' }]],
+  ['Shape', [
+    { id: 'raise', tool: 'height', label: 'Raise', how: 'Drag on the map to raise it. Hold Alt to lower.', icon: 'M3 20h18M5 16c3 0 4-5 7-5s4 5 7 5M12 8V3M9.5 5.5L12 3l2.5 2.5' },
+    { id: 'lower', tool: 'height', label: 'Lower', how: 'Drag on the map to lower it. Hold Alt to raise.', icon: 'M3 20h18M5 11c3 0 4 5 7 5s4-5 7-5M12 3v5M9.5 5.5L12 8l2.5-2.5' },
+    { id: 'flatten', tool: 'height', label: 'Flatten', how: 'Drag: everything becomes as high as where you start.', icon: 'M3 14h18M3 19h18M12 3v7M9 7.5l3 2.5 3-2.5' },
+    { id: 'smooth', tool: 'height', label: 'Smooth', how: 'Drag over steps and bumps to soften them.', icon: 'M3 16c4 0 5-8 9-8s5 8 9 8M3 20h18' },
+    { id: 'set', tool: 'height', label: 'Set height', how: 'Drag: everything gets the height written here.', icon: 'M3 20h18M7 20v-9h10v9M20 4v7M18.5 4h3M18.5 11h3' }]],
+  ['Paint', [
+    { id: 'paint', tool: 'tiles', label: 'Brush', how: 'Drag on the map to paint with this tile. Alt + click takes a tile from the map.', icon: 'M20 4l-9 9M11 13c-3-1-5 1-5 3.5S4.5 20 3 20c4 1.5 9 .5 9-4z' },
+    { id: 'fill', tool: 'tiles', label: 'Fill area', how: 'Drag a rectangle: it fills with this tile.', icon: 'M4 4h16v16H4zM4 12l8-8M4 20L20 4M12 20l8-8' },
+    { id: 'pick', tool: 'tiles', label: 'Pick tile', how: 'Click the map: you paint with the tile that is there.', icon: 'M14 6l4 4M12 8l4 4-8 8H4v-4zM15 5l2-2 4 4-2 2' },
+    { id: 'shade', tool: 'tiles', label: 'Darken', how: 'Drag on the map to make it darker. Hold Alt for lighter.', icon: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18M12 8h7M12 12h9M12 16h7' }]],
+  ['Copy', [
+    { id: 'copy', tool: 'tiles', label: 'Copy area', how: 'Drag a rectangle around the part to copy, ground shape included.', icon: 'M9 9h11v11H9zM5 15H4V4h11v1' },
+    { id: 'paste', tool: 'tiles', label: 'Paste', how: 'Click where the copy goes, as many times as you like.', icon: 'M8 5H5v15h14V5h-3M9 3h6v4H9zM9 12h6M9 16h6' },
+    { id: 'clone', tool: 'tiles', label: 'Copy brush', how: '', icon: 'M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM16 12a4 4 0 1 0 0 8 4 4 0 0 0 0-8M8 15v4h2M16 9V5h-2' }]],
+];
+const ALL = TOOLS.flatMap(([, list]) => list);
+const inHand = () => (store.tool === 'height' ? brush.mode : store.tool === 'tiles' ? TL.T.mode : 'move');
+let shown = false, tiles = false;      // the bar; the tiles above it
 
 export function setTool(t) {
-  if (t === 'height' || t === 'tiles') tool = t;
   if (store.tool === t) return;
   const flat = store.view.mode === '2d';
   store.apply(s => {
@@ -23,13 +45,57 @@ export function setTool(t) {
   store.emit('layers');
   if (t === 'ai' && !store.ed.pth) store.say('This map has no such grid.');
 }
+// takes a tool of the bar; 'shape' and 'paint': the last one used of those
+export function take(id) {
+  const t = ALL.find(x => x.id === (id === 'shape' ? brush.mode : id));
+  if (IM.pickActive()) IM.cancelPick();
+  dropArea();
+  if (t.tool === 'height') brush.mode = t.id;
+  if (t.tool === 'tiles') {
+    if (t.id === 'clone' || TL.T.mode === 'clone') TL.T.cloneSrc = null;
+    TL.T.mode = t.id;
+  }
+  setTool(t.tool);
+  store.emit('stamp');
+}
+// the right-click menu while the bar is there: what can be done at that place, then the tools (null: no bar)
+export function menu(wx, wz) {
+  if (!shown) return null;
+  const now = inHand(), stamp = now === 'paint' || now === 'fill', out = [], tool = id => ({ label: ALL.find(t => t.id === id).label, run: () => take(id) });
+  if (now !== 'move') out.push({ label: now === 'paste' ? 'Stop pasting' : 'Put the tool down', run: () => take('move') });
+  if (stamp) out.push({ label: 'Turn the tile', run: rotStamp }, { label: 'Flip the tile', run: mirStamp });
+  if (out.length) out.push('-');
+  if (TL.T.clip) out.push({ label: 'Paste here', run: () => { take('paste'); TL.pasteRegion(wx / 8, wz / 8); } });
+  out.push({ label: 'Paint with this tile', run: () => { TL.readTile(wx / 8, wz / 8); take('paint'); } });
+  out.push({ label: 'Use this height elsewhere', run: () => {
+    brush.value = store.hm[Math.round(wz / 8) * 65 + Math.round(wx / 8)];
+    $('br-value').value = brush.value;
+    take('set');
+  } }, '-');
+  return out.concat(['raise', 'lower', 'flatten', 'smooth', 'copy'].filter(t => t !== now).map(tool));
+}
+export function show(on) { shown = on; if (!on) dropArea(); setTool('select'); }
 
 export function render() {
-  const t = store.tool;
-  $('gr-tool').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.tool === tool); b.setAttribute('aria-pressed', b.dataset.tool === tool); });
-  $('gr-lead').textContent = tool === 'height' ? 'Drag on the map to change its shape. Hold Alt to do the opposite.' : 'Paint the map with its own tiles: grass, sand, roads.';
-  $('gr-shape').hidden = tool !== 'height';
-  $('gr-paint').hidden = tool !== 'tiles';
+  const t = store.tool, now = inHand(), m = t === 'tiles' ? now : '', stamp = m === 'paint' || m === 'fill';
+  $('groundbar').hidden = !shown;
+  $('gb-tools').querySelectorAll('button').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.gt === now);
+    if (b.dataset.gt === 'paste') { b.disabled = !TL.T.clip; b.title = TL.T.clip ? '' : 'Copy an area first'; }
+  });
+  const has = ALL.find(x => x.id === now);
+  $('gb-opts').hidden = t !== 'height' && t !== 'tiles';
+  $('gb-how').textContent = m === 'clone' ? TL.T.cloneSrc ? 'Now drag where to paint the copy.' : 'Click the place to copy from.' : has.how || '';
+  $('gb-shape').hidden = t !== 'height';
+  $('br-strow').hidden = now === 'set';
+  $('br-valrow').hidden = now !== 'set';
+  $('gb-paint').hidden = m === '' || m === 'pick' || m === 'copy';
+  $('gb-stamp').hidden = !stamp;
+  $('tl-sizerow').hidden = !(m === 'paint' || m === 'shade' || m === 'clone');
+  $('tl-again').hidden = m !== 'clone' || !TL.T.cloneSrc;
+  $('tl-relrow').hidden = m !== 'paste';
+  $('gb-tiles').hidden = !(stamp && tiles || IM.pickActive());
+  $('pl-open').setAttribute('aria-expanded', !$('gb-tiles').hidden);
   $('ly-hm').checked = store.view.layers.hm;
   $('ai-tools').hidden = t !== 'ai';
   $('ai-open').textContent = t === 'ai' ? 'Done' : 'Show and change it';
@@ -105,30 +171,12 @@ function initPalette() {
   };
   $('pl-rot').onclick = rotStamp;
   $('pl-mir').onclick = mirStamp;
-  $('tl-modes').onclick = e => {
-    const b = e.target.closest('[data-tm]');
-    if (!b) return;
-    TL.T.mode = b.dataset.tm;
-    if (TL.T.mode !== 'clone') TL.T.cloneSrc = null;
-    syncPaint();
-  };
   $('tl-size').oninput = e => { TL.T.size = +e.target.value; $('tl-sizev').textContent = e.target.value; };
   $('tl-rel').onchange = e => { TL.T.rel = e.target.checked; };
-  syncPaint();
+  $('tl-again').onclick = () => { TL.T.cloneSrc = null; store.emit('stamp'); };
+  $('pl-open').onclick = () => { tiles = !tiles; render(); };
+  $('gb-tiles-x').onclick = () => { tiles = false; if (IM.pickActive()) IM.cancelPick(); render(); };
 }
-const HOW = {
-  paint: 'Choose a tile below, then drag on the map.', fill: 'Drag a rectangle on the map to fill it with the tile below.',
-  pick: 'Click the map to take the tile that is there.', clone: 'Click where to copy from, then drag where to paint.',
-  shade: 'Drag on the map to make it darker. Hold Alt for lighter.', copy: 'Drag a rectangle around the part to copy, ground shape included.',
-  paste: 'Click where the copied part goes.',
-};
-function syncPaint() {
-  const m = TL.T.mode;
-  $('tl-modes').querySelectorAll('[data-tm]').forEach(b => { b.classList.toggle('on', b.dataset.tm === m); b.setAttribute('aria-pressed', b.dataset.tm === m); });
-  $('tl-how').textContent = HOW[m];
-  $('tl-relrow').hidden = m !== 'copy' && m !== 'paste';
-}
-
 const modes = (box, attr, set) => {
   box.onclick = e => {
     const b = e.target.closest(`[data-${attr}]`);
@@ -139,8 +187,13 @@ const modes = (box, attr, set) => {
 };
 
 export function wire() {
-  $('gr-tool').onclick = e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); };
-  modes($('br-modes'), 'bm', m => { brush.mode = m; $('br-valrow').hidden = m !== 'set'; });
+  $('gb-tools').innerHTML = TOOLS.map(([name, list]) => `<div class="gb-set" role="group"${name ? ` aria-label="${name}"` : ''}>${name ? `<span>${name}</span>` : ''}<div>${
+    list.map(t => `<button data-gt="${t.id}" title="${t.tip || ''}"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="${t.icon}"/></svg>${t.label}</button>`).join('')}</div></div>`).join('');
+  $('gb-tools').onclick = e => {      // the tool in hand, clicked again, is put down
+    const b = e.target.closest('[data-gt]');
+    if (b) take(b.dataset.gt === inHand() ? 'move' : b.dataset.gt);
+  };
+  new ResizeObserver(() => $('viewport').style.setProperty('--bar', $('gb-tools').offsetHeight + 'px')).observe($('gb-tools'));
   $('br-radius').oninput = e => { brush.radius = +e.target.value; $('br-radiusv').textContent = e.target.value; };
   $('br-strength').oninput = e => { brush.strength = +e.target.value; $('br-strengthv').textContent = e.target.value; };
   $('br-value').onchange = e => { brush.value = +e.target.value | 0; };
@@ -156,7 +209,7 @@ export function wire() {
     $('pa-apply').disabled = !r;
     $('pa-draw').textContent = PAREA.PA.drawing ? 'Cancel' : r ? 'Draw it again' : 'Draw the part to keep';
   };
-  $('pa-draw').onclick = () => { PAREA.PA.drawing = !PAREA.PA.drawing; PAREA.PA.rect = null; store.emit('playarea'); };
+  $('pa-draw').onclick = () => { setTool('select'); PAREA.PA.drawing = !PAREA.PA.drawing; PAREA.PA.rect = null; store.emit('playarea'); };
   $('pa-border').onchange = e => { PAREA.PA.border = e.target.value; };
   $('pa-centre').onchange = e => { PAREA.PA.centre = e.target.checked; };
   $('pa-apply').onclick = () => {
@@ -183,6 +236,6 @@ export function wire() {
     render();
   });
 }
-export function leave() {
+function dropArea() {
   if (PAREA.PA.drawing || PAREA.PA.rect) { PAREA.PA.drawing = false; PAREA.PA.rect = null; store.emit('playarea'); }
 }

@@ -587,17 +587,7 @@ function render() {
     drapedRing(E3.brushPos[0], E3.brushPos[1], brush.radius, [1, 1, 1, 0.7]);
     gl.depthMask(true);
   }
-  // fill/copy rectangle preview (tiles tool)
-  if (E3.rectA && E3.rectB) {
-    const x0 = Math.floor(Math.min(E3.rectA[0], E3.rectB[0]));
-    const x1 = Math.floor(Math.max(E3.rectA[0], E3.rectB[0])) + 1;
-    const z0 = Math.floor(Math.min(E3.rectA[1], E3.rectB[1]));
-    const z1 = Math.floor(Math.max(E3.rectA[1], E3.rectB[1])) + 1;
-    gl.depthMask(false);
-    drapedQuadRect(x0, z0, x1, z1,
-      TL.T.mode === 'copy' ? [0, 0.82, 0.83, 0.3] : [1, 1, 1, 0.25]);
-    gl.depthMask(true);
-  }
+  if (store.tool === 'tiles' && (E3.rectA || E3.brushPos)) drawPaint();
   if (E3.selA && E3.selB) {   // the selection's rectangle (Shift+drag from empty ground)
     gl.depthMask(false);
     drapedQuadRect(Math.min(E3.selA[0], E3.selB[0]), Math.min(E3.selA[1], E3.selB[1]),
@@ -609,6 +599,39 @@ function render() {
   const at = (x, z, y) => project([x / 8, y, z / 8], m, w, h);
   LABELS.place(at);
   CARD.follow(at);
+}
+
+// what the paint tool would put there: its picture, on the ground or at the copy's own heights, over whatever hides it
+let paintTex = null, paintN = 0;
+function drawPaint() {
+  const gl = E3.gl, L = E3.loc, g = TL.ghost(...(E3.rectB || E3.brushPos), E3.rectA, E3.rectB), T = TL.T.mode;
+  const line = T === 'pick' ? [1, 0.84, 0.04, 1] : T === 'clone' || T === 'copy' ? [0, 0.82, 0.83, 1] : [1, 1, 1, 1];
+  const y = (i, j) => (g.hm ? (g.hm[j * (g.w + 1) + i] + g.up) / 8 : heightAt(g.x + i, g.z + j)) + 0.1;
+  const v = [], put = (i, j) => v.push(g.x + i, y(i, j), g.z + j, 0, 1, 0, i / g.w, j / g.h);
+  for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) put(i + a, j + b);
+  if (T === 'clone' && TL.T.cloneSrc) { const [cx, cz] = TL.T.cloneSrc.map(Math.floor); drapedQuadRect(cx, cz, cx + 1, cz + 1, [0, 0.82, 0.83, 0.6]); }
+  if (g.canvas) {
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    if (paintN !== g.n) { if (paintTex) gl.deleteTexture(paintTex); paintTex = tex(g.canvas); paintN = g.n; }
+  } else gl.depthMask(false);
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STREAM_DRAW);
+  drawMesh({ vbo: b, n: v.length / 8 }, 0, 0, 0, 0, g.canvas ? [1, 1, 1, 0.85] : [line[0], line[1], line[2], 0.35], g.canvas ? paintTex : null, false);
+  gl.deleteBuffer(b);
+  gl.depthMask(true);
+  // its edge
+  const e = [], w = 0.07, side = (i0, j0, i1, j1) => {
+    const dx = j1 === j0 ? 0 : w, dz = j1 === j0 ? w : 0, p = [[i0, j0, -1], [i1, j1, -1], [i1, j1, 1], [i0, j0, -1], [i1, j1, 1], [i0, j0, 1]];
+    for (const [i, j, s] of p) e.push(g.x + i + dx * s, y(i, j) + 0.05, g.z + j + dz * s, 0, 1, 0, 0, 0);
+  };
+  for (let i = 0; i < g.w; i++) { side(i, 0, i + 1, 0); side(i, g.h, i + 1, g.h); }
+  for (let j = 0; j < g.h; j++) { side(0, j, 0, j + 1); side(g.w, j, g.w, j + 1); }
+  const b2 = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b2);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(e), gl.STREAM_DRAW);
+  drawMesh({ vbo: b2, n: e.length / 8 }, 0, 0, 0, 0, line, null, false);
+  gl.deleteBuffer(b2);
 }
 
 // what is being placed, under the pointer: see-through until it is put down
@@ -851,7 +874,7 @@ function input() {
       store.apply(() => { n = selectRect(a[0] * 8, a[1] * 8, b[0] * 8, b[1] * 8, true, store.view.layers.obj); }, 'select');
       STAGE.boxed(n);
     } else if (still && q.menu) {      // a right-click that did not turn the view
-      if (!P.stop() && store.tool === 'select') openFor(e.clientX, e.clientY, pick3(q.x0, q.y0), q.g && [q.g[0] * 8, q.g[1] * 8]);
+      if (!P.stop() && store.tool !== 'ai') openFor(e.clientX, e.clientY, store.tool === 'select' ? pick3(q.x0, q.y0) : null, q.g && [q.g[0] * 8, q.g[1] * 8]);
     } else if (still && q.place) {
       const g = inMap(q.g);
       if (g) P.placeAt(g[0] * 8, g[1] * 8);

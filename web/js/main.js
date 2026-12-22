@@ -10,6 +10,7 @@ import * as IM from './atlasimport.js';
 import * as PAD from './padoverlay.js';
 import * as INFO from './mapinfo.js';
 import { initUI, go, groundTool } from './ui.js';
+import { setTool } from './ground.js';
 import { clearSelection } from './items.js';
 import { duplicate, remove } from './card.js';
 import { brush, strokeActive } from './terrain.js';
@@ -28,7 +29,7 @@ function escape() {
   if (P.stop()) return;
   if (IM.pickActive()) IM.cancelPick();
   else if (store.sel) store.apply(() => clearSelection(), 'select');
-  else if (store.tool !== 'select') go('teams');
+  else setTool('select');
 }
 const tell = err => { if (err) store.say('⚠ ' + err); };
 
@@ -57,9 +58,9 @@ function keys() {
     else if ((k === 't' || k === 'b' || k === 'c') && store.mouse && store.tool === 'select') {      // where the pointer is
       P.stop();
       if (k === 'c') { go('crates'); tell(CAT.addZone(...store.mouse)); } else { go('teams'); tell(CAT.addTeam(...store.mouse)); }
-    } else if (k === 'v') go('teams');
-    else if (k === 'h') groundTool('height');
-    else if (k === 'p') groundTool('tiles');
+    } else if (k === 'v') setTool('select');
+    else if (k === 'h') groundTool('shape');
+    else if (k === 'p') groundTool('paint');
     else if ((k === '[' || k === ']') && store.tool === 'height' && !strokeActive()) {
       brush.radius = Math.max(1, Math.min(8, brush.radius + (k === ']' ? 0.5 : -0.5)));
       $('br-radius').value = brush.radius;

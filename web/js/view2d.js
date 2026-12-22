@@ -117,28 +117,17 @@ export function draw() {
     ctx.fillStyle = 'rgba(80,200,255,0.35)';
     for (const i of store.lvl.animTiles)
       ctx.fillRect((i % 64) * 8 + 2.5, (i >> 6) * 8 + 2.5, 3, 3);
-    const lw = 1.5 * px;
-    if (drag && drag.tile) {
-      const [a, b] = drag.tile;
-      const x0 = Math.min(a[0], b[0]) | 0, x1 = Math.max(a[0], b[0]) | 0;
-      const z0 = Math.min(a[1], b[1]) | 0, z1 = Math.max(a[1], b[1]) | 0;
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = lw;
-      ctx.strokeRect(x0 * 8, z0 * 8, (x1 - x0 + 1) * 8, (z1 - z0 + 1) * 8);
-    } else if (cursor && TL.T.mode === 'paste' && TL.T.clip) {
-      const c = TL.T.clip;
-      const x0 = Math.max(0, Math.min(64 - c.w, Math.round(cursor[0] / 8 - c.w / 2)));
-      const z0 = Math.max(0, Math.min(64 - c.h, Math.round(cursor[1] / 8 - c.h / 2)));
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = lw;
-      ctx.setLineDash([4 * px, 3 * px]);
-      ctx.strokeRect(x0 * 8, z0 * 8, c.w * 8, c.h * 8);
-      ctx.setLineDash([]);
-    } else if (cursor) {
-      const s = TL.T.size, h = (s - 1) / 2;
-      const x = Math.floor(cursor[0] / 8 - h) * 8, z = Math.floor(cursor[1] / 8 - h) * 8;
-      ctx.strokeStyle = TL.T.mode === 'pick' ? '#ffd60a'
-        : TL.T.mode === 'clone' ? '#00d2d3' : '#fff';
+    const lw = 1.5 * px, at = drag && drag.tile ? drag.tile[1] : cursor && cursor.map(v => v / 8);
+    if (at && !(drag && drag.paint)) {
+      const g = TL.ghost(...at, ...(drag && drag.tile || [])), r = [g.x * 8, g.z * 8, g.w * 8, g.h * 8];
+      ctx.globalAlpha = 0.85;
+      if (g.canvas) ctx.drawImage(g.canvas, ...r);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = TL.T.mode === 'pick' ? '#ffd60a' : TL.T.mode === 'clone' ? '#00d2d3' : '#fff';
       ctx.lineWidth = lw;
-      ctx.strokeRect(x, z, s * 8, s * 8);
+      if (g.hm) ctx.setLineDash([4 * px, 3 * px]);
+      ctx.strokeRect(...r);
+      ctx.setLineDash([]);
     }
     if (TL.T.cloneSrc) {
       ctx.strokeStyle = 'rgba(0,210,211,0.9)'; ctx.lineWidth = lw;
@@ -465,7 +454,7 @@ export function init2d(canvas) {
       store.apply(() => { n = selectRect(b[0], b[1], b[2], b[3], true, store.view.layers.obj); }, 'select');
       STAGE.boxed(n);
     } else if (!d.moved && d.button === 2) {
-      if (!P.stop() && store.tool === 'select') openFor(e.clientX, e.clientY, under(e, d.w), d.w);
+      if (!P.stop() && store.tool !== 'ai') openFor(e.clientX, e.clientY, store.tool === 'select' ? under(e, d.w) : null, d.w);
     } else if (!d.moved && d.place) P.placeAt(...d.w);
     else if (!d.moved && !d.button && store.tool === 'select') STAGE.clickGround(...d.w);
     draw();

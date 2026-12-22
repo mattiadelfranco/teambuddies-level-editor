@@ -70,67 +70,8 @@
 
     <section id="sec-ground" class="sec">
       <h2>Ground</h2>
-      <p class="lead" id="gr-lead"></p>
-      <div class="seg wide" id="gr-tool" role="group" aria-label="What to change">
-        <button data-tool="height">Shape</button><button data-tool="tiles">Paint</button>
-      </div>
-      <div id="gr-shape">
-        <div class="box">
-          <div class="chips" id="br-modes">
-            <button data-bm="raise" class="on">Raise</button>
-            <button data-bm="lower">Lower</button>
-            <button data-bm="flatten" title="Makes everything as high as where the drag starts">Flatten</button>
-            <button data-bm="smooth">Smooth</button>
-            <button data-bm="set">Set a height</button>
-          </div>
-          <label class="slide">Size <input id="br-radius" type="range" min="1" max="8" step="0.5" value="3"><output id="br-radiusv">3</output></label>
-          <label class="slide">Strength <input id="br-strength" type="range" min="1" max="16" value="4"><output id="br-strengthv">4</output></label>
-          <div class="field" id="br-valrow" hidden><label for="br-value">Height</label><input id="br-value" type="number" value="0" step="4"></div>
-          <label class="tick"><input id="br-snap" type="checkbox" checked> Keep to half-tile steps, like the game's maps</label>
-          <label class="tick"><input id="ly-hm" type="checkbox"> Colour the map by height</label>
-        </div>
-        <p class="hint">Made a wall or a cliff? <button class="link" data-go="advanced">Tell the computer players</button> they can't walk there.</p>
-      </div>
-      <div id="gr-paint">
-        <div class="box">
-          <div class="chips" id="tl-modes">
-            <button data-tm="paint" class="on" title="Hold Alt to pick a tile from the map">Brush</button>
-            <button data-tm="fill">Fill an area</button>
-            <button data-tm="pick">Pick from map</button>
-            <button data-tm="clone" title="Alt + click chooses another place to copy from">Copy as you paint</button>
-            <button data-tm="shade" title="Hold Alt to lighten">Darken</button>
-            <button data-tm="copy">Copy an area</button>
-            <button data-tm="paste">Paste it</button>
-          </div>
-          <p class="hint" id="tl-how"></p>
-          <label class="slide">Size <input id="tl-size" type="range" min="1" max="4" value="1"><output id="tl-sizev">1</output></label>
-          <label class="tick" id="tl-relrow" hidden><input id="tl-rel" type="checkbox" checked> Fit the copy to the height of the ground there</label>
-        </div>
-        <h3>This map's tiles</h3>
-        <canvas id="pl-atlas" width="512" height="128"></canvas>
-        <div class="line">
-          <canvas id="pl-stamp" width="48" height="48" title="The tile you paint with"></canvas>
-          <button id="pl-rot" class="pill">Turn</button>
-          <button id="pl-mir" class="pill">Flip</button>
-        </div>
-        <details>
-          <summary>Tiles from other maps</summary>
-          <p class="hint">A map can only show its own tiles, so the new one takes the place of one of yours. This can't be undone.</p>
-          <select id="im-level" aria-label="Map to take a tile from"></select>
-          <canvas id="im-atlas" width="512" height="128" style="display:none"></canvas>
-          <div class="line" id="im-ctl" style="display:none">
-            <canvas id="im-prev" width="64" height="64"></canvas>
-            <button id="im-go" class="pill" disabled>Take this tile…</button>
-          </div>
-          <div class="field"><label for="im-clut">Colours of that tile</label><select id="im-clut"><option value="-1">automatic</option></select></div>
-        </details>
-        <details>
-          <summary>Colours of the tile</summary>
-          <p class="hint">Automatic uses the colours this map gives the tile most often.</p>
-          <div class="field"><label for="pl-clut">Colour set</label><select id="pl-clut"><option value="-1">automatic</option></select></div>
-          <div id="pl-info" class="hint"></div>
-        </details>
-      </div>
+      <p class="lead">Pick a tool in the bar under the map. With Move, or with Space held, dragging moves the map as usual.</p>
+      <p class="hint">Made a wall or a cliff? <button class="link" data-go="advanced">Tell the computer players</button> they can't walk there.</p>
       <div class="box">
         <h3>Make the map smaller</h3>
         <p class="hint">Draw the part to keep. What stands outside is taken away; teams and crate zones come inside.</p>
@@ -209,6 +150,49 @@
       </div>
       <div id="placebar-team" role="group" aria-label="Team"></div>
       <button id="placebar-stop" class="pill main"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Stop <kbd>Esc</kbd></button>
+    </div>
+    <button id="panel-fold" aria-controls="panel"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div id="groundbar" hidden>
+      <div id="gb-tiles" class="gb-box" role="group" aria-label="Tiles" hidden>
+        <header><h3>This map's tiles</h3><button class="round" id="gb-tiles-x" aria-label="Close the tiles"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+        <canvas id="pl-atlas" width="512" height="128"></canvas>
+        <details>
+          <summary>Tiles from other maps</summary>
+          <p class="hint">A map can only show its own tiles, so the new one takes the place of one of yours. This can't be undone.</p>
+          <select id="im-level" aria-label="Map to take a tile from"></select>
+          <canvas id="im-atlas" width="512" height="128" style="display:none"></canvas>
+          <div class="line" id="im-ctl" style="display:none">
+            <canvas id="im-prev" width="64" height="64"></canvas>
+            <button id="im-go" class="pill" disabled>Take this tile…</button>
+          </div>
+          <div class="field"><label for="im-clut">Colours of that tile</label><select id="im-clut"><option value="-1">automatic</option></select></div>
+        </details>
+        <details>
+          <summary>Colours of the tile</summary>
+          <p class="hint">Automatic uses the colours this map gives the tile most often.</p>
+          <div class="field"><label for="pl-clut">Colour set</label><select id="pl-clut"><option value="-1">automatic</option></select></div>
+          <div id="pl-info" class="hint"></div>
+        </details>
+      </div>
+      <div id="gb-opts" class="gb-box" hidden>
+        <p id="gb-how" role="status"></p>
+        <div class="gb-row" id="gb-shape">
+          <label class="slide">Size <input id="br-radius" type="range" min="1" max="8" step="0.5" value="3"><output id="br-radiusv">3</output></label>
+          <label class="slide" id="br-strow">Strength <input id="br-strength" type="range" min="1" max="16" value="4"><output id="br-strengthv">4</output></label>
+          <label id="br-valrow">Height <input id="br-value" type="number" value="0" step="4"></label>
+          <label class="tick" title="Heights go up and down by half a tile, like in the game's maps"><input id="br-snap" type="checkbox" checked> Half-tile steps</label>
+          <label class="tick"><input id="ly-hm" type="checkbox"> Colour by height</label>
+        </div>
+        <div class="gb-row" id="gb-paint">
+          <span id="gb-stamp"><button id="pl-open" aria-expanded="false" aria-controls="gb-tiles"><canvas id="pl-stamp" width="48" height="48"></canvas>Choose a tile</button>
+          <button id="pl-rot" class="pill">Turn</button>
+          <button id="pl-mir" class="pill">Flip</button></span>
+          <label class="slide" id="tl-sizerow">Size <input id="tl-size" type="range" min="1" max="4" value="1"><output id="tl-sizev">1</output></label>
+          <button id="tl-again" class="pill">Copy from another place</button>
+          <label class="tick" id="tl-relrow"><input id="tl-rel" type="checkbox" checked> Fit the copy to the height of the ground there</label>
+        </div>
+      </div>
+      <div id="gb-tools" class="gb-box" role="toolbar" aria-label="Ground tools"></div>
     </div>
     <section id="card" aria-label="Settings of what is selected" hidden></section>
     <svg id="card-arrow" width="16" height="22" hidden aria-hidden="true"><path d="M16 0L1 11l15 11z"/></svg>
