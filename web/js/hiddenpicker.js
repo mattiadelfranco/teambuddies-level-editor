@@ -56,7 +56,7 @@ export function chooseHidden(title, i) {
     c.setAttribute('aria-pressed', String(same(+c.dataset.which)));
   });
   const from = w => (w >= OWN_TOY ? 'Always this, whatever crates build.' : hiddenSource(w).toy === null
-    ? 'What it is gets chosen before each battle, on the TOYS row of BATTLE SELECT.' : `It is ${lower(pileBuilds(hiddenSource(w)))}.`);
+    ? 'What it is depends on the battle\'s toys: this map\'s, unless the host picks others.' : `It is ${lower(pileBuilds(hiddenSource(w)))}.`);
   function preview() {
     side.replaceChildren();
     const name = hiddenWeapon(picked), go = el('div', 'pk-go'), use = el('button', 'pill main', 'Use it');
