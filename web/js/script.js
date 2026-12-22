@@ -242,7 +242,7 @@ export function describe(m, ctx) {
   // the zones that act by themselves, without a rule
   const effects = () => sensors.map(({ r, ri }, i) => {
     const s = info[i], v = num(`records.${ri}.strength`, r.strength);
-    if (r.mode === 2) return { ri, text: `${zoneOf(s)} changes the health of ${esc(who(r))}: strength ${v} <span class="hint">(above 0 it hurts)</span>` };
+    if (r.mode === 2) return { ri, text: `${zoneOf(s)} changes the health of ${esc(who(r))}: strength ${v} <span class="hint">(health a second: below 0 it hurts, above 0 it heals)</span>` };
     if (r.mode === 3) return { ri, text: `${zoneOf(s)} has its own temperature for ${esc(who(r))}: ${v} <span class="hint">(-80 freezes)</span>` };
     return null;
   }).filter(Boolean);

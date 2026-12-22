@@ -222,7 +222,8 @@ export const THEN = {
   },
 };
 export const ZONES = {
-  hurts: { label: 'A zone that hurts', places: [{ say: 'the zone that hurts' }], make: (m, [p]) => zoneAt(m, 2, p, { strength: 5 }) },
+  hurts: { label: 'A zone that hurts', places: [{ say: 'the zone that hurts' }], make: (m, [p]) => zoneAt(m, 2, p, { strength: -5 }) },
+  heals: { label: 'A zone that heals', places: [{ say: 'the zone that heals' }], make: (m, [p]) => zoneAt(m, 2, p, { strength: 5 }) },
   freezes: { label: 'A zone that freezes', places: [{ say: 'the zone that freezes' }], make: (m, [p]) => zoneAt(m, 3, p, { strength: -80 }) },
 };
 export function ruleFrom(when, then) {

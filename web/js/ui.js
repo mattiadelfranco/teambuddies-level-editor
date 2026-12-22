@@ -369,7 +369,9 @@ function nearestObject(x, z) {
   let label = best.lbl;
   if (/^BSE/i.test(label)) {
     const o = It.owner(best);
-    label = o && o.base.i === best.i ? `Team ${o.team + 1}'s base` : 'a base without a team';
+    // a Death Match and Domination deal the bases out anew at each battle (ENG 8006eb4c): there a base has only a number
+    const dealt = store.msn && (store.msn.mode === 1 || store.msn.mode === 3);
+    label = !o || o.base.i !== best.i ? 'a base without a team' : dealt ? 'base ' + (o.team + 1) : `Team ${o.team + 1}'s base`;
   }
   return { label, at: { x: best.x, z: best.z }, far: bd > 24 ? Math.round(bd / 8) : 0 };
 }
@@ -402,7 +404,9 @@ function renderMission() {
   const goals = d.goals.map(g => card(`${tools(g.ri)}<b class="ms-${g.kind}">${g.title}</b>${g.when.length ? ' when ' + g.when.join(' and ') : ''}${note(g.notes)}`));
   const rules = d.rules.map(r => card(`${tools(r.ri)}<span class="ms-n">${r.n + 1}</span> <b class="ms-when">${r.when.length ? 'When' : 'At once'}</b> ${r.when.join(' and ')}`
     + `<br><b class="ms-when">Then</b> ${r.then.join(', ') || 'nothing'}${note(r.notes)}`));
-  R.innerHTML = '<h4>Goals</h4>' + (goals.join('') || '<div class="hint">None: the game uses its own.</div>') + addGoal()
+  const dealt = msn.mode === 1 || msn.mode === 3
+    ? '<div class="hint">In this type of battle the game deals the bases out to the teams anew each time: base 1 is not always Team 1\'s.</div>' : '';
+  R.innerHTML = dealt + '<h4>Goals</h4>' + (goals.join('') || '<div class="hint">None: the game uses its own.</div>') + addGoal()
     + '<h4>What happens during the battle</h4>' + (rules.join('') || '<div class="hint">Nothing special.</div>') + addRule()
     + '<h4>Zones that act by themselves</h4>' + d.effects.map(x => card(tools(x.ri, false) + x.text)).join('') + addZone()
     + '<h4>Setup</h4>' + d.setup.map(x => card(x)).join('')

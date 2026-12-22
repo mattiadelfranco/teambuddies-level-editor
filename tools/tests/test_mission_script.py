@@ -179,7 +179,7 @@ class TemplatesTest(WordsTest):
             out[name] = [x, back];
           }
           console.log(JSON.stringify(out))""")
-        self.assertEqual(len(d), 17)
+        self.assertEqual(len(d), 18)
         for name, (added, back) in d.items():
             with self.subTest(name):
                 tb_mission.from_model(added, EMPTY)
