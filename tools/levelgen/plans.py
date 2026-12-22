@@ -1,0 +1,102 @@
+"""A plan read from a file, checked before anything is built: whoever wrote it, a person or an AI, gets told in words
+what is wrong. The format is in docs/LEVELGEN.md."""
+from .design import IDEAS
+from .kit import WORLDS
+from .objectives import GOALS
+
+KINDS = ("hill", "plateau", "hollow", "patch", "water")
+SHAPES = ("round", "square", "blob", "ring", "way", "outline")
+KNOWN = {"name", "goal", "world", "textures", "teams", "symmetry", "seed", "idea", "ground", "rim", "regions", "landmark",
+         "bases", "crates", "points", "furniture", "flowers", "props"}
+
+
+def _number(v, low, high, what):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not low <= v <= high:
+        raise ValueError(f"plan: {what} must be a number from {low} to {high}, not {v!r}")
+    return v
+
+
+def _place(p, what, more=0):
+    if not isinstance(p, (list, tuple)) or len(p) != 2 + more:
+        raise ValueError(f"plan: {what} must be [x, z{', radius' * more}], not {p!r}")
+    for v in p:
+        _number(v, 0, 64, what)
+
+
+def _places(plan, key, least=0):
+    v = plan.get(key, [])
+    if not isinstance(v, list) or len(v) < least:
+        raise ValueError(f"plan: {key} must be a list of at least {least} places")
+    for p in v:
+        _place(p, f"a place in {key}")
+
+
+def _region(s, i):
+    what = f"region {i + 1}"
+    if not isinstance(s, dict) or s.get("kind") not in KINDS:
+        raise ValueError(f"plan: {what} needs a kind: {', '.join(KINDS)}")
+    shape = s.get("shape", "blob")
+    if shape not in SHAPES:
+        raise ValueError(f"plan: {what} has the shape {shape!r}: one of {', '.join(SHAPES)}")
+    if shape == "way":
+        if not isinstance(s.get("points"), list) or len(s["points"]) < 2:
+            raise ValueError(f"plan: {what}, a way, needs at least 2 points")
+        for p in s["points"]:
+            _place(p, f"a point of {what}")
+        _number(s.get("width", 3), 1, 20, f"the width of {what}")
+    elif shape == "outline":
+        _number(s.get("pick", 0), 0, 1, f"the pick of {what}")
+    else:
+        _place(s.get("at"), f"the middle (at) of {what}")
+        size = s.get("size")
+        if not isinstance(size, (list, tuple)) or len(size) != 2:
+            raise ValueError(f"plan: {what} needs a size [width, depth]")
+        for v in size:
+            _number(v, 2, 90, f"the size of {what}")
+        if shape == "ring":
+            _number(s.get("hole"), 1, 88, f"the hole of {what}")
+    for g in s.get("gaps", []):
+        _place(g, f"a gap of {what}", 1)
+
+
+def check(plan):
+    """the plan with what it leaves out filled in; ValueError says what is wrong"""
+    if not isinstance(plan, dict):
+        raise ValueError("plan: not a JSON object")
+    odd = sorted(set(plan) - KNOWN)
+    if odd:
+        raise ValueError(f"plan: unknown {', '.join(odd)}; it can have {', '.join(sorted(KNOWN))}")
+    plan = {"goal": "deathmatch", "teams": 4, "symmetry": 2, "seed": 0, **plan}
+    if plan.get("world") not in [w.name for w in WORLDS]:
+        raise ValueError(f"plan: world must be one of {', '.join(w.name for w in WORLDS)}")
+    if plan["goal"] not in GOALS:
+        raise ValueError(f"plan: goal must be one of {', '.join(GOALS)}")
+    if plan["teams"] not in (2, 3, 4):
+        raise ValueError("plan: teams must be 2, 3 or 4")
+    if plan["symmetry"] not in (1, 2, 4):
+        raise ValueError("plan: symmetry must be 1 (none), 2 (half turn) or 4 (quarter turns)")
+    if plan.get("idea") and plan["idea"] not in IDEAS:
+        raise ValueError(f"plan: idea must be one of {', '.join(IDEAS)}")
+    _number(plan["seed"], 0, 2 ** 31, "seed")
+    if not isinstance(plan.get("regions", []), list):
+        raise ValueError("plan: regions must be a list")
+    for i, s in enumerate(plan.get("regions", [])):
+        _region(s, i)
+    _places(plan, "bases", 1)
+    _places(plan, "crates")
+    _places(plan, "points")
+    if len(plan["bases"]) * plan["symmetry"] != plan["teams"]:
+        raise ValueError(f"plan: {len(plan['bases'])} bases with symmetry {plan['symmetry']} make "
+                         f"{len(plan['bases']) * plan['symmetry']} teams, not {plan['teams']}")
+    if plan["goal"] != "bombball" and not plan.get("crates"):
+        raise ValueError("plan: crates needs at least one place")
+    if plan["goal"] == "domination" and not plan.get("points"):
+        raise ValueError("plan: Domination needs points, the flags to take")
+    rim = plan.get("rim")
+    if rim:
+        _number(rim.get("depth", 4), 1, 12, "the rim's depth")
+        for g in rim.get("gaps", []):
+            _place(g, "a gap of the rim", 1)
+    for key, high in (("furniture", .6), ("flowers", .3), ("props", 80), ("ground", 5)):
+        _number(plan.get(key, 0), 0, high, key)
+    return plan

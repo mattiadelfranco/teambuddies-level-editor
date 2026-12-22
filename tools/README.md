@@ -71,6 +71,11 @@ the same (`POST /api/export_tbmap`); with `TB_PORT_MAPS=<the game's maps folder>
 straight there. Mission settings kept outside the level's files (the story missions' crate recipes, team count) and the
 engine patch's turret teams do not travel in a package.
 
+## tb_levelgen.py — new levels in the game's style
+
+Learns the style from the disc's levels, designs a level or builds a plan, checks it and writes a `.tbmap`:
+[docs/LEVELGEN.md](../docs/LEVELGEN.md). The code is in `tools/levelgen/`.
+
 ## For the PC port's launcher: prepare.py, package_release.py
 
 The PC port's launcher downloads the editor (a release asset of this repository: `teambuddies-editor-<version>-<system>.zip`,

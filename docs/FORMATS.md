@@ -306,9 +306,12 @@ calibration predated the exact tile-array offset fix and is obsolete.
   after applying the delta-derived affine you must flip the sampled cell
   vertically or every sprite renders mirrored (absolute proof: the pads'
   painted arrows must all point toward the pad center).
-  ⚠️ The engine reserves **32 bytes per tile** in memory (28 used → 16 KB of
-  padding), so the animation queue starts at `tiles_start + 64*64*32 = +131072`,
-  not right after the file records.
+  The vertex colours are 80 80 80 00 on every tile of every level. The flag is 3 when
+  `|h(NW) - h(SE)| > |h(NE) - h(SW)|`, else 0 (98.7 to 99.7% of the tiles of the levels compared).
+- **Surface map**: the 16 KB after the 4096 tiles (`tiles_start + 114688`), 128×128 bytes, a half-tile
+  each, rows from the south (the .PTH's go from the north): 1 ice, 2 snow or sand, 3 water, 4 lava, 5 mud,
+  7 poison, 0 anything else. The .PTH's low half byte is the same. The animation queue follows it, at
+  `tiles_start + 131072`.
 - **A pad's picture** is the 2×2 tiles centred on its s0 record (the coloured
   square with its arrows) plus one animation entry of type 1 per tile, each with
   frames of its own (the game recolours the frames for the team). Nothing in the
@@ -323,6 +326,7 @@ calibration predated the exact tile-array offset fix and is obsolete.
   `u16 n_desc` + `n_desc * 16-byte` descriptors whose field 0 is a **tile index**
   (`z*64 + x`). The animated pad arrows are 4 descriptors over the pad's center;
   moving a pad remaps them (`editor_server._repaint_pad`).
+  Which tiles move goes by their picture: all the tiles with one move, with the same frames, turned with the tile.
 
 The tile array starts at an **exact, fully sequential offset** — there is no
 mystery gap:
