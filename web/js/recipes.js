@@ -112,8 +112,8 @@ export function render() {
   tab.replaceChildren();
   const seg = div('seg');
   for (const [label, on, set, tip] of [
-    ['Host picks', !own, () => { last[store.entry] = own; change(null); }, 'The host chooses on the TOYS row of BATTLE SELECT'],
-    ['This map\'s own', !!own, () => change((last[store.entry] || store.cat.toySets[0].pairs).map(p => p.slice())), 'Always these, whatever the TOYS row says'],
+    ['The host\'s toys', !own, () => { last[store.entry] = own; change(null); }, 'The host picks them before each battle'],
+    ['This map\'s toys', !!own, () => change((last[store.entry] || store.cat.toySets[0].pairs).map(p => p.slice())), 'Always these, whatever the host picks'],
   ]) {
     const b = document.createElement('button');
     b.textContent = label;
@@ -125,11 +125,12 @@ export function render() {
   }
   tab.append(seg);
   if (!own) {
-    tab.append(div('hint', 'What the crates turn into is chosen before each battle, on the TOYS row of BATTLE SELECT. '
-      + 'Pick “This map\'s own” to decide it here, pile by pile.'
+    tab.append(div('hint', 'The host picks the toys before each battle, on the TOYS row. '
+      + 'Choose “This map\'s toys” to decide them here, pile by pile.'
       + (cfg.port ? '' : ' (In an ISO\'s story mission, the mission\'s recipes stay as they are on the disc.)')));
     return;
   }
+  tab.append(div('hint', 'This map always gives these toys. The host can still pick others on the TOYS row, but here the pick changes nothing.'));
   const from = div('rc-from', '<span>Start from</span>');
   from.append(startFrom());
   tab.append(from);
