@@ -70,7 +70,7 @@
 
     <section id="sec-ground" class="sec">
       <h2>Ground</h2>
-      <p class="lead">Pick a tool in the bar under the map. With Move, or with Space held, dragging moves the map as usual.</p>
+      <p class="lead">Pick a tool at the right of the map. With Move, or with Space held, dragging moves the map as usual.</p>
       <p class="hint">Made a wall or a cliff? <button class="link" data-go="advanced">Tell the computer players</button> they can't walk there.</p>
       <div class="box">
         <h3>Make the map smaller</h3>
@@ -153,9 +153,28 @@
     </div>
     <button id="panel-fold" aria-controls="panel"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div id="groundbar" hidden>
-      <div id="gb-tiles" class="gb-box" role="group" aria-label="Tiles" hidden>
-        <header><h3>This map's tiles</h3><button class="round" id="gb-tiles-x" aria-label="Close the tiles"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
-        <canvas id="pl-atlas" width="512" height="128"></canvas>
+      <section id="gb-card" aria-label="Settings of the tool" hidden>
+        <header><h3 id="gb-name"></h3><button class="round" id="gb-x" title="Put the tool down (Esc)" aria-label="Put the tool down"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+        <p id="gb-how" role="status"></p>
+        <div id="gb-shape">
+          <label class="slide">Size <input id="br-radius" type="range" min="1" max="8" step="0.5" value="3"><output id="br-radiusv">3</output></label>
+          <label class="slide" id="br-strow">Strength <input id="br-strength" type="range" min="1" max="16" value="4"><output id="br-strengthv">4</output></label>
+          <label class="slide" id="br-valrow">Height <input id="br-value" type="number" value="0" step="4"></label>
+          <label class="tick" id="br-snaprow"><input id="br-snap" type="checkbox" checked> Half-tile steps, like the game's maps</label>
+          <label class="tick"><input id="ly-hm" type="checkbox"> Colour the map by height</label>
+        </div>
+        <div id="gb-tiles">
+          <div class="gb-now" id="gb-stamp">
+            <canvas id="pl-stamp" width="48" height="48"></canvas>
+            <button id="pl-rot"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5M19.4 10a8 8 0 1 0 .4 5"/></svg>Turn</button>
+            <button id="pl-mir"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8.5 7L3 17h5.5zM15.5 7L21 17h-5.5z"/></svg>Flip</button>
+          </div>
+          <canvas id="pl-atlas" width="256" height="256" title="This map's tiles"></canvas>
+        </div>
+        <label class="slide" id="tl-sizerow">Size <input id="tl-size" type="range" min="1" max="4" value="1"><output id="tl-sizev">1</output></label>
+        <button id="tl-again" class="pill">Copy from another place</button>
+        <label class="tick" id="tl-relrow"><input id="tl-rel" type="checkbox" checked> Fit the copy to the height of the ground there</label>
+        <div id="gb-more">
         <details>
           <summary>Tiles from other maps</summary>
           <p class="hint">A map can only show its own tiles, so the new one takes the place of one of yours. This can't be undone.</p>
@@ -173,26 +192,9 @@
           <div class="field"><label for="pl-clut">Colour set</label><select id="pl-clut"><option value="-1">automatic</option></select></div>
           <div id="pl-info" class="hint"></div>
         </details>
-      </div>
-      <div id="gb-opts" class="gb-box" hidden>
-        <p id="gb-how" role="status"></p>
-        <div class="gb-row" id="gb-shape">
-          <label class="slide">Size <input id="br-radius" type="range" min="1" max="8" step="0.5" value="3"><output id="br-radiusv">3</output></label>
-          <label class="slide" id="br-strow">Strength <input id="br-strength" type="range" min="1" max="16" value="4"><output id="br-strengthv">4</output></label>
-          <label id="br-valrow">Height <input id="br-value" type="number" value="0" step="4"></label>
-          <label class="tick" title="Heights go up and down by half a tile, like in the game's maps"><input id="br-snap" type="checkbox" checked> Half-tile steps</label>
-          <label class="tick"><input id="ly-hm" type="checkbox"> Colour by height</label>
         </div>
-        <div class="gb-row" id="gb-paint">
-          <span id="gb-stamp"><button id="pl-open" aria-expanded="false" aria-controls="gb-tiles"><canvas id="pl-stamp" width="48" height="48"></canvas>Choose a tile</button>
-          <button id="pl-rot" class="pill">Turn</button>
-          <button id="pl-mir" class="pill">Flip</button></span>
-          <label class="slide" id="tl-sizerow">Size <input id="tl-size" type="range" min="1" max="4" value="1"><output id="tl-sizev">1</output></label>
-          <button id="tl-again" class="pill">Copy from another place</button>
-          <label class="tick" id="tl-relrow"><input id="tl-rel" type="checkbox" checked> Fit the copy to the height of the ground there</label>
-        </div>
-      </div>
-      <div id="gb-tools" class="gb-box" role="toolbar" aria-label="Ground tools"></div>
+      </section>
+      <div id="gb-tools" role="toolbar" aria-label="Ground tools" aria-orientation="vertical"></div>
     </div>
     <section id="card" aria-label="Settings of what is selected" hidden></section>
     <svg id="card-arrow" width="16" height="22" hidden aria-hidden="true"><path d="M16 0L1 11l15 11z"/></svg>

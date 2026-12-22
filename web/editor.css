@@ -277,38 +277,43 @@ body[data-view='2d'] :is(#orbit, #orbit-say) { display: none; }
 .folded #panel { display: none; }
 .folded #panel-fold svg { transform: scaleX(-1); }
 
-/* ---- the ground's tools, under the map (ground.js) ---- */
-#viewport { container: map / inline-size; }
-#groundbar { position: absolute; left: 14px; right: 14px; bottom: 14px; max-height: calc(100% - 28px); z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-  gap: 8px; pointer-events: none; }
-.gb-box { pointer-events: auto; background: #1b1c22f2; border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 8px 28px #0008; }
-#gb-tools { display: flex; flex-wrap: wrap; justify-content: center; flex: none; padding: 4px 10px; border-radius: 28px; }
-.gb-set { display: flex; padding: 0 4px; }
-.gb-set + .gb-set { border-left: 1px solid var(--line); }
-.gb-set button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 42px; padding: 4px 5px 3px; border-color: transparent; border-radius: 14px; background: none; font-size: 10.5px; line-height: 1.2; white-space: nowrap; }
-.gb-set button[aria-pressed=true] { background: var(--y); color: #1b1706; font-weight: 600; }
-#gb-opts, #gb-tiles { max-width: calc(100% - 300px); }
-#gb-opts { flex: none; padding: 5px 18px; border-color: var(--y); border-radius: 22px; }
-#gb-how { margin: 0; text-align: center; font-size: 12.5px; }
-.gb-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 14px; font-size: 12.5px; }
-.gb-row .slide { grid-template-columns: auto 90px 20px; margin: 3px 0; font-size: 12.5px; }
-.gb-row .pill { padding: 3px 11px; }
-.gb-row input[type=number] { padding: 2px 6px; }
-.gb-row .tick { align-items: center; margin: 4px 0; }
-.gb-row .tick input { margin: 0; }
-#gb-stamp { display: flex; align-items: center; gap: 6px; }
-#pl-open { display: flex; align-items: center; gap: 7px; padding: 2px 11px 2px 4px; border-radius: 99px; }
-#pl-open[aria-expanded=true] { border-color: var(--y); }
-#pl-open #pl-stamp { width: 24px; height: 24px; border-radius: 50%; }
-#gb-tiles { width: 560px; min-height: 0; overflow-y: auto; padding: 6px 12px 10px; }
-#gb-tiles header { display: flex; align-items: center; justify-content: space-between; }
-#gb-tiles h3 { margin: 0; }
-#gb-tiles details { margin: 6px 0; }
-@container map (max-width: 1000px) {      /* no room beside them: the disc and the small map go above the tools */
-  #groundbar:not([hidden]) ~ :is(#nav3d, #minimap) { bottom: calc(var(--bar, 0px) + 22px); }
+/* ---- the ground's tools, at the right of the map, and the settings of the one in hand (ground.js) ---- */
+#groundbar { position: absolute; right: 14px; top: 14px; bottom: 178px; width: 330px; z-index: 5; pointer-events: none; }
+body[data-view='2d'] #groundbar { bottom: 14px; }
+#gb-tools, #gb-card { pointer-events: auto; background: #1b1c22f5; border: 1px solid var(--edge); box-shadow: 0 10px 32px #0009; }
+#gb-tools { position: absolute; right: 0; top: 0; display: flex; flex-direction: column; padding: 5px; border-radius: 18px; }
+.gb-set { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.gb-set + .gb-set { margin-top: 4px; padding-top: 3px; border-top: 1px solid var(--line); }
+.gb-set > span { font-size: 11px; line-height: 15px; color: var(--dim); }
+.gb-set button { position: relative; display: grid; place-items: center; width: 40px; height: 35px; padding: 0; border: 0; border-radius: 12px; background: none; color: #d5d7de; }
+.gb-set button:hover:not(:disabled) { background: #2c2e37; color: #fff; }
+.gb-set button[aria-pressed=true], .gb-set button[aria-pressed=true]:hover { background: var(--y); color: #1b1706; }
+.ic-body { fill: currentColor; stroke: none; opacity: .5; }
+.gb-set button::after { content: attr(data-say); position: absolute; right: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 4px 10px; border-radius: 8px; background: #000d; color: #fff; font-size: 13px; font-weight: 500;
+  white-space: nowrap; opacity: 0; pointer-events: none; z-index: 2; }
+.gb-set button:is(:hover, :focus-visible)::after { opacity: 1; }
+.gb-set button[aria-pressed=true]::after { display: none; }
+#gb-card { position: absolute; right: 62px; top: 0; width: 256px; max-height: 100%; overflow-y: auto; padding: 8px 14px 12px; border-radius: 16px; transition: opacity .12s; }
+#gb-card > header { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
+#gb-card h3 { margin: 0; font-size: 16px; }
+#gb-how { margin: 0 0 8px; color: var(--dim); font-size: 13px; }
+#gb-card .slide { grid-template-columns: 58px 1fr 22px; }
+#gb-card .tick { margin: 7px 0; font-size: 13px; }
+#gb-card details { margin: 4px 0; font-size: 13px; }
+.gb-now { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gb-now button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 99px; }
+#gb-tiles canvas { border-radius: 9px; }
+#pl-atlas { display: block; }
+#groundbar.busy #gb-card { opacity: .15; pointer-events: none; }
+#viewport:has(#groundbar:not([hidden])) #guide { display: none; }
+@media (max-height: 810px) {      /* two columns */
+  .gb-set { display: grid; grid-template-columns: 40px 40px; }
+  .gb-set > span { grid-column: 1 / -1; text-align: center; }
+  .gb-set:first-child button { grid-column: 1 / -1; width: 100%; }
+  #groundbar { width: 374px; }
+  #gb-card { right: 104px; }
+  .gb-set button:nth-of-type(odd)::after { right: calc(100% + 12px); }
 }
-#viewport:has(#gb-opts:not([hidden])) #guide { display: none; }
-#groundbar:not([hidden]) ~ #toast { bottom: auto; top: 14px; }
 
 /* ---- first map, ready to play, messages ---- */
 #guide { position: absolute; right: 14px; top: 12px; width: 268px; z-index: 5; padding: 10px 14px 12px; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 8px 28px #0008; }

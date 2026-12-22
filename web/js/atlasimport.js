@@ -107,7 +107,6 @@ async function startPick() {
   const info = await (await fetch('/api/tileinfo/' + store.entry)).json();
   IM.pick = { anim: new Set(info.cellAnim) };
   $('im-go').textContent = 'Cancel';
-  store.say('Now click, among this map’s tiles, the one it takes the place of. Green ones are free; a number says how many places use one.');
   store.emit('palette');
 }
 
@@ -118,14 +117,14 @@ export function cancelPick() {
   store.emit('palette');
 }
 
-// overlay painted by drawPalette (ui.js) while picking a destination
-export function drawOverlay(x) {
+// overlay painted by drawPalette (ground.js), with `across` tiles in a row, while picking a destination
+export function drawOverlay(x, across) {
   if (!IM.pick) return;
   const cols = TL.cellsX(), rows = TL.T.atlas.h >> 6;
   const counts = liveCellCounts();
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'bold 11px sans-serif';
   for (let cell = 0; cell < cols * rows; cell++) {
-    const px = (cell % cols) * 32, py = (cell / cols | 0) * 32;
+    const px = (cell % across) * 32, py = (cell / across | 0) * 32;
     const n = counts.get(cell) || 0, anim = IM.pick.anim.has(cell);
     if (!n && !anim) {
       x.strokeStyle = '#2ed573'; x.lineWidth = 2;
