@@ -13,7 +13,7 @@ const $ = id => document.getElementById(id);
 // the bar: tool is store.tool, mode the brush's (terrain.js) or the paint's (tiles.js)
 const TOOLS = [
   ['', [
-    { id: 'move', tool: 'select', label: 'Move the map', key: 'V', body: '', icon: 'M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5' }]],
+    { id: 'move', tool: 'select', label: 'Move the map', how: 'Drag to move over the map. Click a thing to change it.', body: '', icon: 'M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5' }]],
   ['Shape', [
     { id: 'raise', tool: 'height', label: 'Raise', how: 'Drag on the map to raise it. Hold Alt to lower.', body: 'M2.5 20.5c4.5 0 5-7 9.5-7s5 7 9.5 7z', icon: 'M12 10V3M8.5 6.5L12 3l3.5 3.5' },
     { id: 'lower', tool: 'height', label: 'Lower', how: 'Drag on the map to lower it. Hold Alt to raise.', body: 'M2.5 12.5h3.5c3 0 3 6 6 6s3-6 6-6h3.5v8h-19z', icon: 'M12 3v9.5M8.5 9L12 12.5 15.5 9' },
@@ -21,14 +21,14 @@ const TOOLS = [
     { id: 'smooth', tool: 'height', label: 'Smooth', how: 'Drag over steps and bumps to soften them.', body: 'M2.5 20.5v-4c5 0 5-6 9.5-6s4.5 6 9.5 6v4z', icon: 'M2.5 11.5c5 0 5-6 9.5-6s4.5 6 9.5 6' },
     { id: 'set', tool: 'height', label: 'Set a height', how: 'Drag: everything gets the height written here.', body: 'M2.5 20.5v-10h11v10z', icon: 'M2.5 10.5h11M18.5 10.5v10M16.5 10.5h4M16.5 20.5h4' }]],
   ['Paint', [
-    { id: 'paint', tool: 'tiles', label: 'Brush', how: 'Drag on the map to paint with this tile. Alt + click takes a tile from the map.', body: 'M10.5 13.5c-3-.5-4.5 1-4.5 3S4.5 20 3 20.5c4 1.5 9.5 .5 9.5-4.5z', icon: 'M20.5 3.5l-8.5 9-1.5 1 2 2.5 1-1.5 8-10z' },
-    { id: 'fill', tool: 'tiles', label: 'Fill an area', how: 'Drag a rectangle: it fills with this tile.', body: 'M4 4h16v16H4z', icon: 'M4 4h16v16H4zM4 12.5L12.5 4M4 20L20 4M11.5 20l8.5-8.5' },
+    { id: 'paint', tool: 'tiles', label: 'Brush', how: 'Drag on the map to paint with the tile you chose. Alt + click takes a tile from the map.', body: 'M10.5 13.5c-3-.5-4.5 1-4.5 3S4.5 20 3 20.5c4 1.5 9.5 .5 9.5-4.5z', icon: 'M20.5 3.5l-8.5 9-1.5 1 2 2.5 1-1.5 8-10z' },
+    { id: 'fill', tool: 'tiles', label: 'Fill an area', how: 'Drag a rectangle: it fills with the tile you chose.', body: 'M4 4h16v16H4z', icon: 'M4 4h16v16H4zM4 12.5L12.5 4M4 20L20 4M11.5 20l8.5-8.5' },
     { id: 'pick', tool: 'tiles', label: 'Pick a tile', how: 'Click the map: you paint with the tile that is there.', body: 'M12.5 8.5l3 3L8 19H5v-3z', icon: 'M11 7l6 6M12.5 8.5L5 16v3h3l7.5-7.5M14 8l3.5-3.5a1.8 1.8 0 0 1 2.5 2.5L16.5 10.5' },
     { id: 'shade', tool: 'tiles', label: 'Darken', how: 'Drag on the map to make it darker. Hold Alt for lighter.', body: 'M12 3.5a8.5 8.5 0 0 1 0 17z', icon: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 3.5v17' }]],
   ['Copy', [
     { id: 'copy', tool: 'tiles', label: 'Copy an area', how: 'Drag a rectangle around the part to copy, ground shape included.', body: 'M9 9h11.5v11.5H9z', icon: 'M9 9h11.5v11.5H9zM5.5 15H3.5V3.5H15v2' },
     { id: 'paste', tool: 'tiles', label: 'Paste', how: 'Click where the copy goes, as many times as you like.', body: 'M8.5 11h7v6h-7z', icon: 'M8.5 5H5v15.5h14V5h-3.5M8.5 3h7v4h-7z' },
-    { id: 'clone', tool: 'tiles', label: 'Copy as you paint', how: '', body: 'M12.5 12.5h8v8h-8z', icon: 'M3.5 3.5h8v8h-8zM12.5 12.5h8v8h-8zM7.5 14.5V18H10M8.5 16.5L10 18l-1.5 1.5' }]],
+    { id: 'clone', tool: 'tiles', label: 'Copy as you paint', how: 'Click a place, then drag somewhere else: its tiles are copied there.', body: 'M12.5 12.5h8v8h-8z', icon: 'M3.5 3.5h8v8h-8zM12.5 12.5h8v8h-8zM7.5 14.5V18H10M8.5 16.5L10 18l-1.5 1.5' }]],
 ];
 const ALL = TOOLS.flatMap(([, list]) => list);
 const inHand = () => (store.tool === 'height' ? brush.mode : store.tool === 'tiles' ? TL.T.mode : 'move');
@@ -85,7 +85,7 @@ export function render() {
     const on = b.dataset.gt === now;
     if (on) held = b;
     b.setAttribute('aria-pressed', on);
-    if (b.dataset.gt === 'paste') { b.disabled = !TL.T.clip; b.dataset.say = TL.T.clip ? 'Paste' : 'Paste: copy an area first'; }
+    if (b.dataset.gt === 'paste') { b.disabled = !TL.T.clip; }
   });
   const has = ALL.find(x => x.id === now), pick = IM.pickActive(), tile = stamp || pick;
   $('gb-card').hidden = t !== 'height' && t !== 'tiles';
@@ -197,11 +197,21 @@ const modes = (box, attr, set) => {
 
 export function wire() {
   $('gb-tools').innerHTML = TOOLS.map(([name, list]) => `<div class="gb-set" role="group"${name ? ` aria-label="${name}"` : ''}>${name ? `<span aria-hidden="true">${name}</span>` : ''}${
-    list.map(t => `<button data-gt="${t.id}" data-say="${t.label}" aria-label="${t.label}"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path class="ic-body" d="${t.body}"/><path d="${t.icon}"/></svg></button>`).join('')}</div>`).join('');
+    list.map(t => `<button data-gt="${t.id}" aria-label="${t.label}"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path class="ic-body" d="${t.body}"/><path d="${t.icon}"/></svg></button>`).join('')}</div>`).join('');
   $('gb-tools').onclick = e => {      // the tool in hand, clicked again, is put down
     const b = e.target.closest('[data-gt]');
     if (b) take(b.dataset.gt === inHand() ? 'move' : b.dataset.gt);
   };
+  // what a tool does, under the pointer
+  const say = $('gb-say'), tell = e => {
+    const b = e.target.closest('[data-gt]'), t = b && ALL.find(x => x.id === b.dataset.gt);
+    say.hidden = !t || t.id !== 'move' && t.id === inHand();      // the one in hand has its card
+    if (say.hidden) return;
+    say.replaceChildren(Object.assign(document.createElement('b'), { textContent: t.label }), b.disabled ? 'Copy an area first.' : t.how);
+    say.style.top = b.getBoundingClientRect().top - $('groundbar').getBoundingClientRect().top + b.offsetHeight / 2 + 'px';
+  };
+  for (const on of ['mouseover', 'focusin', 'click']) $('gb-tools').addEventListener(on, tell);
+  for (const off of ['mouseleave', 'focusout']) $('gb-tools').addEventListener(off, () => { say.hidden = true; });
   $('gb-x').onclick = () => take('move');
   new ResizeObserver(render).observe($('groundbar'));
   $('gb-more').addEventListener('toggle', render, true);

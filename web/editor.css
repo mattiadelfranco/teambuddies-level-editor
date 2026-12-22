@@ -281,18 +281,17 @@ body[data-view='2d'] :is(#orbit, #orbit-say) { display: none; }
 #groundbar { position: absolute; right: 14px; top: 14px; bottom: 178px; width: 330px; z-index: 5; pointer-events: none; }
 body[data-view='2d'] #groundbar { bottom: 14px; }
 #gb-tools, #gb-card { pointer-events: auto; background: #1b1c22f5; border: 1px solid var(--edge); box-shadow: 0 10px 32px #0009; }
-#gb-tools { position: absolute; right: 0; top: 0; display: flex; flex-direction: column; padding: 5px; border-radius: 18px; }
+#gb-tools { position: absolute; right: 0; top: 0; display: flex; flex-direction: column; padding: 7px 6px; border-radius: 99px; }
 .gb-set { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .gb-set + .gb-set { margin-top: 4px; padding-top: 3px; border-top: 1px solid var(--line); }
 .gb-set > span { font-size: 11px; line-height: 15px; color: var(--dim); }
-.gb-set button { position: relative; display: grid; place-items: center; width: 40px; height: 35px; padding: 0; border: 0; border-radius: 12px; background: none; color: #d5d7de; }
+.gb-set button { position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: none; color: #d5d7de; }
 .gb-set button:hover:not(:disabled) { background: #2c2e37; color: #fff; }
 .gb-set button[aria-pressed=true], .gb-set button[aria-pressed=true]:hover { background: var(--y); color: #1b1706; }
 .ic-body { fill: currentColor; stroke: none; opacity: .5; }
-.gb-set button::after { content: attr(data-say); position: absolute; right: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 4px 10px; border-radius: 8px; background: #000d; color: #fff; font-size: 13px; font-weight: 500;
-  white-space: nowrap; opacity: 0; pointer-events: none; z-index: 2; }
-.gb-set button:is(:hover, :focus-visible)::after { opacity: 1; }
-.gb-set button[aria-pressed=true]::after { display: none; }
+#gb-say { position: absolute; right: 62px; transform: translateY(-50%); z-index: 2; width: max-content; max-width: 250px; padding: 7px 12px; border-radius: 12px; background: #08090b; border: 1px solid var(--edge); font-size: 13px;
+  line-height: 1.35; color: #d5d7de; }
+#gb-say b { display: block; color: #fff; font-size: 14px; }
 #gb-card { position: absolute; right: 62px; top: 0; width: 256px; max-height: 100%; overflow-y: auto; padding: 8px 14px 12px; border-radius: 16px; transition: opacity .12s; }
 #gb-card > header { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
 #gb-card h3 { margin: 0; font-size: 16px; }
@@ -306,13 +305,17 @@ body[data-view='2d'] #groundbar { bottom: 14px; }
 #pl-atlas { display: block; }
 #groundbar.busy #gb-card { opacity: .15; pointer-events: none; }
 #viewport:has(#groundbar:not([hidden])) #guide { display: none; }
-@media (max-height: 810px) {      /* two columns */
-  .gb-set { display: grid; grid-template-columns: 40px 40px; }
-  .gb-set > span { grid-column: 1 / -1; text-align: center; }
-  .gb-set:first-child button { grid-column: 1 / -1; width: 100%; }
+@media (max-height: 830px) {      /* closer together */
+  .gb-set { gap: 0; }
+  .gb-set > span { display: none; }
+  .gb-set button { width: 34px; height: 34px; }
+}
+@media (max-height: 730px) {      /* two columns */
+  .gb-set { display: grid; grid-template-columns: 36px 36px; justify-content: center; }
+  #gb-tools { border-radius: 34px; padding: 8px; }
+  .gb-set:first-child button { grid-column: 1 / -1; justify-self: center; }
   #groundbar { width: 374px; }
-  #gb-card { right: 104px; }
-  .gb-set button:nth-of-type(odd)::after { right: calc(100% + 12px); }
+  #gb-card, #gb-say { right: 104px; }
 }
 
 /* ---- first map, ready to play, messages ---- */
