@@ -21,7 +21,7 @@ same package's edit is left as it is (work since the last export is not lost).
 
 The level is the edited one (teambudd/mods/<entry>/) when there is one, else the game's (dat_estratto/bind/<entry>).
 Its base map is the level's own BATTLE SELECT map: entry 512 + n is map n (0-45). Edits kept outside the level's
-files (mission config: zone settings, crate recipes, team count, relations) and the engine patch's turret teams
+files (mission config: zone settings, crate recipes, team count) and the engine patch's turret teams
 do not travel in a package: export() lists them as warnings.
 """
 import argparse

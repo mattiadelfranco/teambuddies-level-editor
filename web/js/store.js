@@ -68,8 +68,7 @@ export const store = {
       tiles: ed.tiles.slice(), tilesTouched: ed.tilesTouched,
       pth: ed.pth ? ed.pth.slice() : null, pthTouched: ed.pthTouched,
       addModels: ed.addModels.map(m => ({ ...m })),
-      mrel: ed.mrel ? JSON.parse(JSON.stringify(ed.mrel)) : null,
-      mfields: (ed.mfields || []).map(f => ({ ...f })),
+      scripts: JSON.stringify(ed.scripts),
       rec: { set: this.rec.set, pairs: this.rec.pairs.map(p => p.slice()), touched: this.rec.touched },
       sel: this.sel ? { ...this.sel } : null, group: (this.group || []).map(g => ({ ...g })), dirty: this.dirty,
       entry: this.entry,
@@ -96,8 +95,7 @@ export const store = {
       ed.pth.set(s.pth); ed.pthTouched = s.pthTouched;
     }
     ed.addModels = s.addModels.map(m => ({ ...m }));
-    ed.mrel = s.mrel ? JSON.parse(JSON.stringify(s.mrel)) : null;
-    ed.mfields = (s.mfields || []).map(f => ({ ...f }));
+    ed.scripts = JSON.parse(s.scripts);
     this.lvl.models = this.lvl.models.slice(0, ed.baseModelCount)
       .concat(ed.addModels.map(m => m.name));
     this.rec = { set: s.rec.set, pairs: s.rec.pairs.map(p => p.slice()), touched: s.rec.touched };
@@ -187,17 +185,12 @@ export const store = {
         pthTouched: false,
         addModels: [],                    // models imported from other levels
         baseModelCount: this.lvl.models.length,
-        mrel: null,                       // alleanze modificate (null = intatte)
-        mfields: [],                      // patch campi mission script
+        scripts: {},                      // changed mission scripts by battle type: {model, relations}
       };
     }
     this.ed = this.edits[entry];
-    if (this.ed.mrel === undefined) { this.ed.mrel = null; this.ed.mfields = []; }
-    // mission script (alleanze + record): dati di sola visualizzazione
     this.msn = null;
-    api.mission(entry).then(m => {
-      if (this.entry === entry) { this.msn = m; this.emit('mission'); }
-    }).catch(() => {});
+    this.loadMission();
     // unsaved imports survive a level round-trip: re-extend the model list
     for (const m of this.ed.addModels)
       if (!this.lvl.models.some(n => (n || '').toUpperCase() === m.name.toUpperCase()))
@@ -209,6 +202,26 @@ export const store = {
     const ds = this.cat.mset[this.mission()];
     if (ds !== undefined && !this.rec.touched && this.rec.set !== ds) this.loadRecipeSet(ds);
     this.emit('level');
+  },
+
+  // the mission script of a battle type of this level (default its first), as it is on disk
+  loadMission(mode) {
+    const entry = this.entry;
+    return api.mission(entry, mode).then(m => {
+      if (this.entry === entry) { this.msn = m; this.emit('mission'); }
+    }).catch(e => this.say('mission script: ' + e.message));
+  },
+  // the script shown, with the changes not saved yet
+  script() { return (this.ed.scripts[this.msn.mode] || {}).model || this.msn.model; },
+  relations() { return (this.ed.scripts[this.msn.mode] || {}).relations || this.msn.relations; },
+  // a change to it: fn gets a copy that becomes the level's (key: 'model' or 'relations')
+  editScript(key, fn) {
+    this.apply(s => {
+      const now = JSON.parse(JSON.stringify(key === 'model' ? s.script() : s.relations()));
+      fn(now);
+      s.ed.scripts[s.msn.mode] = { ...s.ed.scripts[s.msn.mode], [key]: now };
+    });
+    this.emit('mission');
   },
 
   loadRecipeSet(set) {
@@ -238,8 +251,7 @@ export const store = {
     if (ed.tilesTouched) edits.tiles = u8b64(ed.tiles);
     if (ed.pthTouched && ed.pth) edits.pth = u8b64(ed.pth);
     if (ed.addModels.length) edits.addModels = ed.addModels;
-    if (ed.mrel) edits.relations = ed.mrel;
-    if (ed.mfields && ed.mfields.length) edits.missionFields = ed.mfields;
+    if (Object.keys(ed.scripts).length) edits.scripts = ed.scripts;
     const r = await api.save(this.entry, edits);
     if (r.ok) {
       this.dirty = false;
@@ -248,13 +260,9 @@ export const store = {
       ed.tilesTouched = false;
       ed.pthTouched = false;
       if (r.mission) {
-        ed.mrel = null;
-        ed.mfields = [];
-        const entry = this.entry;
-        api.mission(entry).then(m => {
-          if (this.entry === entry) { this.msn = m; this.emit('mission'); }
-        }).catch(() => {});
-        if (r.mission.cresciuto) this.say('⚠ ' + r.mission.nota);
+        ed.scripts = {};
+        await this.loadMission(this.msn && this.msn.mode);
+        if (r.mission.note) this.say('⚠ ' + r.mission.note);
       }
       this.say(r.exported ? '✓ saved: ' + r.exported.manifest.name + ' is in the game (Maps, BATTLE SELECT)'
         : '✓ saved to mods/' + this.entry + (r.recipes ? ' (+recipe set ' + r.recipes.set + ')' : ''));

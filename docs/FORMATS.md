@@ -621,3 +621,83 @@ statically (turrets get a data-driven rest-pose approximation).
 
 Turret models have **no PAD**: their assembly comes from elsewhere
 (VEHICLES.BIN records or code).
+
+## Mission script
+
+A battle's or mission's rules: who wins, who loses, what happens meanwhile. DAT entry 558 + slot (resource id
+0x22f + slot, 54 slots; which slot a map uses for each battle type: `MISSION_SLOTS` in `tools/tb_mission.py`). In a
+`.tbmap` it is `rules/<type>.bin`. Read from the European code (loader ENG `8006FDA8`; every tick ENG `800A6A8C` runs
+the endings GAME `800F0038`, the rules `800ED5D8` and the sensors `800EBEB0`) and checked on the 54 scripts of the
+disc, which `tools/tb_mission.py` reads and writes back byte for byte. **Not tried by changing values in the running
+game**; what is marked *open* was not found.
+
+**Sensors** measure something, **conditions** compare a sensor with a number, **rules** and **endings** act when all
+their conditions hold. A record names another by its place among the records **of its own type**, from 0. Places are
+in half-tiles (0-127), z mirrored: an object's is `(x, 128 - z)` in the PLD's half-tiles, the others' cell
+`(x, 127 - z)`, a zone's near edge `127 - h - z`; the ground animation's are tiles.
+
+Header, 0x38 bytes: `+0x10` twelve s16, the number of records of type 1, 2, 3, 4, (5 + 13 + 14 + 15), 6, 7, 8, 9, 10,
+11, 12 (the engine allocates from them); `+0x28` s16 records, `+0x2a` s16 start actions; `+0x2c` s32 time limit in ms
+(-1000 none); `+0x30` s16 sensor shown on screen (-1 none), `+0x32` s16 out of how many; `+0x34` s32 0 = the level's
+timed power-ups (PLD s12) are off. Then the start actions (u32, type 4 records run once at the start), then the records.
+
+| Type | Record | Read by |
+|---|---|---|
+| 1 | **rule** | GAME `800EDE64`, tick `800EE6D8`, effects `800EE834` |
+| 2 | **unit health**: unit type, health, one word not read | ENG `80071920` |
+| 3 | **sensor** | GAME `800EC1C4`, `800EC638`, `800ED204`, tick `800EC2E0` |
+| 4 | **condition or action**: sensor A, op, value, sensor B (-1 none) | ENG `80072528` tests, `80072788` acts |
+| 5, 6 | **ending**: the listed teams win (5) or lose (6) | GAME `800F06F0`, `800F09E0` |
+| 7 | **craters** made at the start: n, then x, z, radius (its low byte), darkening / depth | ENG `80071AEC` |
+| 8 | **alliances**: n enemies, n allies, team, flags, *open*, crate stack on its pad, the lists | ENG `80071C8C` |
+| 9 | **turned prop**: angle (4096 a turn), x, z; the prop nearest | ENG `80071EFC` |
+| 10 | **ground animation** a rule can change: x, z, w, h in tiles, then two frame ranges | ENG `800967D4` |
+| 11 | **object colour and health** at the start: team (9 grey, -1 keep), health (-1 keep), x, z | ENG `800720B8` |
+| 12 | **smoke** with its sound along a line: x0, z0, x1, z1 from `+0xc` | ENG `80083D5C`, `80083E58` |
+| 13 | **bonus goal**: recorded if the mission is then won | GAME `800F1A44` |
+| 14, 15 | when the time is up (or the points limit reached) **most points win** (14) / **fewest lose** (15, unused) | GAME `800F1E00` |
+
+**Sensor**: `+4` its own number, `+8` mode, `+0xc` who counts (0 everybody, 1 the teams playing, 2 animals and
+civilians, 3 only the buddy a player controls), `+0x10` n unit types, `+0x14` n teams (-1 any), `+0x18` n zones,
+`+0x1c` on: 0 off (its conditions are false), -1 always, else a count that actions change; `+0x20` strength (modes 2 and
+3 only: elsewhere left-over bytes), `+0x24` n props, `+0x28` first owner, `+0x2c` n items; then units (type, 0), teams
+(team, 1 = its animals: team + 4), props (type, 0), items (type), zones (x, z, w, h).
+
+| Mode | Measures |
+|---|---|
+| 0 | the listed units on the map, or how many of the listed teams have anybody left; nothing listed: a counter of its own |
+| 1 | the same inside its zones |
+| 2 | a zone that changes health by its strength |
+| 3 | a zone with its own temperature (strength -80 freezes) |
+| 4 | a zone taken by the team alone in it |
+| 5 | a clock, ms |
+| 6 | a goal: capture's pens, bomb ball's goals (owner = its team) |
+| 7 | the listed items (one script; whether lying or carried is *open*) |
+| 8 | the health of the listed props |
+
+**Ops**: 0 `==`, 1 `<`, 2 `>` the value; 7, 9, 11 the same against sensor B; 8, 10, 12 against B's on count; 13 the
+zone was just taken (1) or left (0); 14 the zone belongs to team *value*. Actions: 3 take from, 4 add to the sensor; 5
+lower, 6 raise its on count; 15 and 17 start a clock from zero, 16 and 18 stop it; 19 writes a number in the player's
+data (*open*); 20 shows a message.
+
+**Rule**: s32 mode, then u8 counts at `+8` crate zones, `+9` not read, `+0xa` units at a place, `+0xb` units anywhere,
+`+0xc` conditions, `+0xd` objects, `+0xe` props, `+0xf` crates, `+0x10` ground animations, `+0x11` rules made ready
+again, `+0x12` sensor strengths, `+0x13` 0; s16 `+0x14` points for the zone's team, `+0x16` for the others; u32 `+0x18`
+props to bring in. The lists follow in this order: crate zones (x, z), units anywhere (type, n), units at a place (type,
+n, x, z), conditions and actions, objects (x, z), props (x, z), crates (x, z, 0, kind = PLD s2's), animations, rules,
+strengths (sensor, value), props to bring in (type, n, x, z). Modes: -1 nothing more, 0 start / 1 stop the crates of the
+zone nearest (0: none fall there before), 2 send in units, 3 take the units in the zone away, 4 / 5 switch objects on /
+off, 6 paint them in the zone's team colour, 7 bring in props. A rule runs once, until a rule (itself too) makes it
+ready again; one of mode 4 starts as already run, except in Domination and in mission 29. With other modes than 4-6 the
+listed objects, and always the listed props, must be **destroyed** first.
+
+A rule takes the object **nearest** its place, however far (ENG `800ABD20`), so moving or deleting an object in the
+editor can change a rule. Type 11 wants the object **at** its place; the code does not check that there is one.
+
+**Ending**: s8 n conditions, s8 n teams (-1 all), s8 n unlocks, u8 message when lost, u8 kept but its reader is *open*,
+u8 not read, u8 message when won (255 the usual), u8 not read, s32 n missions; then conditions, teams, unlocks, and the
+missions to have done for the unlocks.
+
+The engine's records have room for, per rule: 2 of each list, 6 conditions, 4 animations, rules and strengths; per
+sensor: 4 unit types, teams and zones, 2 props and items; per ending: 10 conditions, 4 teams, 4 unlocks, 7 missions.
+More would write over what follows.

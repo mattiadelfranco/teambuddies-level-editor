@@ -2,13 +2,14 @@
 import { api, cfg } from './api.js';
 import { store, ZONE_PRESETS } from './store.js';
 import * as It from './items.js';
-import { modelColor } from './view2d.js';
+import { modelColor, setSpots, placeNext } from './view2d.js';
 import { brush } from './terrain.js';
 import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
 import * as IM from './atlasimport.js';
 import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
+import * as MS from './script.js';
 
 const $ = id => document.getElementById(id);
 const isAuto = name => /auto/i.test(name || '');
@@ -137,6 +138,7 @@ export function initUI(onViewMode) {
     }
     await store.load(e.target.value);
   };
+  wireMission();
   $('undo').onclick = () => store.undo();
   $('redo').onclick = () => store.redo();
   $('save').onclick = () => store.save().catch(e => store.say('SAVE ERROR: ' + e.message));
@@ -351,18 +353,75 @@ function onLevel() {
   renderRecipes();
 }
 
-// ---- mission script: alleanze + record ----
+// ---- mission script: alliances, then the rules in words (script.js) ----
+let rawOpen = false;
+
+// the object the engine takes for a place of the script: the nearest one, however far (ENG 800abd20)
+function nearestObject(x, z) {
+  let best = null, bd = Infinity;
+  for (const it of It.items()) {
+    if (it.k !== 'in') continue;
+    const d = Math.hypot(it.x - x, it.z - z);
+    if (d < bd) { bd = d; best = it; }
+  }
+  if (!best) return null;
+  let label = best.lbl;
+  if (/^BSE/i.test(label)) {
+    const o = It.owner(best);
+    label = o && o.base.i === best.i ? `Team ${o.team + 1}'s base` : 'a base without a team';
+  }
+  return { label, at: { x: best.x, z: best.z }, far: bd > 24 ? Math.round(bd / 8) : 0 };
+}
+
 function renderMission() {
-  const M = $('lv-almx'), R = $('lv-msrec');
-  if (!store.msn) {
-    M.innerHTML = '<div class="hint">loading mission script…</div>';
-    R.innerHTML = '';
-    $('lv-msinfo').textContent = '';
+  const A = $('lv-almx'), R = $('lv-msrec'), B = $('lv-msbattle');
+  setSpots(null);
+  if (!store.msn || !store.msn.model) {
+    A.innerHTML = R.innerHTML = B.innerHTML = '';
+    R.innerHTML = `<div class="hint">${store.msn ? 'This level has no battle, so no script.' : 'loading mission script…'}</div>`;
     return;
   }
-  const n = store.msn.teams;
-  const rel = store.ed.mrel || store.msn.relations;
-  const name = t => 'T' + (t + 1) + (t === 0 ? ' (you)' : '');
+  renderAlliances(A);
+  const msn = store.msn, m = store.script();
+  B.innerHTML = msn.battles.length < 2 ? `<span class="hint">${MS.BATTLE_NAMES[msn.battles[0].name]}</span>`
+    : '<label>Rules of</label> <select>' + msn.battles.map(b =>
+      `<option value="${b.mode}"${b.mode === msn.mode ? ' selected' : ''}>${MS.BATTLE_NAMES[b.name]}</option>`).join('') + '</select>';
+  const sel = B.querySelector('select');
+  if (sel) sel.onchange = () => store.loadMission(+sel.value);
+
+  const d = MS.describe(m, {
+    units: store.cat.s6Names, battle: msn.mode >= 1 && msn.mode <= 4, mode: msn.mode, mission: store.mission(),
+    teams: store.ed.tcount || msn.teams, nearest: nearestObject,
+  });
+  const note = n => (n.length ? ` <span class="hint">(${n.join('; ')})</span>` : '');
+  const card = (html, cls = '') => `<div class="ms-card ${cls}">${html}</div>`;
+  const goals = d.goals.map(g => card(`<b class="ms-${g.kind}">${g.title}</b>${g.when.length ? ' when ' + g.when.join(' and ') : ''}${note(g.notes)}`));
+  const rules = d.rules.map(r => card(`<span class="ms-n">${r.n + 1}</span> <b class="ms-when">${r.when.length ? 'When' : 'At once'}</b> ${r.when.join(' and ')}`
+    + `<br><b class="ms-when">Then</b> ${r.then.join(', ') || 'nothing'}${note(r.notes)}`));
+  R.innerHTML = '<h4>Goals</h4>' + (goals.join('') || '<div class="hint">None: the game uses its own.</div>')
+    + '<h4>What happens during the battle</h4>' + (rules.join('') || '<div class="hint">Nothing special.</div>')
+    + '<h4>Setup</h4>' + d.setup.map(x => card(x)).join('')
+    + `<details id="lv-msraw"${rawOpen ? ' open' : ''}><summary>Advanced: raw records (${m.records.length}, DAT ${msn.dat})</summary><div></div></details>`;
+  const raw = $('lv-msraw');
+  const fill = () => { raw.querySelector('div').innerHTML = rawOpen ? rawRecords(m) : ''; };
+  fill();
+  raw.ontoggle = () => { if (raw.open !== rawOpen) { rawOpen = raw.open; fill(); } };
+}
+
+function rawRecords(m) {
+  const nth = {};
+  return m.records.map((r, i) => {
+    const n = nth[r.t] = (nth[r.t] === undefined ? -1 : nth[r.t]) + 1;
+    return `<details class="msrec"><summary>${MS.TYPE_NAMES[r.t]} ${n} <span class="hint">record ${i}, type ${r.t}</span></summary>
+      <div class="msflds">` + MS.rawFields(r, i).map(f => `<label class="msf">${f.label}`
+      + (f.path ? `<input type="number" data-p="${f.path}" value="${f.val}">` : '') + '</label>').join('') + '</div></details>';
+  }).join('');
+}
+
+function renderAlliances(M) {
+  const n = store.msn.teams, rel = store.relations();
+  const you = store.msn.mode ? '' : ' (you)';
+  const name = t => 'T' + (t + 1) + (t === 0 ? you : '');
   let h = '<table class="almx"><tr><th></th>'
     + [...Array(n).keys()].map(u => `<th>${name(u)}</th>`).join('') + '</tr>';
   for (let t = 0; t < n; t++) {
@@ -379,39 +438,40 @@ function renderMission() {
     h += '</tr>';
   }
   M.innerHTML = h + '</table>';
-  M.querySelectorAll('select').forEach(sel => sel.onchange = () => store.apply(s => {
-    if (!s.ed.mrel) s.ed.mrel = JSON.parse(JSON.stringify(store.msn.relations));
+  M.querySelectorAll('select').forEach(sel => sel.onchange = () => store.editScript('relations', all => {
     const t = +sel.dataset.t, u = +sel.dataset.u;
-    const r = s.ed.mrel[t] || (s.ed.mrel[t] = { nemici: [], alleati: [] });
+    const r = all[t] || (all[t] = { nemici: [], alleati: [] });
     r.nemici = r.nemici.filter(x => x !== u);
     r.alleati = r.alleati.filter(x => x !== u);
     if (sel.value === 'E') r.nemici.push(u);
     if (sel.value === 'A') r.alleati.push(u);
   }));
+}
 
-  $('lv-msinfo').textContent = `— ${store.msn.records.length} records (DAT ${store.msn.entry})`;
-  const pend = new Map((store.ed.mfields || []).map(f => [f.rec + ':' + f.off, f.val]));
-  R.innerHTML = store.msn.records.map((r, i) => {
-    const flds = r.fields.map(f => {
-      const v = pend.has(i + ':' + f.off) ? pend.get(i + ':' + f.off) : f.val;
-      const dirty = pend.has(i + ':' + f.off) ? ' class="msdirty"' : '';
-      return `<label class="msf">${f.label}
-        <input type="number"${dirty} data-rec="${i}" data-off="${f.off}" value="${v}"
-          ${f.lock ? 'disabled title="list size: locked"' : ''}></label>`;
-    }).join('');
-    return `<details class="msrec"><summary>#${i} ${r.name}
-        <span class="hint">type ${r.type} · ${r.size}B</span></summary>
-      ${r.note ? `<div class="hint">${r.note}</div>` : ''}
-      <div class="msflds">${flds}</div></details>`;
-  }).join('');
-  R.querySelectorAll('input:not([disabled])').forEach(inp => inp.onchange = () => store.apply(s => {
-    const rec = +inp.dataset.rec, off = +inp.dataset.off;
-    const val = parseInt(inp.value, 10) || 0;
-    s.ed.mfields = (s.ed.mfields || []).filter(f => !(f.rec === rec && f.off === off));
-    const orig = store.msn.records[rec].fields.find(f => f.off === off);
-    if (!orig || orig.val !== val) s.ed.mfields.push({ rec, off, val });
-    inp.classList.add('msdirty');
-  }));
+// the script's fields and places: one set of listeners for whatever renderMission() shows
+function wireMission() {
+  const R = $('lv-msrec');
+  R.addEventListener('change', e => {
+    const { p, f } = e.target.dataset;
+    if (!p) return;
+    let ok = true;
+    store.editScript('model', m => { ok = MS.setValue(m, p, f, e.target.value); });
+    if (!ok) store.say('that is not a value for this field');
+  });
+  const show = e => {
+    const s = e.target.closest && e.target.closest('.ms-spot');
+    setSpots(s ? JSON.parse(s.dataset.spot) : null);
+  };
+  R.addEventListener('mouseover', show);
+  R.addEventListener('focusin', show);
+  R.addEventListener('mouseleave', () => setSpots(null));
+  R.addEventListener('click', e => {
+    const s = e.target.closest('.ms-spot');
+    if (!s || !s.dataset.move) return;
+    if (store.view.mode !== '2d') { store.say('switch to the 2D view to move it'); return; }
+    placeNext((wx, wz) => store.editScript('model', m => MS.moveTo(m, s.dataset.move, wx, wz)));
+    store.say('▸ click its new place on the map — right-click or Esc stops.');
+  });
 }
 
 // ---- recipes ----
