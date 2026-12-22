@@ -107,6 +107,8 @@ export function placeAt(wx, wz) {
     store.apply(() => It.addObject(p.id, wx, wz));
   } else if (p.kind === 'tr') {
     if (!store.ed.extra) { store.say('extra list not decodable for this level'); return true; }
+    const why = ST.tooManyKinds(p.id);
+    if (why) { store.say(why); return true; }
     store.apply(() => It.addExtra(p.id, +$('cat-trteam').value, wx, wz));
   } else if (p.kind === 'imp') {
     const l = store.lvl;
@@ -179,7 +181,8 @@ export function rebuild() {
   gs.innerHTML = '';
   const { turrets, vehicles } = ST.placeable();
   for (const [label, types, sub] of [['Turrets', turrets, 'turret'],
-    ['Vehicles — the game holds 18 at once, turrets and those from crates included', vehicles, 'vehicle']]) {
+    ['Vehicles already on the map when the battle starts — always these, whatever the toys in the crates. '
+      + `At most ${ST.MAX_KINDS} kinds of turret and vehicle in a map, 18 in all.`, vehicles, 'vehicle']]) {
     const h = document.createElement('div');
     h.className = 'hint';
     h.style.gridColumn = '1/-1';

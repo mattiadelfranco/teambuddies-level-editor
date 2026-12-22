@@ -27,6 +27,17 @@ export function placeable() {
   };
 }
 
+// With too many different vehicle models, turrets among them, a battle never starts: 2 are always there and 2 come with
+// the toys picked in BATTLE SELECT. The exact limit isn't known; 4 kinds on the map worked on every map tried, 5 not
+// always. How many of each is free.
+export const MAX_KINDS = 4;
+export const kindsPlaced = () => new Set((store.ed.extra || []).map(r => store.cat.staticModels[r[5]]).filter(Boolean));
+export function tooManyKinds(type) {   // with one of this type added: why not, else ''
+  const kinds = kindsPlaced();
+  return kinds.has(store.cat.staticModels[type]) || kinds.size < MAX_KINDS ? ''
+    : `not placed: this map already has ${kinds.size} kinds of turret or vehicle, and with more than ${MAX_KINDS} the battle may not start. Use one of those kinds again.`;
+}
+
 // ---- objects: life and drops ----
 const F_NO_DAMAGE = 0x20, F_BASE = 0x80;
 const KIND = 0x684;   // a base, or an object with a part of its own in the game: kept apart from the plain ones
