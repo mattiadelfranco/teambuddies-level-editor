@@ -1006,16 +1006,17 @@ def _pose_turret(lod_bytes):
 
 
 def api_global3d(dat):
-    """Modello GLOBALE (entry DAT tipo 1150-1165 TURRET*): la cartella
+    """Modello GLOBALE (entry DAT tipo 1120-1203 veicoli e TURRET*): la cartella
     bind/<dat> estratta contiene .LOD e .TIM sciolti. Ritorna lo stesso JSON
-    di api_3d (i proiettili P_* vengono saltati; part alte in posa statica)."""
+    di api_3d (i proiettili P_* vengono saltati, se c'e' altro: il modello
+    della bici si chiama P_BIKE; part alte in posa statica)."""
     key = "g" + dat
     if key in _3D_CACHE:
         return _3D_CACHE[key]
     folder = os.path.join(BIND, dat)
+    lods = [f for f in sorted(os.listdir(folder)) if f.endswith(".LOD")]
     models = [(f, open(os.path.join(folder, f), "rb").read())
-              for f in sorted(os.listdir(folder))
-              if f.endswith(".LOD") and not f.startswith("P_")]
+              for f in [f for f in lods if not f.startswith("P_")] or lods]
     tims = [(f, open(os.path.join(folder, f), "rb").read())
             for f in sorted(os.listdir(folder)) if f.endswith(".TIM")]
     pads = [open(os.path.join(folder, f), "rb").read()

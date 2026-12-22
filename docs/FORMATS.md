@@ -207,7 +207,7 @@ offset  size  field
 4   s16   x (world 0–512)
 6   s16   altitude
 8   s16   z (world 0–512)
-10  s16   type/param (e-param: bases 134/138/141, trees 162–169, benches 30, flags 0/29)
+10  s16   record of STATICS.BIN: life and drops (see "Static objects")
 12  s32   rotation field 1
 16  s32   rotation field 2
 ```
@@ -224,14 +224,14 @@ a strong self-check for the frame).
 
 ### Static-objects "extra list" (20 bytes)
 
-Turrets and other static props. `u16 count` then records of ten u16:
+Turrets and vehicles (see "Static objects"). `u16 count` then records of ten u16:
 
 ```
 0,1  (unused, 0 in vanilla)
 2    x (world)
 3    altitude (16)
 4    z (world)   — mirrored vs tile grid: visual z = 512 - z
-5    type        — indexes STATICS.BIN (see catalog)
+5    type        — indexes STATICS.BIN; its first drop says which vehicle
 6    (0)
 7    rotation
 8    (unused in vanilla) — repurposed as TEAM by the ENG patch
@@ -500,20 +500,45 @@ members per team (extras spawn unregistered — spread units over two teams like
 vanilla WHORA's 4+4 to stay native), 8 spawn-points per type (9th+ of the same
 type spawn without a respawn slot).
 
-### Static objects (PND extra list `type`)
+### Static objects (`STATICS.BIN`)
 
-DAT entry **953** → `STATICS.BIN`: `u32 version + u32 count(=188)` then 64-byte
-records with a **name in the first 32 bytes** followed by 8 u32 fields; the extra
-list's `type` indexes it 1:1 (built into the runtime table by `FUN_80093a44`,
-stride 0x48, read from `DAT_800bffb0`).
+DAT entry **953** → `STATICS.BIN`: `u32 version, u32 count (188), u32 pairs`, then 64-byte records, then a table of
+8-byte pairs `(u32 toy id, u32 how many)`. A record is a **behaviour, not a model**, and the table is the same in every
+level (built into the runtime table by `FUN_80093a44`, stride 0x48, read from `DAT_800bffb0`):
 
-Highlights: 0 Bases; 1–13 trees/cacti; 16–21 rocks; 30–35 buildings;
-**113 Turret Cannon** (enterable; shows "Torretta 1" in game), 115 Cannon(Auto),
-116 Turret Gatling, 117 Gatling(Auto), 121 Homing(Auto), 122/123 Flame,
-124/125 Ice, 126/127 Laser, 128/129 FourPack, 130 Lightening, 131/132 DeathRay,
-133 Turret_Homing(enterable); 134/138/141–146 per-world bases;
-149–175 power-up trees/buildings (Tree Jetpack, Building Shield…);
-185 Ewe Fiend Teleporter Node; 186 Frozen Scientist.
+```
+0   char[32] name
+32  u32   flags       0x20 = takes no damage, 0x80 = a base; others not fully understood
+36  u32   life
+40  u32   (purpose unverified)
+44  u32   number of drops
+48  u32   its first drop in the pair table
+52  u32   chance to leave them when it breaks, of 4096
+56  u32   (purpose unverified)
+60  u32   (purpose unverified, larger for big objects)
+```
+
+The game reads it in two ways:
+
+- **Object instances** (bytes 10–11): the life of the object and what it leaves when it breaks. The model is the
+  instance's own. Seen in game: a tree with record 8 (life 5) breaks at one tank shell and leaves health, with 164
+  (life 40) it takes more of them, with 120 (flag 0x20) it never breaks.
+- **PND extra list** (`type`): the game takes the record's **first drop** only and uses that toy's index in its class
+  as a **vehicle index** (`FUN_800a7fbc`, `FUN_800a8780`), whatever the toy's class. So the list places vehicles and
+  turrets, never trees or buildings: the 16 turret records give vehicles 30–45, and the others whatever index their
+  first drop happens to have. The vehicle's model is DAT entry `1120 + index`. The pool holds 18 vehicles.
+
+| extra-list types | what appears |
+|---|---|
+| 113, 115–117, 121–129, 131–133 | the turret of that name |
+| 6, 7, 8, 24, 118 | baby tank |
+| 13, 22, 36, 164, 173, 183, 185 | baby tandem tank |
+| 135 / 137 | laser bike / baby ice tank with a flame thrower |
+| the other 75 with a drop | bicycle |
+| the 83 without drops (29, 38–112 mostly, 130 "TurretLightening"…) | not predictable: memory nobody set is read |
+
+The playable levels only have turrets there. Tested in game on the European disc: the vehicles appear, and the baby
+tank can be driven and fires.
 
 > An earlier hypothesis mapped `type = toy_id + 26` against the 180-name toy
 > table (entries 15/16). That was a coincidence of names and is **wrong**:

@@ -63,9 +63,9 @@ backs up the originals and renders the terrain of all 45 levels.
 ### Using the editor
 
 1. Pick a level, tick **"Modalità modifica"** (edit mode) and drag the markers:
-   red = spawn/pad, yellow = units, cyan = turrets/statics, purple = objects.
+   red = spawn/pad, yellow = units, cyan = turrets/vehicles, purple = objects.
 2. Add things with **+ unità** (units), **+ oggetto** (level objects),
-   **+ torretta/speciale** (turrets/statics by name). Select something to
+   **+ torretta/speciale** (turrets and vehicles). Select something to
    duplicate, delete, or assign a **team** to a turret.
 3. **💾 salva livello** writes your edits to `teambudd/mods/<level>/`
    (vanilla files are never modified).

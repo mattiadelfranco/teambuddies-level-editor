@@ -26,6 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tb_padart  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
+from tb_statics import VEHICLE_ENTRY, parse_statics, parse_toys, placed_vehicles, vehicle_toys  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 RAW = os.path.join(DATA, "dat_estratto/raw")
 
@@ -394,32 +395,15 @@ S6_NAMES = [
 def catalogs():
     out = {"levels": list_levels(), "s6Names": S6_NAMES}
 
-    # extra-list catalog = STATICS.BIN (188 records, proper names)
-    statics = {}
-    sd = open(os.path.join(BIND, "0953/STATICS.BIN"), "rb").read()
-    scnt = int.from_bytes(sd[4:8], "little")
-    for i in range(scnt):
-        statics[i] = sd[0xc + i * 0x40: 0xc + i * 0x40 + 0x20] \
-            .split(b"\0")[0].decode("latin-1").strip()
-    out["statics"] = statics
-    out["extraVanilla"] = [113, 116, 117, 121, 122, 123, 124, 125, 127, 128, 129, 133]
-
-    # turret type -> global model DAT entry. Each record stores resource
-    # pairs (count @+0x2c, start @+0x30 into the 8B-pair table after the
-    # records); the turret resource ids in ascending order map 1:1 onto the
-    # TURRET* model entries 1150-1165 (calibrated on the model names:
-    # Cannon->TURRET1, Gatling->G, Ice->I, Laser->L, Homing->H/AH...).
-    tail = 12 + scnt * 64
-    tres = {}
-    for i in range(scnt):
-        if not statics[i].startswith("Turret"):
-            continue
-        n, start = struct.unpack_from("<2I", sd, 12 + i * 64 + 0x2c, )
-        if n == 1:
-            tres[i] = struct.unpack_from("<H", sd, tail + start * 8)[0]
-    order = sorted(set(tres.values()))
-    out["staticModels"] = {i: 1150 + order.index(r) for i, r in tres.items()
-                          if order.index(r) < 16}
+    # objects' life and drops, and what each extra-list type really places (tb_statics.py)
+    with open(os.path.join(BIND, "0953/STATICS.BIN"), "rb") as f:
+        statics = parse_statics(f.read())
+    with open(os.path.join(BIND, "0953/TOYS.BIN"), "rb") as f:
+        toy_table = parse_toys(f.read())
+    out["statics"] = {i: s["name"] for i, s in enumerate(statics)}
+    out["profiles"] = [{k: s[k] for k in ("hp", "flags", "chance", "drops")} for s in statics]
+    placed = placed_vehicles(statics, toy_table)
+    out["staticModels"] = {i: VEHICLE_ENTRY + v for i, v in placed.items()}
 
     # s6 slot -> global buddy/animal model entry, for catalog previews.
     # Slots 0-35 are LINEAR: entry = 1004 + slot (verified on the names:
@@ -462,6 +446,8 @@ def catalogs():
         for i, line in enumerate(lines[1:181]):
             toys[i] = re.sub(r"^_C", "", line).strip()
     out["toyNames"] = toys
+    names = vehicle_toys(toy_table)
+    out["staticVehicles"] = {i: toys.get(names.get(v), f"vehicle {v}") for i, v in placed.items()}
 
     # per-mission zone crate config + recipe set (LEVELS.BIN, modded if present)
     lvp = os.path.join(MODS, "0955/LEVELS.BIN")
