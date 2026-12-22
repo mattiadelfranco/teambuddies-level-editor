@@ -11,6 +11,7 @@ import * as ST from './statics.js';
 import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
 import * as MS from './script.js';
+import * as PANEL from './mappanel.js';
 
 const $ = id => document.getElementById(id);
 const isAuto = name => /auto/i.test(name || '');
@@ -259,6 +260,7 @@ export function initUI(onViewMode) {
     if (what === 'recipes' || what === 'level') renderRecipes();
     if (what === 'view' || what === 'layers' || what === 'level') syncViewControls();
     if (what === 'stamp' || what === 'atlas' || what === 'palette') drawPalette();
+    PANEL.render();
     refreshInspector();
     $('dirty').textContent = store.dirty ? '● unsaved changes' : '';
     $('st-sel').textContent = store.sel ? selLabel() : '';
@@ -267,7 +269,8 @@ export function initUI(onViewMode) {
 }
 
 // several selected: how many of each, and Duplicate / Delete on all of them
-const KIND = { s0: 'pads', cz: 'crate zones', tp: 'teleports', s6: 'units', tr: 'turrets/vehicles', in: 'objects' };
+const KIND = { s0: 'pads', cz: 'crate zones', tp: 'teleports', s6: 'units', tr: 'turrets/vehicles', in: 'objects',
+  fs: 'finale spots', hw: 'hidden weapons', pu: 'power-ups', fp: 'forward posts', hp: 'home posts', wp: 'route points' };
 function groupInspector() {
   const g = store.group, n = {};
   for (const s of g) n[s.k] = (n[s.k] || 0) + 1;
@@ -316,32 +319,6 @@ function onLevel() {
   const tc = store.ed.tcount;
   $('lv-teams').disabled = tc === null;
   if (tc !== null) $('lv-teams').value = String(tc);
-  // PLD sections toggles
-  const div = $('ly-secs');
-  div.innerHTML = '';
-  const SEC_COLORS = ['#ff4757', '#ffa502', '#2ed573', '#1e90ff', '#e84393', '#00d2d3',
-    '#f9ca24', '#a29bfe', '#fd79a8', '#55efc4', '#fab1a0', '#74b9ff', '#ffeaa7',
-    '#81ecec', '#dfe6e9', '#b2bec3', '#636e72'];
-  // all 17 sections identified — see docs/FORMATS.md
-  const SEC_NAMES = ['spawns + pads', 'random spawn candidates', 'hidden weapons',
-    'crate zones', 'objective points', '(unused)', 'placed units', 'AI patrol routes',
-    '(unused)', '(unused)', 'teleport zones', '(unused)', 'delivery points',
-    'scripted drops', 'nearest-point list A', 'nearest-point list B', 'unit routes'];
-  for (const s of l.pld) {
-    const lab = document.createElement('label');
-    const info = s.pts.length ? `n=${s.n} rec=${s.rec}B` : `${s.sz}B`;
-    lab.title = `s${s.i} (accessor arg 0x${(s.i * 4).toString(16)}) — ${SEC_NAMES[s.i]}`;
-    lab.innerHTML = `<input type="checkbox" data-s="${s.i}" ${store.view.sections.has(s.i) ? 'checked' : ''}
-      ${s.pts.length ? '' : 'disabled'}>
-      <span class="sw" style="background:${SEC_COLORS[s.i]}"></span>
-      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">s${s.i} ${SEC_NAMES[s.i]}</span>
-      <span class="hint">${info}</span>`;
-    lab.querySelector('input').onchange = e => store.apply(st => {
-      const i = +e.target.dataset.s;
-      e.target.checked ? st.view.sections.add(i) : st.view.sections.delete(i);
-    }, 'layers');
-    div.appendChild(lab);
-  }
   // legend
   const counts = {};
   for (const r of store.ed.inst) {
@@ -611,6 +588,82 @@ function zoneInspector(F, note, zi) {
   };
 }
 
+// ---- the points of the PLD's lists (mappanel.js) ----
+const DROPS = Array.from({ length: 20 }, (_, i) => 64 + i);   // the toys that are power-ups
+const POINT_FIELDS = {
+  fs(F, note) {
+    F.innerHTML = '';
+    note.textContent = 'When the battle ends the surviving buddies gather around this spot and the camera looks at it. '
+      + 'Keep some free ground around it.';
+  },
+  hp(F, note) {
+    F.innerHTML = '';
+    note.textContent = 'A computer buddy told to wait takes the nearest post that no teammate has. Home posts are '
+      + 'mostly near the bases in the game\'s own maps.';
+  },
+  fp(F, note) {
+    F.innerHTML = '';
+    note.textContent = 'Like a home post, for the moments the computer\'s buddies go farther out. In the game\'s own maps '
+      + 'they are mostly farther from the bases.';
+  },
+  hw(F, note, i) {
+    const p = store.ed.pts.s2[i];
+    F.innerHTML = `<div class="row"><label>Weapon</label><select id="if-hw">${Array.from({ length: It.HIDDEN_CHOICES }, (_, w) => {
+      const t = It.hiddenWeapon(w);
+      return `<option value="${w}"${p[2] === w ? ' selected' : ''}${t ? '' : ' disabled'}>${esc(t || 'none set for this map')}</option>`;
+    }).join('')}</select></div>`;
+    $('if-hw').onchange = e => store.apply(s => { s.ed.pts.s2[i][2] = +e.target.value; });
+    note.textContent = 'On the map from the start, in the story and in Bomb Ball only.';
+  },
+  pu(F, note, i) {
+    const t = store.ed.pts.timers[i], toys = store.cat.toyNames || {};
+    const set = fn => store.apply(s => {
+      const q = s.ed.pts;
+      if (!q.timers[i]) q.timers[i] = { once: false, every: 14, start: 10, end: 0, items: [66] };
+      fn(q.timers[i]);
+      q.timersTouched = true;
+    });
+    if (!t) {
+      F.innerHTML = '<div class="row"><button id="if-puon">Choose what drops here</button></div>';
+      $('if-puon').onclick = () => set(() => {});
+      note.textContent = 'Nothing drops here yet.';
+      return;
+    }
+    const ids = [...new Set([...DROPS, ...t.items])];
+    F.innerHTML = `<div class="row"><label>What</label><select id="if-puit" multiple size="6">${ids.map(id =>
+      `<option value="${id}"${t.items.includes(id) ? ' selected' : ''}>${esc(toys[id] || 'toy ' + id)}</option>`).join('')}</select></div>
+      <div class="hint">Several (Ctrl or ⌘ + click): one of them at random each time.</div>
+      <div class="row"><label>First drop after</label><input id="if-pust" type="number" min="${t.once ? 1 : 0}" max="3600" value="${t.start}" style="width:64px"> s</div>
+      <label><input type="checkbox" id="if-puonce"${t.once ? ' checked' : ''}> only once (it stays until taken)</label>
+      ${t.once ? '' : `<div class="row"><label>Then every</label><input id="if-puev" type="number" min="${It.PERIOD}" max="3600" value="${t.every + It.PERIOD}" style="width:64px"> s</div>
+      <div class="row"><label>Stop after</label><input id="if-puend" type="number" min="0" max="3600" value="${t.end}" style="width:64px"> s <span class="hint">0: never</span></div>`}`;
+    const num = (id, lo) => Math.max(lo, Math.min(3600, Math.round(+$(id).value || 0)));
+    $('if-puit').onchange = e => {
+      const pick = [...e.target.selectedOptions].map(o => +o.value).slice(0, 15);
+      if (pick.length) set(x => { x.items = pick; });
+    };
+    $('if-pust').onchange = () => set(x => { x.start = num('if-pust', x.once ? 1 : 0); if (x.end && x.end < x.start) x.end = x.start; });
+    $('if-puonce').onchange = e => set(x => { x.once = e.target.checked; if (x.once) x.start = Math.max(1, x.start); });
+    if (!t.once) {
+      $('if-puev').onchange = () => set(x => { x.every = num('if-puev', It.PERIOD) - It.PERIOD; });
+      $('if-puend').onchange = () => set(x => { const v = num('if-puend', 0); x.end = v ? Math.max(x.start, v) : 0; });
+    }
+    note.textContent = 'Seconds of the European disc.';
+  },
+  wp(F, note, i) {
+    const [r, j] = It.wpAt(i), route = store.ed.pts.s16[r];
+    const users = store.ed.s6.records.filter(u => u[2] === r + 1).map(u => store.cat.s6Names[u[0]] || 'unit ' + u[0]);
+    F.innerHTML = `<label title="Off: the game counts the way from the last point to the first as very long when it looks for the shorter way round.">
+        <input type="checkbox" id="if-loop"${route.loop ? ' checked' : ''}> the last point leads back to the first</label>
+      <div class="row"><button id="if-wpadd">Add points at the end</button><button id="if-wpdel" class="danger">Delete the route</button></div>
+      <div class="hint">${users.length ? 'Walked by: ' + esc(users.join(', ')) : 'No unit takes this route: choose it in a unit\'s Inspector.'}</div>`;
+    $('if-loop').onchange = e => store.apply(s => { s.ed.pts.s16[r].loop = e.target.checked; });
+    $('if-wpadd').onclick = () => CAT.armPoint('wp', 'unit routes', r);
+    $('if-wpdel').onclick = () => store.apply(s => { s.sel = null; s.group = []; It.deleteRoute(r); });
+    note.textContent = `Point ${j + 1} of ${route.pts.length}. Duplicate puts one more half way to the next.`;
+  },
+};
+
 function refreshInspector() {
   const sel = store.sel;
   $('ins-empty').style.display = sel ? 'none' : '';
@@ -634,12 +687,16 @@ function refreshInspector() {
         + '). Outside its mission it often spawns INVISIBLE while its contact '
         + 'logic still runs — a frequent cause of "invisible zones that kill you".';
     F.innerHTML = `<div class="row"><label>Type</label><select id="if-type"></select></div>
-      <div class="row"><label>Team</label><select id="if-team">${[1, 2, 3, 4]
-        .map((n, i) => `<option value="${i}"${r[1] === i ? ' selected' : ''}>team ${n}</option>`).join('')}</select></div>`;
+      <div class="row"><label title="In Capture: the team whose animal it is. In the story: the sides that are not players.">Side</label>
+      <select id="if-team">${[1, 2, 3, 4].map((n, i) => `<option value="${i}"${r[1] === i ? ' selected' : ''}>side ${n}</option>`).join('')}</select></div>
+      <div class="row"><label>Route</label><select id="if-route"><option value="0">none</option>${st.pts.s16.map((_, i) =>
+        `<option value="${i + 1}"${r[2] === i + 1 ? ' selected' : ''}>route ${i + 1}</option>`).join('')}</select></div>
+      <div class="hint">Placed units are on the map in the story and in Capture only.</div>`;
     $('if-type').innerHTML = store.cat.s6Names
       .map((n, i) => `<option value="${i}"${r[0] === i ? ' selected' : ''}>${i} — ${n}</option>`).join('');
     $('if-type').onchange = e => store.apply(s => { s.ed.s6.records[sel.i][0] = +e.target.value; });
-    $('if-team').onchange = e => store.apply(s => { s.ed.s6.records[sel.i][1] = +e.target.value; });
+    $('if-team').onchange = e => store.apply(s => { s.ed.s6.records[sel.i][1] = +e.target.value; It.countSides(); });
+    $('if-route').onchange = e => store.apply(s => { s.ed.s6.records[sel.i][2] = +e.target.value; });
   } else if (sel.k === 'tr') {
     const r = st.extra[sel.i], f8 = r[8] || 0;
     const deg = Math.round((r[7] & 0xfff) / 4096 * 360);
@@ -729,6 +786,9 @@ function refreshInspector() {
                + `(${((dst[2] + dst[4]) / 4).toFixed(1)}, ${((dst[3] + dst[5]) / 4).toFixed(1)}).`
              : 'destination zone missing!')
       : 'Exit pad: something else points here. Explosions never crater teleport zones.';
+  } else if (sel.k in POINT_FIELDS) {
+    note.style.color = '';
+    POINT_FIELDS[sel.k](F, note, sel.i);
   } else if (sel.k === 's0') {
     F.innerHTML = '';
     const w = It.padWaterWarning(it.x, it.z);

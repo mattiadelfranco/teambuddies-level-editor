@@ -44,7 +44,8 @@ export const store = {
   view: {
     mode: '2d', mirrorX: false, mirrorY: true, rot: 0,
     layers: { ground: true, hm: false, pth: false, obj: true },
-    sections: new Set([0]),
+    sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16]),   // PLD lists shown on the map (mappanel.js)
+    spot: null,         // while the pointer is on a row of that panel: the only list shown
   },
   log: '',
 
@@ -59,6 +60,7 @@ export const store = {
     return {
       s0: ed.s0.map(r => r.slice()), s3: ed.s3.map(r => r.slice()),
       s10: ed.s10.map(r => r.slice()),
+      pts: JSON.parse(JSON.stringify(ed.pts)),
       zcfg: ed.zcfg.map(c => (c ? c.slice() : null)),
       zcfgTouched: ed.zcfgTouched, tcount: ed.tcount, tcountTouched: ed.tcountTouched,
       s6: JSON.parse(JSON.stringify(ed.s6)),
@@ -78,6 +80,7 @@ export const store = {
     const ed = this.ed;
     ed.s0 = s.s0.map(r => r.slice()); ed.s3 = s.s3.map(r => r.slice());
     ed.s10 = s.s10.map(r => r.slice());
+    ed.pts = JSON.parse(JSON.stringify(s.pts));
     ed.zcfg = s.zcfg.map(c => (c ? c.slice() : null));
     ed.zcfgTouched = s.zcfgTouched; ed.tcount = s.tcount; ed.tcountTouched = s.tcountTouched;
     ed.s6 = JSON.parse(JSON.stringify(s.s6));
@@ -170,6 +173,7 @@ export const store = {
         s0: l.s0.map(r => r.slice()),
         s3: l.s3.map(p => p.slice()),
         s10: (l.s10 || []).map(r => r.slice()),  // teleport zones (raw, half-tiles)
+        pts: this._points(),
         zcfg: l.s3.map((_, i) => (zc[i] ? zc[i].slice() : null)),
         zcfgTouched: false,
         tcount: this.cat.mteams[mis] !== undefined ? this.cat.mteams[mis] : null,
@@ -224,6 +228,16 @@ export const store = {
     this.emit('mission');
   },
 
+  // the level's lists of points (tools/tb_pld.py): raw world units as in the file. timers: what drops at each power-up
+  // point (LEVELS.BIN; null: nothing), in the points' order
+  _points() {
+    const l = this.lvl, own = (this.cat.powerups || {})[this.mission()] || [];
+    return JSON.parse(JSON.stringify({
+      s1: l.s1, s2: l.s2, s12: l.s12, s14: l.s14, s15: l.s15, s16: l.s16,
+      timers: l.s12.map((_, i) => own[i] || null), timersTouched: false,
+    }));
+  },
+
   loadRecipeSet(set) {
     const rs = this.cat.recipes[set];
     if (!rs) return;
@@ -243,6 +257,16 @@ export const store = {
     };
     if (ed.s3.length) edits.s3 = ed.s3;
     if (ed.s10.length || (this.lvl.s10 || []).length) edits.s10 = ed.s10;
+    // power-up point k runs on timer k: the points with nothing to drop go last
+    const pt = ed.pts, order = pt.s12.map((_, i) => i).sort((a, b) => !pt.timers[a] - !pt.timers[b] || a - b);
+    if (pt.timersTouched && order.some((v, i) => v !== i)) {
+      pt.s12 = order.map(i => pt.s12[i]);
+      pt.timers = order.map(i => pt.timers[i]);
+      if (this.sel && this.sel.k === 'pu') this.sel = { k: 'pu', i: order.indexOf(this.sel.i) };
+      this.group = [];
+    }
+    for (const k of ['s1', 's2', 's12', 's14', 's15', 's16']) edits[k] = pt[k];
+    if (pt.timersTouched) edits.powerups = pt.timers.filter(t => t);
     if (ed.zcfgTouched) edits.zoneCfg = ed.zcfg;
     if (this.rec.touched) edits.recipes = { set: this.rec.set, pairs: this.rec.pairs };
     if (ed.tcountTouched) edits.teamCount = ed.tcount;
@@ -256,6 +280,10 @@ export const store = {
     if (r.ok) {
       this.dirty = false;
       if (r.recipes) this.rec.touched = false;
+      if (r.powerups) {
+        pt.timersTouched = false;
+        this.cat.powerups[this.mission()] = edits.powerups.map(t => ({ ...t, items: t.items.slice() }));
+      }
       ed.hmTouched = false;
       ed.tilesTouched = false;
       ed.pthTouched = false;

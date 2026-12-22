@@ -8,6 +8,15 @@ import { store, tos16, snapOdd } from './store.js';
 import { placedName, defaultProfile } from './statics.js';
 
 const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
+// PLD section of each kind of marker (mappanel.js shows and hides them by it); 'in' and 'tr' are not in the PLD
+export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 14, hp: 15, wp: 16 };
+// the markers that are one point of a list in store.ed.pts, and that list
+const LIST = { fs: 's1', hw: 's2', pu: 's12', fp: 's14', hp: 's15' };
+const COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff', wp: '#ff6bd6' };
+export const kindOf = sec => Object.keys(SECTION).find(k => SECTION[k] === sec);
+const WP = 1000;         // a waypoint's index: route * WP + its place in the route
+export const wpAt = i => [Math.floor(i / WP), i % WP];
+
 const w2raw = w => Math.round((w / 8 - 32) * 2 * 256) & 0xffff;
 
 export function items() {
@@ -42,11 +51,60 @@ export function items() {
     k: 'tr', i, x: r[2], z: 512 - r[4], rot: r[7],
     lbl: placedName(r[5]), col: '#00d2d3',
   }));
+  for (const k of Object.keys(LIST)) st.pts[LIST[k]].forEach((p, i) => out.push({
+    k, i, x: t2w(p[0]), z: t2w(p[1]), col: COL[k], lbl: pointLabel(k, i),
+  }));
+  st.pts.s16.forEach((r, ri) => r.pts.forEach((p, j) => out.push({
+    k: 'wp', i: ri * WP + j, x: t2w(p[0]), z: t2w(p[1]), col: COL.wp, small: true,
+    lbl: `route ${ri + 1}, point ${j + 1} of ${r.pts.length}`,
+  })));
   st.inst.forEach((r, i) => out.push({
     k: 'in', i, x: r[1], z: 512 - r[3], alt: r[2], rot: r[5], m: r[0],
     lbl: l.models[r[0]] || '#' + r[0], col: '#a29bfe', small: true,
   }));
   return out;
+}
+
+// the items the panel (Layers tab) has on the map now: what the views draw and pick (models: with the objects' ones,
+// also while a row of the panel shows its own list alone)
+export function shown(models = false) {
+  const v = store.view;
+  return items().filter(it => {
+    const s = SECTION[it.k];
+    if (v.spot !== null) return s === v.spot || models && s === undefined;
+    return s === undefined || v.sections.has(s);
+  });
+}
+
+const toy = id => (store.cat.toyNames || {})[id] || 'toy ' + id;
+
+// a hidden crate's weapon, by the record's choice 0-9 (ENG FUN_80071650): the map's own two, or a crate recipe's
+const RECIPE = [null, null, [0, 0], [1, 0], [3, 0], [0, 1], [1, 1], [3, 1], [5, 0], [5, 1]];
+export function hiddenWeapon(which) {
+  if (which < 2) {
+    const own = ((store.cat.mapWeapons || {})[store.mission()] || [])[which];
+    return own === null || own === undefined ? null : `${toy(own)} (this map's own)`;
+  }
+  const [r, mega] = RECIPE[which] || [0, 0];
+  const pair = store.rec.pairs && store.rec.pairs[r];
+  return `${mega ? 'mega ' : ''}crate ${r + 1}` + (pair ? `: ${toy(pair[mega])}` : '');
+}
+export const HIDDEN_CHOICES = RECIPE.length;
+
+export function powerupText(t) {
+  if (!t) return 'nothing drops here yet';
+  const what = t.items.length > 1 ? `one of ${t.items.length} items` : toy(t.items[0]);
+  return t.once ? `${what}, once after ${t.start} s` : `${what}, every ${t.every + PERIOD} s`;
+}
+// the engine adds 400 ticks to the time between two drops: 16 seconds at the European disc's 25 a second
+export const PERIOD = 16;
+
+function pointLabel(k, i) {
+  const p = store.ed.pts;
+  if (k === 'fs') return 'finale spot ' + (i + 1);
+  if (k === 'hw') return 'hidden weapon: ' + (hiddenWeapon(p.s2[i][2]) || 'none set for this map');
+  if (k === 'pu') return 'power-up: ' + powerupText(p.timers[i]);
+  return (k === 'fp' ? 'forward post ' : 'home post ') + (i + 1);
 }
 
 // move an item to canvas world (wx, wz); mutates store.ed (call via store.apply)
@@ -63,6 +121,12 @@ export function moveItem(it, wx, wz) {
   } else if (it.k === 's6') {
     st.s6.records[it.i][3] = w2raw(wx);
     st.s6.records[it.i][4] = w2raw(wz);
+  } else if (LIST[it.k]) {
+    const p = st.pts[LIST[it.k]][it.i];
+    p[0] = w2raw(wx); p[1] = w2raw(wz);
+  } else if (it.k === 'wp') {
+    const [r, j] = wpAt(it.i);
+    st.pts.s16[r].pts[j] = [w2raw(wx), w2raw(wz)];
   } else if (it.k === 'tr') {
     st.extra[it.i][2] = Math.round(wx) & 0xffff;
     st.extra[it.i][4] = Math.round(512 - wz) & 0xffff;
@@ -146,7 +210,56 @@ export function addUnit(type, team, wx, wz) {
   const st = store.ed;
   st.s6.records.push([type, team, 0,
     wx !== undefined ? w2raw(wx) : 0, wz !== undefined ? w2raw(wz) : 0]);
+  countSides();
   store.sel = { k: 's6', i: st.s6.records.length - 1 };
+}
+
+// the number of sides the placed units are of, next to their count in the file: at least the ones used
+export function countSides() {
+  const s6 = store.ed.s6;
+  s6.extra = Math.max(s6.extra || 0, ...s6.records.map(r => r[1] + 1));
+}
+
+// ---- the lists of points (store.ed.pts) ----
+export const MOST = { fs: 32, hw: 32, pu: 32, fp: 64, hp: 64 };   // tools/tb_pld.py POINTS
+export const MAX_ROUTES = 10, MAX_WAYPOINTS = 128;
+const POWERUP = { once: false, every: 14, start: 10, end: 0, items: [66] };   // a drop every 30 s, first after 10
+
+// a point of kind k at canvas world (wx, wz); an error text when it can't be
+export function addPoint(k, wx, wz) {
+  const p = store.ed.pts, list = p[LIST[k]];
+  if (list.length >= MOST[k]) return `at most ${MOST[k]} of these on a map`;
+  const at = [w2raw(wx), w2raw(wz)];
+  if (k === 'hw') at.push(2);
+  list.push(at);
+  if (k === 'pu') { p.timers.push({ ...POWERUP, items: POWERUP.items.slice() }); p.timersTouched = true; }
+  store.sel = { k, i: list.length - 1 };
+  store.group = [];
+  return null;
+}
+
+// a waypoint at the end of route r, or the first of a new route (r < 0); returns the route's index, or an error text
+export function addWaypoint(r, wx, wz) {
+  const rs = store.ed.pts.s16;
+  if (r < 0) {
+    if (rs.length >= MAX_ROUTES) return `the game has room for ${MAX_ROUTES} routes`;
+    rs.push({ loop: true, pts: [] });
+    r = rs.length - 1;
+  }
+  if (rs[r].pts.length >= MAX_WAYPOINTS) return `at most ${MAX_WAYPOINTS} points in a route`;
+  rs[r].pts.push([w2raw(wx), w2raw(wz)]);
+  store.sel = { k: 'wp', i: r * WP + rs[r].pts.length - 1 };
+  store.group = [];
+  return r;
+}
+
+export function deleteRoute(r) {
+  const st = store.ed;
+  st.pts.s16.splice(r, 1);
+  for (const u of st.s6.records) {   // a unit names its route by its place in the list, from 1
+    if (u[2] === r + 1) u[2] = 0;
+    else if (u[2] > r + 1) u[2]--;
+  }
 }
 
 export function addObject(modelIdx, wx, wz) {
@@ -265,6 +378,25 @@ export function duplicateSel() {
     st.s0.push(st.s0[sel.i].slice());
     moveItem({ k: 's0', i }, it.x + (it.x + 32 <= 496 ? 32 : -32), it.z);
     store.sel = { k: 's0', i };
+  } else if (LIST[sel.k]) {
+    const list = st.pts[LIST[sel.k]];
+    if (list.length >= MOST[sel.k]) { store.sel = null; return; }
+    const p = list[sel.i].slice();
+    p[0] = (p[0] + 1024) & 0xffff;
+    list.push(p);
+    if (sel.k === 'pu') {
+      const t = st.pts.timers[sel.i];
+      st.pts.timers.push(t ? { ...t, items: t.items.slice() } : null);
+      st.pts.timersTouched = true;
+    }
+    store.sel = { k: sel.k, i: list.length - 1 };
+  } else if (sel.k === 'wp') {   // a waypoint more, half way to the next one
+    const [r, j] = wpAt(sel.i), pts = st.pts.s16[r].pts;
+    if (pts.length >= MAX_WAYPOINTS) { store.sel = null; return; }
+    const a = pts[j], b = pts[(j + 1) % pts.length];
+    pts.splice(j + 1, 0, pts.length > 1 ? [0, 1].map(c => Math.round((tos16(a[c]) + tos16(b[c])) / 2) & 0xffff)
+      : [(a[0] + 1024) & 0xffff, a[1]]);
+    store.sel = { k: 'wp', i: sel.i + 1 };
   }
 }
 
@@ -280,6 +412,14 @@ export function deleteSel() {
   } else if (sel.k === 's0') {
     if (st.s0.length <= 1) return 'A level needs at least one pad/spawn.';
     st.s0.splice(sel.i, 1);
+  } else if (LIST[sel.k]) {
+    if (sel.k === 'fs' && st.pts.s1.length <= 1) return 'A level needs at least one finale spot.';
+    st.pts[LIST[sel.k]].splice(sel.i, 1);
+    if (sel.k === 'pu') { st.pts.timers.splice(sel.i, 1); st.pts.timersTouched = true; }
+  } else if (sel.k === 'wp') {
+    const [r, j] = wpAt(sel.i);
+    st.pts.s16[r].pts.splice(j, 1);
+    if (!st.pts.s16[r].pts.length) deleteRoute(r);
   } else if (sel.k === 'tp') {
     // remove the zone AND anything pointing at it, then renumber dest
     const drop = new Set([sel.i]);
@@ -324,7 +464,7 @@ export function toggleSelected(it) {
 // the items whose marker is inside the rectangle (canvas world units); add: to the selection there is
 export function selectRect(x0, z0, x1, z1, add, showObjects = true) {
   const ax = Math.min(x0, x1), bx = Math.max(x0, x1), az = Math.min(z0, z1), bz = Math.max(z0, z1);
-  const hit = items().filter(it => (showObjects || it.k !== 'in')
+  const hit = shown().filter(it => (showObjects || it.k !== 'in')
     && it.x >= ax && it.x <= bx && it.z >= az && it.z <= bz);
   const cur = add ? selection().slice() : [];
   for (const it of hit) if (!cur.some(s => s.k === it.k && s.i === it.i)) cur.push({ k: it.k, i: it.i });
@@ -349,10 +489,14 @@ export function moveSelectionBy(start, dx, dz) {
 // Duplicate / Delete on everything selected (the Inspector's buttons, Ctrl+D, Delete)
 export function duplicateSelection() {
   const list = selection().slice(), made = [];
+  list.sort((a, b) => b.i - a.i);   // a new waypoint moves the ones after it on
   for (const s of list) {
     store.sel = { k: s.k, i: s.i };
     duplicateSel();
-    if (store.sel) made.push(store.sel);
+    if (!store.sel) continue;
+    if (s.k === 'wp') for (const m of made)
+      if (m.k === 'wp' && wpAt(m.i)[0] === wpAt(s.i)[0]) m.i++;
+    made.push(store.sel);
   }
   setSelection(made);
 }

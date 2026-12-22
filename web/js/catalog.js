@@ -55,12 +55,13 @@ document.getElementById('placebar-stop').onclick = () => cancel();
 // the top bar's Team kit / Crate zone buttons: the next click on the map puts it there (once); clicking the button
 // again stops
 export function armQuick(kind) {
-  const btn = document.getElementById(kind === 'kit' ? 'q-kit' : 'q-zone');
+  const btn = document.getElementById({ kit: 'q-kit', zone: 'q-zone' }[kind] || '');
   const was = pending && pending.kind === kind;
   cancel();
   document.querySelectorAll('.qbtn.on').forEach(e => e.classList.remove('on'));
   if (was) return;
-  const label = kind === 'kit' ? 'a team kit (pad + base + flag)' : 'a crate zone (3 crates at the start, then one every 150)';
+  const label = kind === 'tunnel' ? 'a tunnel (its two ends, linked)'
+    : kind === 'kit' ? 'a team kit (pad + base + flag)' : 'a crate zone (3 crates at the start, then one every 150)';
   pending = { kind, id: 0, label };
   if (btn) btn.classList.add('on');
   $('placebar-txt').textContent = 'Placing ' + label + ' — click the map where it goes';
@@ -68,10 +69,33 @@ export function armQuick(kind) {
   store.say('▸ click the map where it goes — right-click, Esc or ✕ stops.');
 }
 
+// "+ add" of a list of points (mappanel.js): each click on the map puts one more, until stopped; a route's clicks are
+// its points in order (route: the one being made, -1 not begun)
+export function armPoint(kind, name, route = -1) {
+  cancel();
+  pending = { kind: 'pt', id: 0, pt: kind, route, label: name };
+  $('placebar-txt').textContent = kind === 'wp'
+    ? 'Click the map for each point of the route, in the order it is walked' : `Placing: ${name} — click the map`;
+  $('placebar').style.display = 'flex';
+  store.say('▸ click the map; right-click, Esc or ✕ when done.');
+}
+
 // called by the views on a click while place mode is armed; world = canvas 512
 export function placeAt(wx, wz) {
   if (!pending) return false;
   const p = pending;
+  if (p.kind === 'pt') {
+    let r;
+    store.apply(() => { r = p.pt === 'wp' ? It.addWaypoint(p.route, wx, wz) : It.addPoint(p.pt, wx, wz); });
+    if (typeof r === 'string') { cancel(); store.say(r); } else if (p.pt === 'wp') p.route = r;
+    return true;
+  }
+  if (p.kind === 'tunnel') {
+    cancel();
+    store.apply(() => { It.addTeleportPair(wx, wz); });
+    store.say('new tunnel: the end you walk into is here, the way out next to it. Drag them where you want.');
+    return true;
+  }
   if (p.kind === 'kit' || p.kind === 'zone') {   // once: then it is selected, to drag or set up
     cancel();
     if (p.kind === 'kit') addKit(wx, wz); else addCrates(wx, wz);

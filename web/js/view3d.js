@@ -4,7 +4,8 @@
 // them (server: tb_lod.placed), turned by the instance's +14 (instYaw), and the
 // screen's x flipped (vp) so the view is the game's way round.
 import { store } from './store.js';
-import { items, moveItem, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
+import { lines } from './mappanel.js';
+import { shown, moveItem, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
 import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
@@ -13,9 +14,6 @@ import { openFor } from './ctxmenu.js';
 
 const TCOLS = [[231, 76, 60], [52, 152, 219], [46, 204, 113], [241, 196, 15],
   [155, 89, 182], [230, 126, 34], [26, 188, 156], [149, 165, 166]];
-const SEC_COLORS = ['#ff4757', '#ffa502', '#2ed573', '#1e90ff', '#e84393',
-  '#00d2d3', '#f9ca24', '#a29bfe', '#fd79a8', '#55efc4', '#fab1a0',
-  '#74b9ff', '#ffeaa7', '#81ecec', '#dfe6e9', '#b2bec3', '#636e72'];
 
 const E3 = {
   cv: null, gl: null, pr: null, loc: null,
@@ -402,9 +400,11 @@ function drapedQuad(cx, cz, half, col) {
   gl.deleteBuffer(b);
 }
 
+const rgba = (hex, a) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).concat(a);
+
 function items3() {
-  // items() in canvas world (8/tile) -> tile units for the 3D scene
-  return items().map(it => ({ ...it, tx: it.x / 8, tz: it.z / 8 }));
+  // shown() in canvas world (8/tile) -> tile units for the 3D scene
+  return shown(true).map(it => ({ ...it, tx: it.x / 8, tz: it.z / 8 }));
 }
 
 // the object's turn as the game makes it (ENG 800A5AC8 reads it, 80073950 builds the matrix from it negated):
@@ -517,24 +517,16 @@ function render() {
         drawMesh(E3.gizmo.cyl, it.tx, y, it.tz, yaw,
           [0, 0.82, 0.83, isSel ? 1 : 0.85], null, true);
       }
+    } else if (it.k !== 'in') {   // a point of a PLD list
+      drawMesh(it.k === 'hw' ? E3.gizmo.box : E3.gizmo.cone, it.tx, heightAt(it.tx, it.tz), it.tz, 0,
+        rgba(it.col, isSel ? 1 : 0.85), null, true);
     }
   }
-  // extra PLD sections as small colored cones
-  const tos16v = x => (x >= 32768 ? x - 65536 : x);
-  const f = x => 32 + tos16v(x) / 512;
-  for (const s of store.lvl.pld) {
-    if (!store.view.sections.has(s.i) || !s.pts.length || s.i === 0) continue;
-    const col = SEC_COLORS[s.i];
-    const rgb = [parseInt(col.slice(1, 3), 16) / 255, parseInt(col.slice(3, 5), 16) / 255,
-                 parseInt(col.slice(5, 7), 16) / 255, 0.9];
-    for (const p of s.pts) {
-      let tx, tz;
-      if ([1, 2, 4, 14, 15].includes(s.i)) { tx = f(p[0]); tz = f(p[2] !== undefined ? p[2] : p[1]); }
-      else { tx = p[0] / 2048; tz = p[1] / 2048; }
-      if (tx < 0 || tx > 64 || tz < 0 || tz > 64) continue;
-      drawMesh(E3.gizmo.cone, tx, heightAt(tx, tz), tz, 0, rgb, null, true);
-    }
-  }
+  // routes, outlines and the lists the editor only shows
+  gl.depthMask(false);
+  lines((x0, z0, x1, z1, col, alpha) => drapedLine(x0 / 8, z0 / 8, x1 / 8, z1 / 8, rgba(col, alpha)),
+    (x, z, col) => drawMesh(E3.gizmo.cone, x / 8, heightAt(x / 8, z / 8), z / 8, 0, rgba(col, 0.9), null, true));
+  gl.depthMask(true);
   // selection beacon (each selected item)
   for (const it of list) {
     if (isSelected(it)) {

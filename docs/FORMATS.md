@@ -96,22 +96,22 @@ against all 45 levels):
 | # | arg | what it is | shape | present in |
 |---|-----|------------|-------|-----------|
 | s0 | 0x00 | **team spawns + capture pads** | `u32 n` + n×8B `{x,z,w,h}` 8.8 | 45/45 (2–11) |
-| s1 | 0x04 | **random spawn candidates** — at level start each team draws `rand % n` (`FUN_800717a0`); 7 readers across ENG/GAME | `u32 n` + n×8B | 44/45 |
+| s1 | 0x04 | **finale spots** — when the battle ends the survivors gather around one and the camera looks at it; with several, one is drawn at random (`rand % n`, `FUN_800717a0`) | `u32 n` + n×8B `{x, -, z, -}` | 44/45 |
 | s2 | 0x08 | **hidden weapon crates** — `{s16 x, s16 pad, s16 z, s16 which}` (the `pad` word is overwritten with the terrain height before use). See below | `u32 n` + n×8B | 20/45 |
 | s3 | 0x0c | **crate-launch zones** — delivery goes to the zone nearest the requester | `u32 n` + per zone `u32 m` + m×u16 half-tile indices | 41/45 |
-| s4 | 0x10 | **mission objective points** (`FUN_80072ed8`): marks the object found at each point with flag `0x10000` and counts it in `DAT_800be818`, or spawns resource `0x54` if the spot is empty. Only processed when `d8ce == 1` (mission 1, "That's Rubbish" — its 61 points are the litter) | `u32 n` + n×8B | 3/45 |
+| s4 | 0x10 | **litter of "That's Rubbish"** (`FUN_80072ed8`): marks the object found at each point with flag `0x10000` and counts it in `DAT_800be818`, or spawns resource `0x54` if the spot is empty. Only read when `d8ce == 1` (mission 1; 61 points) | `u32 n` + n×8B | 3/45 |
 | s5 | 0x14 | **unused** — empty in every level, no reader | — | 0/45 |
-| s6 | 0x18 | **placed units** — `u16 n` + `u16 extra`, then 8B `{type, team|route, x, z}` | see below | 34/45 |
-| s7 | 0x1c | **AI patrol network** — loaded with the level (`FUN_80081ddc`) | `u32 n` + per route `u32 m` + m×12B waypoints | 45/45 |
+| s6 | 0x18 | **placed units** — `u16 n` + `u16` highest side + 1 (at least 1), then 8B `{type, side|route, x, z}`. Placed in the story and in Capture only | see below | 34/45 |
+| s7 | 0x1c | **obstacle outlines** — the edges a unit walks around when something is in its way (`FUN_80081ddc`), tied to the CL2 shapes; the editor makes them again (`tools/tb_walls.py`) | `u32 n` + per outline `u32 m` + m×12B waypoints | 45/45 |
 | s8 | 0x20 | **unused** — empty everywhere, no reader | — | 0/45 |
 | s9 | 0x24 | **unused** — empty everywhere, no reader | — | 0/45 |
 | s10 | 0x28 | **teleport zones** — `{dest, flags, x0, z0, x1, z1}`: `dest` is the index of the paired zone, `flags` bit 8 = entrance (low nibble = effect variant), and the rect is in **half-tiles** (`tile = value/2`). Entering an entrance launches the buddy on a ballistic arc to the paired zone's centre (`FUN_80076dfc` and friends, with sound + effect). Loading also flags every vertex inside via `FUN_800a79f4(…,1)`, which makes the explosion code (`FUN_800ac1f0`) skip scorch marks (bit 0) and terrain deformation (bit 1) — so teleport pads never get cratered | `u32 n` + n×12B | 17/45 |
 | s11 | 0x2c | **unused** — empty everywhere, no reader | — | 0/45 |
-| s12 | 0x30 | **delivery/reinforcement drop points** — consumed by `FUN_8008397c`, which pairs them with the 28-byte per-mission config in LEVELS.BIN (timers `param[1..3] × 25`, resources via `FUN_8007409c`) | `u32 n` + n×4B `{x,z}` 8.8 | 10/45 |
-| s13 | 0x34 | **scripted drops** — reader in GAME (`0x800e46d0`), never populated in the shipped levels | `u32 n` | 0/45 |
-| s14 | 0x38 | **"nearest point" query list** (GAME `FUN_800dfca8` and callers) | `u32 n` + n×8B | 42/45 |
-| s15 | 0x3c | **second "nearest point" list**, same shape and users | `u32 n` + n×8B | 41/45 |
-| s16 | 0x40 | **unit routes** — indexed 1-based by `FUN_80082054`; the *high byte* of an s6 record's `team|route` field selects the route (0 = none). Same structure as s7 | `u32 n` + per route `u32 m` + m×12B | 33/45 |
+| s12 | 0x30 | **timed power-ups** (`FUN_80083818`, `FUN_8008397c`) — point *k* drops what timer *k* of the map's record in LEVELS.BIN says. See below | `u32 n` + n×4B `{x,z}` | 10/45 |
+| s13 | 0x34 | **special parachuted crate** — reader in GAME (`0x800e46d0`): one crate at a random entry; never populated in the shipped levels | `u32 n` + n×u16 half-tile index | 0/45 |
+| s14 | 0x38 | **computer buddies' forward posts** (GAME `FUN_800dfca8` and callers) — a waiting buddy takes the nearest post no teammate has. "Forward" and "home" are read from the distances to the bases, not from the code | `u32 n` + n×8B | 42/45 |
+| s15 | 0x3c | **computer buddies' home posts**, same shape and users | `u32 n` + n×8B | 41/45 |
+| s16 | 0x40 | **unit routes** — indexed 1-based by `FUN_80082054`; the *high byte* of an s6 record's `side|route` field selects the route (0 = none). At most 10. Like s7 with one more u32 at the start of each: 0 = loop, 1 = the last point does not lead back to the first | `u32 n` + per route `u32 open`, `u32 m` + m×12B | 33/45 |
 
 Teleport pairing is visible straight in the data: most levels are perfect
 involutions (A↔B two-way pads, both `0x0100`), while the bigger ones mix
@@ -130,12 +130,33 @@ capture-vehicle levels give all four teams route 1 (one shared path).
 Waypoint record (s7 and s16), 12 bytes:
 
 ```
-0   u16  x, half-tile encoded
+0   u16  x, world units from the middle of the map (tile = 32 + s16 / 512)
 2   u16  z
-4   s16  x, center-relative 8.8
-6   s16  z
-8   u32  facing angle (PSX units, 0x1000 = full turn)
+4   s16  direction x: the mean of the outward normals of the two sides that meet here, 4096 = 1
+6   s16  direction z   (in a route that is not a loop: x >> 8 and z >> 8)
+8   u32  distance to the next point, 46340 from the last one of a route that is not a loop
 ```
+
+The game compares the distances to choose the shorter way round.
+
+### s12 — the power-ups' timers
+
+A map record of LEVELS.BIN has its number of timers at `+0x64` and the first one's index at `+0x68`. After the
+records: `u32` timers, `u32` items, the timers (28 bytes), the items (`u32` toy numbers), `u32` crate zone rows, the
+rows (40 bytes) to the end of the file.
+
+```
+0   u32  once: a single drop, which stays until taken
+4   u32  every: seconds between two drops, less 16 (the game adds 400 ticks; read in the European disc only)
+8   u32  seconds before the first drop
+12  u32  seconds after which it stops, 0 = never
+16  u32  1 in every timer
+20  u32  first item
+24  u32  items: one of them at random each time
+```
+
+Shipped timers use toys 64 to 83. The mission script's `+0x34` = 0 turns them off (five story missions). A point with
+no timer drops nothing.
 
 Header note: the first u32 is **not** constant across levels (six distinct
 values: 744…2040); the second is a per-level value, different in all 45.
