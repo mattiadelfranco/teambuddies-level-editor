@@ -1,7 +1,7 @@
 // The crate zone card (web/js/zonecard.js): node --test tools/tests/zonecard.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GAME_DEFAULT, PRESETS, change, clock, drops, parseClock, ruleText, scriptEffects, sentence } from '../../web/js/zonecard.js';
+import { GAME_DEFAULT, PRESETS, change, clock, drops, parseClock, ruleText, timeline, untouched, scriptEffects, sentence } from '../../web/js/zonecard.js';
 
 const row = (init, start, end, rate, max) => [init, 0, start, 0, end, 0, rate, 0, max, 0];
 
@@ -51,13 +51,29 @@ test('no field makes a row the game cannot run: an end with an interval of 0', (
 test('a value that is not one is refused, and only the field changed changes', () => {
   assert.equal(change(PRESETS.Lots, 'start', 0, 'soon'), null);
   assert.equal(change(PRESETS.Lots, 'rate', 0, ''), null);
-  assert.deepEqual(change(PRESETS.Crazy, 'start', 1, '1:00'), [10, 0, 0, 1500, -30, -30, 90, 900, 6, 1]);
+  assert.deepEqual(change(PRESETS.Crazy, 'start', 1, '1:00'), [10, 0, 0, 1500, -1, -1, 29, 374, 10, 3]);
 });
 test('times', () => {
   assert.deepEqual([parseClock('1:30'), parseClock('90'), parseClock('x')], [2250, 2250, null]);
   assert.deepEqual([clock(2250), clock(150), clock(1499)], ['1:30', '0:06', '1:00']);
 });
 test('the sentence', () => {
-  assert.match(sentence(PRESETS.Crazy), /6 red crates<\/b> at the start.*From 2:24 also a .*blue crate/);
+  assert.match(sentence(PRESETS.Crazy), /10 red crates<\/b> at the start, then one every 1.2 s, at most 10 on the ground.*From 0:15 also a .*blue crate/);
   assert.equal(sentence([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 'No crates fall here.');
+});
+
+test('an endless zone never runs out within an hour: the presets, and any interval chosen', () => {
+  const lasts = (r, k) => r[4 + k] >= 0 || drops(r, k, 90000).length >= Math.floor((90000 - r[2 + k]) / (r[6 + k] + 1));
+  for (const r of Object.values(PRESETS)) for (const k of [0, 1]) if (r[8 + k]) assert.ok(lasts(r, k), r.join());
+  for (let s = 0.2; s < 120; s += 0.2) assert.ok(lasts(change(PRESETS.Lots, 'rate', 0, String(s)), 0), String(s));
+});
+test('untouched, no more fall once the most are on the ground', () => {
+  assert.equal(untouched(PRESETS.Normal, 0, 4500).length, 4);
+  assert.deepEqual(untouched(row(0, 0, -1, 149, 1), 0, 4500), [0]);
+  assert.match(timeline(PRESETS.Normal), /If nobody touches them<\/span><b>4 red</);
+});
+test('red crates off and on again', () => {
+  const off = change(PRESETS.Normal, 'on', 0, false);
+  assert.equal(sentence(off), 'No crates fall here.');
+  assert.match(sentence(change(off, 'on', 0, true)), /1 red crate<\/b> at the start/);
 });

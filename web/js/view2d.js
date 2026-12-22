@@ -1,28 +1,29 @@
-// 2D top-down view: ground + layers + markers, with the view transform
-// (mirror X/Y, rotate) applied via canvas matrix so picking stays exact.
+// The map from above: ground, layers and markers, with the view's transform (mirrored, turned, zoomed) in the canvas
+// matrix so picking stays exact. Left drag on the ground or right drag moves over it, the wheel zooms, Shift + drag
+// selects.
 import { store } from './store.js';
-import { items, shown, moveItem, owner, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
-import { b64u8 } from './api.js';
-import { api } from './api.js';
+import { items, shown, owner, isSelected, selectRect } from './items.js';
+import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
-import * as CAT from './catalog.js';
 import * as AI from './aiwalk.js';
+import { catalogPicture } from './catalog.js';
+import * as P from './placing.js';
+import * as LABELS from './labels.js';
+import * as CARD from './card.js';
+import * as STAGE from './stage.js';
+import { COLORS } from './teams.js';
 import { PA, setRect } from './playarea.js';
 import { openFor } from './ctxmenu.js';
 import { lines } from './mappanel.js';
+import { spots } from './spots.js';
 
 const W = 512;
 
-let cv, ctx, ground = null, groundEntry = null, hover = null;
-let drag = null;
-let cursor = null;      // last mouse pos in world units (brush cursor)
-let tileRect = null;    // fill-rect drag [[tx,tz],[tx,tz]]
-let tilePaint = false;  // painting drag active
-let aiPaint = false;    // AI-walk painting drag active
-let spots = null;       // what a sentence of the mission script points at: [{x, z} or {x, z, w, h}] (world)
-let placing = null;     // a new place for one of them: the next click goes to this function
-let selBox = null;      // Select tool: the rectangle dragged from empty ground [x0, z0, x1, z1] (world)
+let cv, ctx, ground = null, groundEntry = null;
+let drag = null;        // the button held: {pan} the map, {place}, {area}, {box}, {tile}, {paint}, {ai} or {item: stage.js}
+let cursor = null;      // the pointer in world units, null when it is not on the map
+let px = 1;             // a CSS pixel in world units
 
 function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 export function modelColor(n) {
@@ -33,13 +34,12 @@ export function modelColor(n) {
 
 // world(512) -> canvas px matrix honoring the view options
 function matrix() {
-  const v = store.view, s = cv.width / W, c = W / 2;
-  const r = v.rot * Math.PI / 180, co = Math.cos(r), si = Math.sin(r);
+  const v = store.view, s = Math.min(cv.width, cv.height) * 0.94 / W * v.zoom;
+  const r = v.rot * Math.PI / 180, co = Math.cos(r) * s, si = Math.sin(r) * s;
   const mx = v.mirrorX ? -1 : 1, my = v.mirrorY ? -1 : 1;
-  // M = S(s) * T(c) * R * S(mx,my) * T(-c)
-  const a = co * mx, b = si * mx, cc = -si * my, d = co * my;
-  const e = c - a * c - cc * c, f = c - b * c - d * c;
-  return { a: a * s, b: b * s, c: cc * s, d: d * s, e: e * s, f: f * s };
+  const a = co * mx, b = si * mx, c = -si * my, d = co * my;
+  px = devicePixelRatio / s;
+  return { a, b, c, d, e: cv.width / 2 - a * v.cx - c * v.cz, f: cv.height / 2 - b * v.cx - d * v.cz };
 }
 function invApply(m, px, py) {
   const det = m.a * m.d - m.b * m.c;
@@ -57,9 +57,16 @@ function evtWorld(e) {
   return invApply(matrix(), px, py);
 }
 
+// a place of the map on the page, for the names and the card
+const screen = m => (x, z) => apply(m, x, z).map(q => q / devicePixelRatio);
+
 export function draw() {
-  if (!store.lvl || !ctx) return;
+  if (!store.lvl || !ctx || store.view.mode !== '2d') return;
+  const w = Math.round(cv.clientWidth * devicePixelRatio), h = Math.round(cv.clientHeight * devicePixelRatio);
+  if (!w || !h) return;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   const m = matrix(), v = store.view;
+  ctx.imageSmoothingEnabled = false;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
@@ -70,39 +77,36 @@ export function draw() {
 
   if (v.layers.hm) drawHeightmap();
   if (v.layers.pth) drawPth();
-  drawSections(m);
-  drawMarkers(m);
+  drawSections();
+  drawMarkers();
   if (PA.rect) {   // the play area: what is cut away darkened
     const [x0, z0, x1, z1] = PA.rect.map(v => v * 8);
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(0, 0, W, z0); ctx.fillRect(0, z1, W, W - z1);
     ctx.fillRect(0, z0, x0, z1 - z0); ctx.fillRect(x1, z0, W - x1, z1 - z0);
-    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2 / Math.abs(m.a);
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2 * px;
     ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
   }
-  if (spots) drawSpots(Math.abs(m.a));
-  if (selBox) {   // the selection rectangle being dragged
-    const lw = 1.5 / Math.abs(m.a);
-    ctx.fillStyle = 'rgba(120,180,255,0.12)'; ctx.strokeStyle = '#8fc1ff'; ctx.lineWidth = lw;
-    ctx.setLineDash([5 * lw, 3 * lw]);
-    const x = Math.min(selBox[0], selBox[2]), z = Math.min(selBox[1], selBox[3]);
-    const w = Math.abs(selBox[2] - selBox[0]), h = Math.abs(selBox[3] - selBox[1]);
-    ctx.fillRect(x, z, w, h); ctx.strokeRect(x, z, w, h);
-    ctx.setLineDash([]);
+  if (spots) drawSpots();
+  if (drag && drag.box && drag.moved) {   // the selection rectangle being dragged
+    const [x0, z0, x1, z1] = drag.box, lw = 1.5 * px;
+    ctx.fillStyle = 'rgba(236,194,72,0.14)'; ctx.strokeStyle = '#ecc248'; ctx.lineWidth = lw;
+    ctx.fillRect(x0, z0, x1 - x0, z1 - z0); ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
   }
+  drawGhost();
   // AI-walk tool: half-tile brush cursor
   if (store.tool === 'ai' && cursor) {
     const s = AI.A.size, h = (s - 1) / 2;
     const x = Math.floor(cursor[0] / 4 - h) * 4, z = Math.floor(cursor[1] / 4 - h) * 4;
     ctx.strokeStyle = AI.A.mode === 'block' ? '#ff4646' : '#2ed573';
-    ctx.lineWidth = 1.5 / Math.abs(m.a);
+    ctx.lineWidth = 1.5 * px;
     ctx.strokeRect(x, z, s * 4, s * 4);
   }
   // brush cursor (heights tool)
   if (store.tool === 'height' && cursor) {
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.lineWidth = 1.5 / Math.abs(m.a);
-    ctx.setLineDash([4 / Math.abs(m.a), 3 / Math.abs(m.a)]);
+    ctx.lineWidth = 1.5 * px;
+    ctx.setLineDash([4 * px, 3 * px]);
     ctx.beginPath();
     ctx.arc(cursor[0], cursor[1], brush.radius * 8, 0, 7);
     ctx.stroke();
@@ -113,41 +117,49 @@ export function draw() {
     ctx.fillStyle = 'rgba(80,200,255,0.35)';
     for (const i of store.lvl.animTiles)
       ctx.fillRect((i % 64) * 8 + 2.5, (i >> 6) * 8 + 2.5, 3, 3);
-    const lw = 1.5 / Math.abs(m.a);
-    if (tileRect) {
-      const [a, b] = tileRect;
-      const x0 = Math.min(a[0], b[0]) | 0, x1 = Math.max(a[0], b[0]) | 0;
-      const z0 = Math.min(a[1], b[1]) | 0, z1 = Math.max(a[1], b[1]) | 0;
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = lw;
-      ctx.strokeRect(x0 * 8, z0 * 8, (x1 - x0 + 1) * 8, (z1 - z0 + 1) * 8);
-    } else if (cursor && TL.T.mode === 'paste' && TL.T.clip) {
-      const c = TL.T.clip;
-      const x0 = Math.max(0, Math.min(64 - c.w, Math.round(cursor[0] / 8 - c.w / 2)));
-      const z0 = Math.max(0, Math.min(64 - c.h, Math.round(cursor[1] / 8 - c.h / 2)));
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = lw;
-      ctx.setLineDash([4 / Math.abs(m.a), 3 / Math.abs(m.a)]);
-      ctx.strokeRect(x0 * 8, z0 * 8, c.w * 8, c.h * 8);
-      ctx.setLineDash([]);
-    } else if (cursor) {
-      const s = TL.T.size, h = (s - 1) / 2;
-      const x = Math.floor(cursor[0] / 8 - h) * 8, z = Math.floor(cursor[1] / 8 - h) * 8;
-      ctx.strokeStyle = TL.T.mode === 'pick' ? '#ffd60a'
-        : TL.T.mode === 'clone' ? '#00d2d3' : '#fff';
+    const lw = 1.5 * px, at = drag && drag.tile ? drag.tile[1] : cursor && cursor.map(v => v / 8);
+    if (at && !(drag && drag.paint)) {
+      const g = TL.ghost(...at, ...(drag && drag.tile || [])), r = [g.x * 8, g.z * 8, g.w * 8, g.h * 8];
+      ctx.globalAlpha = 0.85;
+      if (g.canvas) ctx.drawImage(g.canvas, ...r);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = TL.T.mode === 'pick' ? '#ffd60a' : TL.T.mode === 'clone' ? '#00d2d3' : '#fff';
       ctx.lineWidth = lw;
-      ctx.strokeRect(x, z, s * 8, s * 8);
+      if (g.hm) ctx.setLineDash([4 * px, 3 * px]);
+      ctx.strokeRect(...r);
+      ctx.setLineDash([]);
     }
     if (TL.T.cloneSrc) {
       ctx.strokeStyle = 'rgba(0,210,211,0.9)'; ctx.lineWidth = lw;
-      ctx.setLineDash([3 / Math.abs(m.a), 2 / Math.abs(m.a)]);
+      ctx.setLineDash([3 * px, 2 * px]);
       ctx.strokeRect(Math.floor(TL.T.cloneSrc[0]) * 8, Math.floor(TL.T.cloneSrc[1]) * 8, 8, 8);
       ctx.setLineDash([]);
     }
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const at = screen(m);
+  LABELS.place(at);
+  CARD.follow(at);
 }
 
-function drawSpots(scale) {
-  ctx.strokeStyle = '#ffc061'; ctx.fillStyle = 'rgba(255,192,97,0.3)'; ctx.lineWidth = 3 / scale;
+// what is being placed, under the pointer
+function drawGhost() {
+  if (!P.armed || !cursor) return;
+  for (const g of P.armed.ghost || []) {
+    const x = cursor[0] + g.dx * 8, z = cursor[1] + g.dz * 8;
+    if (g.square) {
+      const h = g.square * 8;
+      ctx.globalAlpha = 0.35; ctx.fillStyle = g.col; ctx.fillRect(x - h, z - h, 2 * h, 2 * h);
+      ctx.globalAlpha = 1; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * px; ctx.strokeRect(x - h, z - h, 2 * h, 2 * h);
+    } else {
+      ctx.beginPath(); ctx.arc(x, z, Math.max(5 * px, 3), 0, 7);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * px; ctx.stroke();
+    }
+  }
+}
+
+function drawSpots() {
+  ctx.strokeStyle = '#ffc061'; ctx.fillStyle = 'rgba(255,192,97,0.3)'; ctx.lineWidth = 3 * px;
   for (const s of spots) {
     if (s.w === undefined) {
       ctx.beginPath(); ctx.arc(s.x, s.z, 11, 0, 7); ctx.fill(); ctx.stroke();
@@ -159,20 +171,6 @@ function drawSpots(scale) {
     }
   }
 }
-export function setSpots(list) {
-  if (!list && !spots) return;
-  spots = list;
-  draw();
-}
-export function placeNext(fn, stopped) { stopPlacing(); placing = fn; placing.stopped = stopped; }
-export function dropPlacing() { placing = null; }     // its caller has all it needs
-export function stopPlacing() {   // whether a place was being chosen
-  const was = placing;
-  placing = null;
-  if (was && was.stopped) was.stopped();
-  return !!was;
-}
-
 function heightColor(t) {
   const stops = [[30, 60, 38], [64, 120, 66], [150, 140, 80], [190, 180, 160], [235, 235, 235]];
   const x = t * (stops.length - 1), i = Math.min(stops.length - 2, x | 0), f = x - i;
@@ -207,8 +205,7 @@ function drawPth() {
   }
 }
 
-function drawSections(m) {   // routes, outlines and the lists the editor only shows
-  const px = 1 / Math.abs(m.a || m.b);
+function drawSections() {   // routes, outlines and the lists the editor only shows
   lines((x0, z0, x1, z1, col, alpha) => {
     ctx.globalAlpha = alpha;
     ctx.beginPath(); ctx.moveTo(x0, z0); ctx.lineTo(x1, z1);
@@ -222,38 +219,62 @@ function drawSections(m) {   // routes, outlines and the lists the editor only s
   });
 }
 
-function drawMarkers(m) {
+// an object as its picture, upright however the map is turned; false while there is none (a dot stands for it then)
+const pics = new Map();
+function picture(it, on) {
+  const key = store.entry + it.raw;
+  if (!pics.has(key)) {
+    pics.set(key, null);
+    catalogPicture('in', it.i).then(u => {
+      if (!u) return;
+      const im = new Image();
+      im.onload = () => { pics.set(key, im); draw(); };
+      im.src = u;
+    }).catch(() => {});
+  }
+  const im = pics.get(key);
+  if (!im) return false;
+  const m = ctx.getTransform(), x = m.a * it.x + m.c * it.z + m.e, y = m.b * it.x + m.d * it.z + m.f;
+  const k = Math.hypot(m.a, m.b), r = Math.max(11 * k * px, 9 * k);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (on) { ctx.beginPath(); ctx.arc(x, y, r * 1.05, 0, 7); ctx.fillStyle = 'rgba(236,194,72,.45)'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); }
+  ctx.drawImage(im, x - r, y - r, 2 * r, 2 * r);
+  ctx.restore();
+  return true;
+}
+
+function drawMarkers() {
   const sel = store.sel;
   const list = shown();
-  const scale = Math.abs(m.a);          // world->px
   // footprints first (pads 4x4 tiles, zones 8x8)
   for (const it of list) {
     if (it.k === 's0') {
-      ctx.fillStyle = 'rgba(255,71,87,0.22)'; ctx.strokeStyle = 'rgba(255,71,87,0.9)';
-      ctx.lineWidth = 1.5 / scale;
+      ctx.fillStyle = it.col + '55'; ctx.strokeStyle = isSelected(it) ? '#fff' : it.col;
+      ctx.lineWidth = (isSelected(it) ? 3 : 1.5) * px;
       // the pad's one-tile square around its centre, as the game has it (items: s0)
       ctx.fillRect(it.x - 4, it.z - 4, 8, 8); ctx.strokeRect(it.x - 4, it.z - 4, 8, 8);
     } else if (it.k === 'cz') {
-      ctx.fillStyle = 'rgba(255,159,26,0.12)'; ctx.strokeStyle = 'rgba(255,159,26,0.9)';
-      ctx.lineWidth = 1.5 / scale;
+      ctx.fillStyle = `rgba(255,159,26,${isSelected(it) ? 0.3 : 0.12})`; ctx.strokeStyle = isSelected(it) ? '#fff' : 'rgba(255,159,26,0.9)';
+      ctx.lineWidth = (isSelected(it) ? 3 : 1.5) * px;
       ctx.fillRect(it.x - 32, it.z - 32, 64, 64); ctx.strokeRect(it.x - 32, it.z - 32, 64, 64);
     } else if (it.k === 'tp') {
       // teleport zone: its rect, plus an arrow to the paired destination
       const w = Math.max(it.w, 4), h = Math.max(it.h, 4);
       ctx.fillStyle = it.entrance ? 'rgba(197,108,240,0.18)' : 'rgba(127,143,166,0.16)';
       ctx.strokeStyle = it.col;
-      ctx.lineWidth = 1.5 / scale;
+      ctx.lineWidth = 1.5 * px;
       ctx.fillRect(it.x - w / 2, it.z - h / 2, w, h);
       ctx.strokeRect(it.x - w / 2, it.z - h / 2, w, h);
       if (it.entrance) {
         const dst = list.find(o => o.k === 'tp' && o.i === it.dest);
         if (dst && dst !== it) {
           ctx.strokeStyle = 'rgba(197,108,240,0.75)';
-          ctx.setLineDash([5 / scale, 4 / scale]);
+          ctx.setLineDash([5 * px, 4 * px]);
           ctx.beginPath(); ctx.moveTo(it.x, it.z); ctx.lineTo(dst.x, dst.z); ctx.stroke();
           ctx.setLineDash([]);
           // arrow head at the destination
-          const a = Math.atan2(dst.z - it.z, dst.x - it.x), s2 = 7 / scale;
+          const a = Math.atan2(dst.z - it.z, dst.x - it.x), s2 = 7 * px;
           ctx.beginPath();
           ctx.moveTo(dst.x, dst.z);
           ctx.lineTo(dst.x - Math.cos(a - 0.4) * s2 * 2, dst.z - Math.sin(a - 0.4) * s2 * 2);
@@ -271,8 +292,8 @@ function drawMarkers(m) {
     if (it && rec && !(rec[8] > 0)) {
       const ow = owner(it);
       if (ow) {
-        ctx.strokeStyle = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f'][ow.team] || '#fff';
-        ctx.setLineDash([6 / scale, 4 / scale]); ctx.lineWidth = 2 / scale;
+        ctx.strokeStyle = COLORS[ow.team % COLORS.length];
+        ctx.setLineDash([6 * px, 4 * px]); ctx.lineWidth = 2 * px;
         ctx.beginPath(); ctx.moveTo(it.x, it.z); ctx.lineTo(ow.base.x * 8, ow.base.z * 8); ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -281,35 +302,24 @@ function drawMarkers(m) {
   for (const it of list) {
     if (it.k === 'in' && !store.view.layers.obj) continue;
     const isSel = isSelected(it);
+    if (it.k === 'in' && picture(it, isSel)) continue;
     ctx.strokeStyle = isSel ? '#fff' : '#000';
-    ctx.lineWidth = (isSel ? 2.5 : 1) / scale;
-    ctx.fillStyle = it.k === 'in' ? modelColor(it.lbl) : it.col;
+    ctx.lineWidth = (isSel ? 2.5 : 1) * px;
+    ctx.fillStyle = it.k === 'in' ? modelColor(it.raw) : it.col;
     const wp = it.k === 'wp';
-    const r = Math.max((wp ? 2.5 : it.small ? 4.5 : 7) / scale * (cv.width / 1024) * 2, wp ? 1.4 : it.small ? 2.2 : 3.5);
+    const r = Math.max((wp ? 3 : it.small ? 4.5 : 7) * px, wp ? 1 : it.small ? 1.5 : 2.5);
     ctx.beginPath();
     if (it.k === 'hw' || it.k === 'pu') ctx.rect(it.x - r, it.z - r, 2 * r, 2 * r);   // things to take: square
     else ctx.arc(it.x, it.z, r, 0, 7);
     ctx.fill(); ctx.stroke();
   }
-  // pad numbers (unmirrored text)
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.font = 'bold 15px sans-serif';
-  for (const it of list) {
-    if (it.k !== 's0') continue;
-    const [px, py] = apply(m, it.x, it.z);
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
-    const text = it.i + 1 + (it.i === 0 && store.ed.teams.starts === 'fixed' ? ' ★ player 1' : '');
-    ctx.strokeText(text, px + 10, py + 5);
-    ctx.fillText(text, px + 10, py + 5);
-  }
-  ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
 }
 
 function pick(wx, wz) {
-  let best = null, bd = 8;
+  let best = null, bd = 14 * px;
   for (const it of shown()) {
     if (it.k === 'in' && !store.view.layers.obj) continue;
-    const d = Math.hypot(it.x - wx, it.z - wz);
+    const d = Math.hypot(it.x - wx, it.z - wz) * (it.k === 'in' ? 1.25 : 1);
     if (d < bd) { bd = d; best = it; }
   }
   return best;
@@ -328,204 +338,138 @@ export function loadGround(onReady) {
 }
 export function reloadGround(onReady) { groundEntry = null; loadGround(onReady); }
 
-export function init2d(canvas, statusPos, tipEl) {
+// ---- moving over the map ----
+const keep = v => {      // no farther than the map's edge at the middle of the page
+  const free = W / 2 * (1 - 1 / v.zoom) + (v.zoom > 1 ? 40 : 0);
+  v.cx = Math.max(W / 2 - free, Math.min(W / 2 + free, v.cx));
+  v.cz = Math.max(W / 2 - free, Math.min(W / 2 + free, v.cz));
+};
+export function zoomBy(f, at) {      // at: the place of the canvas (px) that stays where it is
+  const v = store.view, p = at || [cv.width / 2, cv.height / 2], a = invApply(matrix(), ...p);
+  v.zoom = Math.max(1, Math.min(8, v.zoom * f));
+  const b = invApply(matrix(), ...p);
+  v.cx += a[0] - b[0]; v.cz += a[1] - b[1];
+  keep(v);
+  draw();
+}
+export function turnBy(deg) { store.apply(s => { s.view.rot = (s.view.rot + deg + 360) % 360; }, 'view'); }
+export function whole() { store.apply(s => { Object.assign(s.view, { zoom: 1, cx: W / 2, cz: W / 2, rot: 0 }); }, 'view'); }
+export function look(x, z) {
+  const p = screen(matrix())(x, z), v = store.view;
+  if (p[0] < 60 || p[1] < 60 || p[0] > cv.clientWidth - 60 || p[1] > cv.clientHeight - 60) { v.cx = x; v.cz = z; keep(v); }
+  draw();
+}
+export function slide(right, up) {
+  const v = store.view, m = matrix(), d = 60 * devicePixelRatio, a = invApply(m, right * d, -up * d), o = invApply(m, 0, 0);
+  v.cx += a[0] - o[0]; v.cz += a[1] - o[1];
+  keep(v);
+  draw();
+}
+
+export function init2d(canvas) {
   cv = canvas;
   ctx = cv.getContext('2d');
+  new ResizeObserver(draw).observe(cv);
+  const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const under = (e, w) => LABELS.hit(...local(e)) || pick(...w);
+  const inMap = v => Math.max(0, Math.min(W, v));
 
-  cv.addEventListener('contextmenu', e => {
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('wheel', e => {
     e.preventDefault();
-    if (stopPlacing()) { store.say(''); return; }
-    if (CAT.pending) { CAT.cancel(); return; }   // right-click stops placing
-    if (store.tool !== 'select') return;
-    const [wx, wz] = evtWorld(e);
-    openFor(e.clientX, e.clientY, pick(wx, wz), [wx, wz]);   // what can be done to it, or to place there
-  });
+    zoomBy(Math.exp(-wheel(e) * 0.0022), local(e).map(q => q * devicePixelRatio));
+  }, { passive: false });
 
   cv.addEventListener('mousedown', e => {
-    if (e.button !== 0) return;
-    const [wx, wz] = evtWorld(e);
-    if (placing) {
-      const put = placing;
-      placing = null;
-      put(wx, wz);
-      e.preventDefault();
-      return;
-    }
-    if (CAT.pending) {
-      if (CAT.placeAt(Math.max(0, Math.min(512, wx)), Math.max(0, Math.min(512, wz)))) {
-        e.preventDefault();
-        return;
-      }
-    }
+    e.preventDefault();
+    if (document.activeElement) document.activeElement.blur();
+    const w = evtWorld(e), [wx, wz] = w, pan = { pan: true, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, w, button: e.button };
+    if (e.button || store.space) { drag = pan; return; }
+    if (P.armed) { drag = { ...pan, place: true }; return; }
     if (PA.drawing) {   // the play area's first corner
       drag = { area: true, wx, wz };
       setRect(wx / 8, wz / 8, wx / 8 + 0.01, wz / 8 + 0.01);
-      e.preventDefault();
-      return;
-    }
-    if (store.tool === 'height') {
-      beginStroke(wx / 8, wz / 8, e.altKey);
-      e.preventDefault();
-      return;
-    }
-    if (store.tool === 'ai') {
-      aiPaint = true;
+    } else if (store.tool === 'height') beginStroke(wx / 8, wz / 8, e.altKey);
+    else if (store.tool === 'ai') {
+      drag = { ai: true };
       store.beginGesture();
       AI.paintAt(wx, wz, e.altKey);
-      draw();
-      e.preventDefault();
-      return;
-    }
-    if (store.tool === 'tiles') {
-      const tx = wx / 8, tz = wz / 8;
-      if (TL.T.mode === 'pick' || e.altKey && TL.T.mode !== 'clone') {
-        TL.readTile(tx, tz);
-        store.emit('stamp');
-      } else if (TL.T.mode === 'fill' || TL.T.mode === 'copy') {
-        tileRect = [[tx, tz], [tx, tz]];
-      } else if (TL.T.mode === 'paste') {
-        TL.pasteRegion(tx, tz);
-      } else if (TL.T.mode === 'clone') {
-        if (e.altKey || !TL.T.cloneSrc) {
-          TL.T.cloneSrc = [tx, tz];
-          store.say('clone source set — now paint to copy from there.');
-          draw();
-        } else {
-          TL.T.cloneDelta = [Math.floor(TL.T.cloneSrc[0]) - Math.floor(tx),
-                             Math.floor(TL.T.cloneSrc[1]) - Math.floor(tz)];
-          tilePaint = true;
-          store.beginGesture();
-          TL.paintAt(tx, tz);
-        }
-      } else {
-        tilePaint = true;
-        store.beginGesture();
-        TL.beginPaintStroke();
-        TL.paintAt(tx, tz, e.altKey);
-      }
-      e.preventDefault();
-      return;
-    }
-    const it = pick(wx, wz);
-    if (it && e.shiftKey) {           // Shift+click: in or out of the selection
-      store.apply(() => toggleSelected(it), 'select');
-      e.preventDefault();
-    } else if (it && isSelected(it) && store.group.length > 1) {   // one of several: they all move
-      store.beginGesture();
-      drag = { group: selectionStart(), wx, wz, moved: false };
-      e.preventDefault();
-    } else if (it) {
-      store.beginGesture();           // one undo step per marker drag
-      store.apply(s => { s.sel = { k: it.k, i: it.i }; s.group = []; }, 'select');
-      drag = { it, moved: false };
-      e.preventDefault();
+    } else if (store.tool === 'tiles') {
+      const kind = TL.press(wx / 8, wz / 8, e.altKey);
+      if (kind) drag = kind === 'rect' ? { tile: [[wx / 8, wz / 8], [wx / 8, wz / 8]] } : { paint: true };
     } else {
-      drag = { empty: true, wx, wz, moved: false, add: e.shiftKey };
+      const it = under(e, w);
+      if (it) {
+        const d = STAGE.press(it, e.shiftKey);
+        drag = d && { item: d, wx, wz, x0: e.clientX, y0: e.clientY };
+      } else drag = e.shiftKey ? { box: [wx, wz, wx, wz], x0: e.clientX, y0: e.clientY } : pan;
     }
+    draw();
   });
 
   window.addEventListener('mousemove', e => {
     if (!store.lvl || store.view.mode !== '2d') return;
-    const [wx, wz] = evtWorld(e);
-    if (e.target === cv) store.mouse = [wx, wz];   // where B / C place
-    if (statusPos) statusPos.textContent =
-      `tile (${(wx / 8).toFixed(2)}, ${(wz / 8).toFixed(2)})  world (${wx.toFixed(0)}, ${wz.toFixed(0)})  h=${heightAt(wx / 8, wz / 8).toFixed(1)}`;
-    if (store.tool === 'height') {
-      cursor = e.target === cv ? [wx, wz] : null;
-      if (strokeActive()) { moveStroke(wx / 8, wz / 8, e.altKey); return; }
-      draw();
-      return;
+    const w = evtWorld(e), [wx, wz] = w, here = e.target === cv;
+    cursor = here ? w : null;
+    if (here) { store.mouse = w; STAGE.showCoords(wx, wz); }
+    ghostPicture(here ? local(e) : null);
+    if (drag && drag.x0 !== undefined && !drag.moved) {
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) { if (P.armed) draw(); return; }      // a click that shook a little moves nothing
+      drag.moved = true;
     }
-    if (store.tool === 'ai') {
-      cursor = e.target === cv ? [wx, wz] : null;
-      if (aiPaint) AI.paintAt(wx, wz, e.altKey);
-      draw();
-      return;
-    }
-    if (store.tool === 'tiles') {
-      cursor = e.target === cv ? [wx, wz] : null;
-      if (tileRect) { tileRect[1] = [wx / 8, wz / 8]; draw(); return; }
-      if (tilePaint) { TL.paintAt(wx / 8, wz / 8, e.altKey); return; }
-      draw();
-      return;
-    }
-    if (drag && drag.area) {
+    if (strokeActive()) moveStroke(wx / 8, wz / 8, e.altKey);
+    else if (!drag) {
+      const it = here && store.tool === 'select' && !P.armed ? under(e, w) : null;
+      LABELS.hover(it, ...local(e));
+      cv.style.cursor = P.armed ? 'crosshair' : it ? 'pointer' : store.tool === 'select' && !PA.drawing ? 'grab' : 'crosshair';
+      if (!P.armed && store.tool === 'select') return;
+    } else if (drag.pan) {
+      const v = store.view, m = matrix(), k = devicePixelRatio;
+      const a = invApply(m, drag.x * k, drag.y * k), b = invApply(m, e.clientX * k, e.clientY * k);
+      v.cx += a[0] - b[0]; v.cz += a[1] - b[1];
+      keep(v);
+      drag.x = e.clientX; drag.y = e.clientY;
+    } else if (drag.area) {
       setRect(drag.wx / 8, drag.wz / 8, wx / 8, wz / 8);
       store.emit('playarea');
-      draw();
-      return;
-    }
-    if (drag && drag.group) {
-      drag.moved = true;
-      store.apply(() => moveSelectionBy(drag.group, wx - drag.wx, wz - drag.wz));
-      return;
-    }
-    if (drag && drag.empty && store.tool === 'select' && !CAT.pending
-        && (selBox || Math.hypot(wx - drag.wx, wz - drag.wz) > 3)) {   // a rectangle: what is in it gets selected
-      drag.moved = true;
-      selBox = [drag.wx, drag.wz, Math.max(0, Math.min(W, wx)), Math.max(0, Math.min(W, wz))];
-      draw();
-      return;
-    }
-    if (drag && !drag.empty) {
-      drag.moved = true;
-      store.apply(() => moveItem(drag.it, Math.max(0, Math.min(W, wx)), Math.max(0, Math.min(W, wz))));
-      return;
-    }
-    // hover tooltip
-    const it = e.target === cv ? pick(wx, wz) : null;
-    if (it !== hover) {
-      hover = it;
-      if (tipEl) {
-        if (it) {
-          const r = cv.getBoundingClientRect();
-          tipEl.style.display = 'block';
-          tipEl.style.left = (e.clientX - r.left + 14) + 'px';
-          tipEl.style.top = (e.clientY - r.top - 8) + 'px';
-          tipEl.textContent = it.lbl;
-        } else tipEl.style.display = 'none';
-      }
-    } else if (tipEl && it) {
-      const r = cv.getBoundingClientRect();
-      tipEl.style.left = (e.clientX - r.left + 14) + 'px';
-      tipEl.style.top = (e.clientY - r.top - 8) + 'px';
-    }
+    } else if (drag.ai) AI.paintAt(wx, wz, e.altKey);
+    else if (drag.tile) drag.tile[1] = [wx / 8, wz / 8];
+    else if (drag.paint) TL.paintAt(wx / 8, wz / 8, e.altKey);
+    else if (drag.box) drag.box = [drag.box[0], drag.box[1], inMap(wx), inMap(wz)];
+    else if (drag.item) STAGE.moving(drag.item, wx - drag.wx, wz - drag.wz);
+    draw();
   });
 
-  window.addEventListener('mouseup', () => {
+  window.addEventListener('mouseup', e => {
     if (strokeActive()) { endStroke(); return; }   // ends its own gesture
-    store.endGesture();
-    if (tileRect) {
-      if (TL.T.mode === 'copy')
-        TL.copyRegion(tileRect[0][0], tileRect[0][1], tileRect[1][0], tileRect[1][1]);
-      else
-        TL.fillRect(tileRect[0][0], tileRect[0][1], tileRect[1][0], tileRect[1][1]);
-      tileRect = null;
-      draw();
-      return;
-    }
-    if (tilePaint) { tilePaint = false; TL.T.cloneDelta = null; return; }
-    if (aiPaint) { aiPaint = false; return; }
-    if (drag && drag.area) { drag = null; PA.drawing = false; store.emit('playarea'); draw(); return; }
-    if (selBox) {
-      const b = selBox, add = drag && drag.add;
-      selBox = null;
-      drag = null;
-      let n = 0;
-      store.apply(() => { n = selectRect(b[0], b[1], b[2], b[3], add, store.view.layers.obj); }, 'select');
-      store.say(n ? `${n} selected: drag one to move them all, or use Duplicate / Delete in the Inspector` : 'nothing in the rectangle');
-      return;
-    }
-    if (drag && drag.empty && !drag.moved) {
-      // click on empty ground: copy exact coordinates
-      const l = store.lvl, wx = drag.wx, wz = drag.wz;
-      const s = `TB-POS lvl=${l.entry} ${l.name} tile=(${(wx / 8).toFixed(2)},${(wz / 8).toFixed(2)})`
-        + ` world=(${wx.toFixed(0)},${wz.toFixed(0)})`
-        + ` halfTileCentered=(${((wx / 8 - 32) * 2).toFixed(1)},${((wz / 8 - 32) * 2).toFixed(1)})`;
-      if (navigator.clipboard) navigator.clipboard.writeText(s).catch(() => {});
-      store.say('📋 ' + s);
-      if (store.sel && !drag.add) store.apply(() => clearSelection(), 'select');
-    }
+    const d = drag;
     drag = null;
+    if (!d || store.view.mode !== '2d') return;
+    if (d.item) STAGE.release(d.item);
+    else if (d.tile) TL.release(d.tile[0], d.tile[1]);
+    else if (d.paint) { TL.T.cloneDelta = null; store.endGesture(); } else if (d.ai) store.endGesture();
+    else if (d.area) { PA.drawing = false; store.emit('playarea'); } else if (d.box) {
+      const b = d.box;
+      let n = 0;
+      store.apply(() => { n = selectRect(b[0], b[1], b[2], b[3], true, store.view.layers.obj); }, 'select');
+      STAGE.boxed(n);
+    } else if (!d.moved && d.button === 2) {
+      if (!P.stop() && store.tool !== 'ai') openFor(e.clientX, e.clientY, store.tool === 'select' ? under(e, d.w) : null, d.w);
+    } else if (!d.moved && d.place) P.placeAt(...d.w);
+    else if (!d.moved && !d.button && store.tool === 'select') STAGE.clickGround(...d.w);
+    draw();
   });
+}
+
+// a wheel's turn, or two fingers on a trackpad (a pinch has ctrlKey and small steps), in one measure
+export function wheel(e) {
+  const d = e.deltaY * (e.deltaMode ? 30 : 1);
+  return Math.max(-120, Math.min(120, d)) * (e.ctrlKey ? 5 : 1);
+}
+
+// from above, a thing being placed is its picture beside the pointer
+function ghostPicture(at) {
+  const g = document.getElementById('ghost');
+  g.hidden = !(at && P.armed && g.getAttribute('src'));
+  if (!g.hidden) g.style.transform = `translate(${at[0] - 32}px,${at[1] - 40}px)`;
 }

@@ -1,9 +1,24 @@
 // STATICS.BIN in the editor's words (tools/tb_statics.py, docs/FORMATS.md "Static objects"): what an extra-list
 // entry really places, and what an object does when it is hit.
 import { store } from './store.js';
+import { turretName } from './names.js';
 
 // the toys' names as the game spells them, in small letters: "BABY ICE TANK FLAME" -> "Baby Ice Tank Flame"
 export const title = t => String(t).toLowerCase().replace(/(^|[ (])([a-z])/g, (_, a, b) => a + b.toUpperCase());
+
+// the maps as the launcher names them, by their number (entry - 512); a level's own file name has no spaces
+const MAPS = (
+  "Battle Hill|That's Rubbish (story)|Bow Wow Kapow|Piggy in the Middle|Rong Bros|Countryvile|Quarrelsome "
+  + "Quarry|A Nile-ation (story)|Sphinx Jinx|Camel Strain|Who'ra|Flock Rocking Bleats|Camouflage Sabotage|Nursery"
+  + " Crimes|Ewe Fiend|Sub Zero Hero|Herdie Birdie|Ice Scream|Kill 'Em 'n' Scarpa|Chinese Burn (story)|Return to "
+  + "Sender|Chocks Wahay!|Mad Mechs|Inflammable Cannibals|Fumble in the Jungle|Temple Tantrum|In for a Pound|On "
+  + "Yer Bike|Gangstar|Lava Palaver|Bossa Nova|Space City|Tutorial||Footie Loose|Virtual Brutality|A Nile-"
+  + "ation|Chinese Burn|The Running Lamb|Radjy Goo Goo Choppa|Hot Doggie|Pork Scratchin'|Flog Raw|Slippery Pop "
+  + "Shot|Moon Goes Boom|That's Rubbish").split('|');
+export const mapName = m => {
+  const l = store.cat.levels.find(x => +x.entry === 512 + m);
+  return MAPS[m] || title(l ? l.name : 'map ' + m);
+};
 
 export const isTurret = type => !!store.cat.staticModels[type] && /^Turret/i.test(store.cat.statics[type] || '');
 
@@ -18,7 +33,7 @@ export const newRecord = (id, x, z, team) => [0, 0, x, 16, z, id === TOYS_TANK ?
 export const recordName = r => (followsToys(r) ? 'Tank from the toys' : placedName(r[5]));
 
 export function placedName(type) {
-  if (isTurret(type)) return store.cat.statics[type];
+  if (isTurret(type)) return turretName(store.cat.statics[type]);
   const v = store.cat.staticVehicles[type];
   return v ? title(v) : 'Nothing certain (' + (store.cat.statics[type] || 'type ' + type) + ')';
 }
@@ -48,7 +63,7 @@ export function vehiclePlaces(pairs = store.ed.crates, more = []) {   // more: r
 export function tooManyKinds(id) {   // with one of these added: why not, else ''
   const n = vehiclePlaces(undefined, [newRecord(id, 0, 0, 0)]);
   return n <= MAX_VEHICLES || n === vehiclePlaces() ? ''
-    : `not placed: a battle takes ${MAX_VEHICLES} kinds of vehicle and turret, those the crates build included, and with more it never starts. Use one of the kinds already on the map${store.ed.crates ? ', or fewer vehicles in the Recipes tab' : ''}.`;
+    : `A battle has room for ${MAX_VEHICLES} kinds of vehicle and turret, those that crates build included, and with more it never starts. Use a kind already on the map${store.ed.crates ? ', or let the crates build fewer vehicles (Crates, What they build)' : ''}.`;
 }
 
 // ---- objects: life and drops ----
@@ -70,7 +85,7 @@ function dropsText(p) {
 
 export function profileText(i) {
   const p = store.cat.profiles[i];
-  if (!p) return 'unknown record ' + i;
+  if (!p) return 'not known';
   return (p.flags & F_NO_DAMAGE ? '' : 'life ' + p.hp + ', ') + dropsText(p);
 }
 

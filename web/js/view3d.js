@@ -5,59 +5,81 @@
 // screen's x flipped (vp) so the view is the game's way round.
 import { store } from './store.js';
 import { lines } from './mappanel.js';
-import { shown, moveItem, heightAt, isSelected, toggleSelected, selectRect, clearSelection, selectionStart, moveSelectionBy } from './items.js';
+import { shown, heightAt, isSelected, selectRect } from './items.js';
 import { api, b64u8 } from './api.js';
-import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
+import { brush, beginStroke, moveStroke, endStroke } from './terrain.js';
 import * as TL from './tiles.js';
-import * as CAT from './catalog.js';
+import * as AI from './aiwalk.js';
+import * as P from './placing.js';
+import * as LABELS from './labels.js';
+import * as CARD from './card.js';
+import * as STAGE from './stage.js';
+import { COLORS } from './teams.js';
+import { PA, setRect } from './playarea.js';
 import { openFor } from './ctxmenu.js';
-
-const TCOLS = [[231, 76, 60], [52, 152, 219], [46, 204, 113], [241, 196, 15],
-  [155, 89, 182], [230, 126, 34], [26, 188, 156], [149, 165, 166]];
+import { spots } from './spots.js';
+import { wheel } from './view2d.js';
 
 const E3 = {
   cv: null, gl: null, pr: null, loc: null,
   entry: null, terr: null, models: null, texs: {}, ground: null,
-  groundImg: null, gizmo: null, statusPos: null,
-  cam: {
-    yaw: parseFloat(localStorage.e3yaw || String(Math.PI)),
-    pitch: parseFloat(localStorage.e3pitch || '0.85'),
-    dist: parseFloat(localStorage.e3dist || '46'), tx: 32, tz: 32,
-  },
+  groundImg: null, gizmo: null,
+  cam: { yaw: Math.PI, pitch: 0.95, dist: 84, tx: 32, tz: 29 },      // as the game shows a map, all of it
+  goal: null,           // where the camera is going, a little at a time: the same five numbers
   drag: null, raf: 0, on: false,
 };
+try { Object.assign(E3.cam, JSON.parse(localStorage.tbCam || '{}')); } catch (e) {}
 
-function saveCam() {
-  localStorage.e3yaw = E3.cam.yaw; localStorage.e3pitch = E3.cam.pitch;
-  localStorage.e3dist = E3.cam.dist;
+function saveCam() { try { localStorage.tbCam = JSON.stringify({ yaw: E3.cam.yaw, pitch: E3.cam.pitch, dist: E3.cam.dist }); } catch (e) {} }
+
+// ---- moving the view: the disc, the buttons, the mouse (input) and the keys (main.js) all end here ----
+const within = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const limits = c => { c.pitch = within(c.pitch, 0.2, 1.5); c.dist = within(c.dist, 6, 140); c.tx = within(c.tx, 0, 64); c.tz = within(c.tz, 0, 64); };
+function go(fn) { E3.goal = E3.goal || { ...E3.cam }; fn(E3.goal); limits(E3.goal); }
+function move(fn) { E3.goal = null; fn(E3.cam); limits(E3.cam); saveCam(); }
+function travel(now) {
+  const dt = within(now - (E3.last || now), 0, 100);
+  E3.last = now;
+  if (!E3.goal) return;
+  const k = 1 - Math.exp(-dt / 70), c = E3.cam, g = E3.goal;
+  let far = 0;
+  for (const q of ['yaw', 'pitch', 'dist', 'tx', 'tz']) { c[q] += (g[q] - c[q]) * k; far = Math.max(far, Math.abs(g[q] - c[q])); }
+  if (far < 0.003) { Object.assign(c, g); E3.goal = null; saveCam(); }
 }
-export function rotateCam(d) { E3.cam.yaw -= d; saveCam(); }   // the view is turned the game's way round (vp)
-export function gameCam() { E3.cam.yaw = Math.PI; E3.cam.pitch = 0.85; saveCam(); }
-
-// moving around the map without the minimap: the arrow keys slide the view (along the screen, as far as the zoom
-// shows), Q / E turn it, + / - zoom (main.js calls these in 3D)
+export const turnBy = a => go(g => { g.yaw += a; });
+export const zoomBy = f => go(g => { g.dist *= f; });
+export const whole = () => go(g => {
+  const a = E3.cv.clientWidth / Math.max(1, E3.cv.clientHeight);
+  Object.assign(g, { yaw: Math.PI + Math.round((g.yaw - Math.PI) / (2 * Math.PI)) * 2 * Math.PI, pitch: 0.95, dist: Math.max(84, 108 / a), tx: 32, tz: 29 });
+});
+// turned and tilted by a drag of dx, dy pixels: the map follows the pointer
+export const orbit = (dx, dy) => move(c => { c.yaw += dx * 0.008; c.pitch += dy * 0.006; });
+// along the screen, as far as the zoom shows
 export function slideCam(right, fwd) {
-  const cam = E3.cam, k = cam.dist * 0.08;
   if (!E3.right || !E3.fwd) return;
-  const fx = E3.fwd[0], fz = E3.fwd[2], fl = Math.hypot(fx, fz) || 1;
-  cam.tx = Math.max(0, Math.min(64, cam.tx + (E3.right[0] * right + fx / fl * fwd) * k));
-  cam.tz = Math.max(0, Math.min(64, cam.tz + (E3.right[2] * right + fz / fl * fwd) * k));
+  const k = E3.cam.dist * 0.08, fx = E3.fwd[0], fz = E3.fwd[2], fl = Math.hypot(fx, fz) || 1;
+  move(c => { c.tx += (E3.right[0] * right + fx / fl * fwd) * k; c.tz += (E3.right[2] * right + fz / fl * fwd) * k; });
 }
-export function zoomCam(f) { E3.cam.dist = Math.max(4, Math.min(160, E3.cam.dist * f)); saveCam(); }
+export function look(tx, tz) {
+  const p = E3.vp && project([tx, heightAt(tx, tz), tz], E3.vp, E3.cv.clientWidth, E3.cv.clientHeight);
+  if (p && p[0] > 90 && p[1] > 90 && p[0] < E3.cv.clientWidth - 420 && p[1] < E3.cv.clientHeight - 90) return;
+  go(g => { g.tx = tx; g.tz = tz; });
+}
+export const ready = () => !!E3.gl;
 
 // ---------------------------------------------------------------- setup ----
-export function init3d(canvas, statusPos) {
-  E3.cv = canvas; E3.statusPos = statusPos;
+export function init3d(canvas) {
+  E3.cv = canvas;
   window.E3D = E3;              // debug handle (console)
   const mm = document.getElementById('minimap');
   if (mm) mm.onclick = e => {
     const r = mm.getBoundingClientRect();
-    E3.cam.tx = Math.max(0, Math.min(64, (e.clientX - r.left) / r.width * 64));
-    E3.cam.tz = Math.max(0, Math.min(64, (1 - (e.clientY - r.top) / r.height) * 64));   // z up (drawMinimap)
+    go(g => { g.tx = (e.clientX - r.left) / r.width * 64; g.tz = (1 - (e.clientY - r.top) / r.height) * 64; });   // z up (drawMinimap)
     mmLast = 0;
   };
   const gl = canvas.getContext('webgl', { antialias: true });
   E3.gl = gl;
+  if (!gl) return;
   const vs = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aU;
     uniform mat4 uVP;uniform vec3 uT;uniform float uRot;
     varying vec2 vU;varying vec3 vN;
@@ -97,9 +119,9 @@ export function init3d(canvas, statusPos) {
 }
 
 export function show3d(on) {
+  cancelAnimationFrame(E3.raf);
   E3.on = on;
-  if (on) { load(); frame(); }
-  else cancelAnimationFrame(E3.raf);
+  if (on) { load(); frame(performance.now()); }
 }
 
 // ------------------------------------------------------------ gizmo geo ----
@@ -176,7 +198,7 @@ export function load() {
       E3.models[name] = buildBatches(batches);
     // unsaved imports from other levels need their meshes too
     for (const m of store.ed.addModels || []) importModel(m.from, m.name);
-  }).catch(() => store.say('3D models unavailable (is the server running?)'));
+  }).catch(() => store.say('⚠ The 3D models could not be loaded. Close the editor and open it again.'));
 }
 
 function buildBatches(batches) {
@@ -230,11 +252,11 @@ export function importModel(from, name) {
 }
 
 export function reload() { E3.entry = null; if (E3.on) load(); }
-export function refreshTerrain() { buildTerrain(); composeGround(); }
 export function refreshTerrainMesh() { buildTerrain(); }
 
 // compose ground + heightmap + PTH layers into one terrain texture
 export function composeGround() {
+  if (!E3.gl) return;
   const v = store.view.layers;
   const c = document.createElement('canvas');
   c.width = c.height = 2048;
@@ -268,6 +290,7 @@ export function composeGround() {
       x.fillRect(cc * cell, r * cell, cell, cell);
     }
   }
+  if (E3.ground) E3.gl.deleteTexture(E3.ground);
   E3.ground = tex(c);
 }
 
@@ -348,19 +371,30 @@ function ray(mx, my, w, h) {
   const l = Math.hypot(...d);
   return [d[0] / l, d[1] / l, d[2] / l];
 }
+// the tile coordinates under the pointer: on the ground as it is drawn, walls included; with planeY, on that level plane
 function groundHit(mx, my, w, h, planeY) {
-  const d = ray(mx, my, w, h), e = E3.eye;
-  let y = planeY !== undefined ? planeY : 0;
-  for (let i = 0; i < 4; i++) {
-    if (Math.abs(d[1]) < 1e-4) break;
-    const t = (y - e[1]) / d[1];
-    if (t < 0) return null;
-    const px = e[0] + d[0] * t, pz = e[2] + d[2] * t;
-    if (planeY !== undefined) return [px, pz];
-    y = heightAt(px, pz);
-    if (i === 3) return [px, pz];
+  const d = ray(mx, my, w, h), e = E3.eye, hm = store.hm;
+  let t = Infinity, low = 0;
+  if (planeY === undefined && hm) {
+    const cut = (x, y, z, ax, ay, az, bx, by, bz) => {      // the triangle at x, y, z with these two sides (Moller-Trumbore)
+      const px = d[1] * bz - d[2] * by, py = d[2] * bx - d[0] * bz, pz = d[0] * by - d[1] * bx, det = ax * px + ay * py + az * pz;
+      if (Math.abs(det) < 1e-9) return;
+      const sx = e[0] - x, sy = e[1] - y, sz = e[2] - z, u = (sx * px + sy * py + sz * pz) / det;
+      if (u < 0 || u > 1) return;
+      const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax, v = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
+      if (v < 0 || u + v > 1) return;
+      const far = (bx * qx + by * qy + bz * qz) / det;
+      if (far > 0 && far < t) t = far;
+    };
+    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {      // the same two triangles as buildTerrain
+      const k = j * 65 + i, y0 = hm[k] / 8, y1 = hm[k + 1] / 8, y2 = hm[k + 65] / 8, y3 = hm[k + 66] / 8;
+      cut(i, y0, j, 1, y1 - y0, 0, 0, y2 - y0, 1);
+      cut(i + 1, y3, j + 1, -1, y2 - y3, 0, 0, y1 - y3, -1);
+      if (y0 < low) low = y0;
+    }
   }
-  const t = (y - e[1]) / d[1];
+  // past the edge of the map: the plane under all of it, so that the answer stays outside
+  if (t === Infinity) t = Math.abs(d[1]) < 1e-4 ? -1 : ((planeY === undefined ? low : planeY) - e[1]) / d[1];
   return t > 0 ? [e[0] + d[0] * t, e[2] + d[2] * t] : null;
 }
 
@@ -416,9 +450,10 @@ function instYaw(r1) {
   return t / 4096 * 6.2832;
 }
 
-function frame() {
+function frame(now) {
   if (!E3.on) return;
   E3.raf = requestAnimationFrame(frame);
+  travel(now);
   render();
 }
 setInterval(() => { if (E3.on && E3.gl) try { render(); } catch (e) { console.error(e); } }, 250);
@@ -430,7 +465,7 @@ function render() {
   const w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
   if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
   gl.viewport(0, 0, c.width, c.height);
-  gl.clearColor(0.075, 0.08, 0.10, 1);
+  gl.clearColor(0.055, 0.057, 0.071, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   const m = vp(w, h);
   gl.uniformMatrix4fv(L.uVP, false, m);
@@ -468,13 +503,14 @@ function render() {
   for (const it of list) {
     const isSel = isSelected(it);
     if (it.k === 's0') {
-      const tc = TCOLS[it.i % TCOLS.length];
       // the pad's square as the game has it: one tile around its centre (what a unit or crate must be on),
       // light unless selected (the painted 2 x 2 pad shows through)
       drapedQuadRect(it.tx - 0.5, it.tz - 0.5, it.tx + 0.5, it.tz + 0.5,
-        [tc[0] / 255, tc[1] / 255, tc[2] / 255, isSel ? 0.6 : 0.3]);
+        rgba(COLORS[it.i % COLORS.length], isSel ? 0.75 : 0.35));
     } else if (it.k === 'cz') {
-      drapedQuad(it.tx, it.tz, 4, [1, 0.62, 0.1, isSel ? 0.5 : 0.22]);
+      const c = isSel ? [0.93, 0.76, 0.28, 1] : [1, 0.5, 0.05, 0.9], w = isSel ? 0.22 : 0.12, x = it.tx, z = it.tz;
+      drapedQuad(x, z, 4, [c[0], c[1], c[2], isSel ? 0.45 : 0.3]);
+      for (const q of [[x - 4, z - 4, x + 4, z - 4 + w], [x - 4, z + 4 - w, x + 4, z + 4], [x - 4, z - 4, x - 4 + w, z + 4], [x + 4 - w, z - 4, x + 4, z + 4]]) drapedQuadRect(...q, c);
     } else if (it.k === 'tp') {
       const hw = Math.max(it.w / 16, 0.25), hh = Math.max(it.h / 16, 0.25);
       const col = it.entrance ? [0.77, 0.42, 0.94, isSel ? 0.6 : 0.32]
@@ -537,30 +573,102 @@ function render() {
       gl.depthMask(true);
     }
   }
+  if (spots) {      // what the page points at
+    gl.depthMask(false);
+    for (const q of spots) {
+      if (q.w === undefined) drapedRing(q.x / 8, q.z / 8, 1.6, [1, 0.75, 0.38, 0.95], 0.22);
+      else drapedQuadRect(q.x / 8, q.z / 8, (q.x + q.w) / 8, (q.z + q.h) / 8, [1, 0.75, 0.38, 0.5]);
+    }
+    gl.depthMask(true);
+  }
+  if (PA.rect) {    // the part of the map to keep: the rest darkened
+    const [x0, z0, x1, z1] = PA.rect, dark = [0, 0, 0, 0.6];
+    gl.depthMask(false);
+    for (const q of [[0, 0, 64, z0], [0, z1, 64, 64], [0, z0, x0, z1], [x1, z0, 64, z1]]) if (q[2] > q[0] && q[3] > q[1]) drapedQuadRect(...q, dark, 64);
+    gl.depthMask(true);
+  }
+  if (store.tool === 'ai' && E3.brushPos) {
+    const s = AI.A.size, q = E3.brushPos.map(v => Math.floor(v * 2 - (s - 1) / 2) / 2);
+    drapedQuadRect(q[0], q[1], q[0] + s / 2, q[1] + s / 2, AI.A.mode === 'block' ? [1, 0.27, 0.27, 0.6] : [0.18, 0.84, 0.45, 0.6]);
+  }
+  drawGhost();
   // brush ring (heights tool)
   if (store.tool === 'height' && E3.brushPos) {
     gl.depthMask(false);
     drapedRing(E3.brushPos[0], E3.brushPos[1], brush.radius, [1, 1, 1, 0.7]);
     gl.depthMask(true);
   }
-  // fill/copy rectangle preview (tiles tool)
-  if (E3.rectA && E3.rectB) {
-    const x0 = Math.floor(Math.min(E3.rectA[0], E3.rectB[0]));
-    const x1 = Math.floor(Math.max(E3.rectA[0], E3.rectB[0])) + 1;
-    const z0 = Math.floor(Math.min(E3.rectA[1], E3.rectB[1]));
-    const z1 = Math.floor(Math.max(E3.rectA[1], E3.rectB[1])) + 1;
-    gl.depthMask(false);
-    drapedQuadRect(x0, z0, x1, z1,
-      TL.T.mode === 'copy' ? [0, 0.82, 0.83, 0.3] : [1, 1, 1, 0.25]);
-    gl.depthMask(true);
-  }
-  if (E3.selA && E3.selB) {   // the Select tool's rectangle (Shift+drag from empty ground)
+  if (store.tool === 'tiles' && (E3.rectA || E3.brushPos)) drawPaint();
+  if (E3.selA && E3.selB) {   // the selection's rectangle (Shift+drag from empty ground)
     gl.depthMask(false);
     drapedQuadRect(Math.min(E3.selA[0], E3.selB[0]), Math.min(E3.selA[1], E3.selB[1]),
-      Math.max(E3.selA[0], E3.selB[0]), Math.max(E3.selA[1], E3.selB[1]), [0.55, 0.75, 1, 0.3]);
+      Math.max(E3.selA[0], E3.selB[0]), Math.max(E3.selA[1], E3.selB[1]), [0.93, 0.76, 0.28, 0.35]);
     gl.depthMask(true);
   }
   drawMinimap();
+  drawDisc();
+  const at = (x, z, y) => project([x / 8, y, z / 8], m, w, h);
+  LABELS.place(at);
+  CARD.follow(at);
+}
+
+// what the paint tool would put there: its picture, on the ground or at the copy's own heights, over whatever hides it
+let paintTex = null, paintN = 0;
+function drawPaint() {
+  const gl = E3.gl, L = E3.loc, g = TL.ghost(...(E3.rectB || E3.brushPos), E3.rectA, E3.rectB), T = TL.T.mode;
+  const line = T === 'pick' ? [1, 0.84, 0.04, 1] : T === 'clone' || T === 'copy' ? [0, 0.82, 0.83, 1] : [1, 1, 1, 1];
+  const y = (i, j) => (g.hm ? (g.hm[j * (g.w + 1) + i] + g.up) / 8 : heightAt(g.x + i, g.z + j)) + 0.1;
+  const v = [], put = (i, j) => v.push(g.x + i, y(i, j), g.z + j, 0, 1, 0, i / g.w, j / g.h);
+  for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]) put(i + a, j + b);
+  if (T === 'clone' && TL.T.cloneSrc) { const [cx, cz] = TL.T.cloneSrc.map(Math.floor); drapedQuadRect(cx, cz, cx + 1, cz + 1, [0, 0.82, 0.83, 0.6]); }
+  if (g.canvas) {
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    if (paintN !== g.n) { if (paintTex) gl.deleteTexture(paintTex); paintTex = tex(g.canvas); paintN = g.n; }
+  } else gl.depthMask(false);
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STREAM_DRAW);
+  drawMesh({ vbo: b, n: v.length / 8 }, 0, 0, 0, 0, g.canvas ? [1, 1, 1, 0.85] : [line[0], line[1], line[2], 0.35], g.canvas ? paintTex : null, false);
+  gl.deleteBuffer(b);
+  gl.depthMask(true);
+  // its edge
+  const e = [], w = 0.07, side = (i0, j0, i1, j1) => {
+    const dx = j1 === j0 ? 0 : w, dz = j1 === j0 ? w : 0, p = [[i0, j0, -1], [i1, j1, -1], [i1, j1, 1], [i0, j0, -1], [i1, j1, 1], [i0, j0, 1]];
+    for (const [i, j, s] of p) e.push(g.x + i + dx * s, y(i, j) + 0.05, g.z + j + dz * s, 0, 1, 0, 0, 0);
+  };
+  for (let i = 0; i < g.w; i++) { side(i, 0, i + 1, 0); side(i, g.h, i + 1, g.h); }
+  for (let j = 0; j < g.h; j++) { side(0, j, 0, j + 1); side(g.w, j, g.w, j + 1); }
+  const b2 = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b2);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(e), gl.STREAM_DRAW);
+  drawMesh({ vbo: b2, n: e.length / 8 }, 0, 0, 0, 0, line, null, false);
+  gl.deleteBuffer(b2);
+}
+
+// what is being placed, under the pointer: see-through until it is put down
+function drawGhost() {
+  if (!P.armed || !E3.ghostAt) return;
+  for (const g of P.armed.ghost || []) {
+    const x = E3.ghostAt[0] + g.dx, z = E3.ghostAt[1] + g.dz, y = heightAt(x, z);
+    if (g.square) {
+      drapedQuadRect(x - g.square, z - g.square, x + g.square, z + g.square, rgba(g.col, 0.55));
+      continue;
+    }
+    const ms = g.dat ? globalMesh(g.dat) : E3.models && E3.models[g.model.toUpperCase()];
+    const yaw = g.rot === undefined ? g.dat ? Math.PI : 0 : instYaw(g.rot);
+    if (ms) for (const b of ms) drawMesh(b, x, y, z, yaw, [b.col[0], b.col[1], b.col[2], 0.6], b.tex ? (g.dat ? GLB.texs.get(b.tex) : E3.texs[b.tex]) : null, true);
+    drapedRing(x, z, 0.9, [0.93, 0.76, 0.28, 0.95], 0.1);
+  }
+}
+
+// the disc that turns the view shows how the map is turned and tilted now
+let disc = '';
+function drawDisc() {
+  const c = E3.cam, now = `rotate(${((c.yaw - Math.PI) * 57.2958).toFixed(1)} 42 42)`;
+  if (now === disc) return;
+  disc = now;
+  document.getElementById('orbit-turn').setAttribute('transform', now);
+  document.getElementById('orbit').setAttribute('aria-valuenow', Math.round((((c.yaw - Math.PI) * 57.2958) % 360 + 360) % 360));
 }
 
 function drapedLine(x0, z0, x1, z1, col) {
@@ -586,9 +694,9 @@ function drapedLine(x0, z0, x1, z1, col) {
   gl.deleteBuffer(b2);
 }
 
-function drapedQuadRect(x0, z0, x1, z1, col) {
+function drapedQuadRect(x0, z0, x1, z1, col, most = 16) {
   const gl = E3.gl, L = E3.loc, v = [];
-  const nx = Math.max(1, Math.min(16, x1 - x0)), nz = Math.max(1, Math.min(16, z1 - z0));
+  const nx = Math.max(1, Math.min(most, Math.ceil(x1 - x0))), nz = Math.max(1, Math.min(most, Math.ceil(z1 - z0)));
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const ax = x0 + (x1 - x0) * i / nx, bx = x0 + (x1 - x0) * (i + 1) / nx;
     const az = z0 + (z1 - z0) * j / nz, bz = z0 + (z1 - z0) * (j + 1) / nz;
@@ -612,7 +720,7 @@ function drapedQuadRect(x0, z0, x1, z1, col) {
 let mmLast = 0;
 function drawMinimap() {
   const mm = document.getElementById('minimap');
-  if (!mm || mm.style.display === 'none') return;
+  if (!mm || mm.hidden) return;
   const now = performance.now();
   if (now - mmLast < 150) return;
   mmLast = now;
@@ -628,7 +736,7 @@ function drawMinimap() {
   const ez = c.tz + c.dist * Math.cos(c.pitch) * Math.cos(c.yaw);
   x.strokeStyle = '#fff'; x.lineWidth = 1.5;
   x.beginPath(); x.moveTo(ex * s, ez * s); x.lineTo(c.tx * s, c.tz * s); x.stroke();
-  x.fillStyle = '#3b82f6';
+  x.fillStyle = '#ecc248';
   x.beginPath(); x.arc(ex * s, ez * s, 4, 0, 7); x.fill();
   x.strokeStyle = '#000'; x.stroke();
   x.fillStyle = '#fff';
@@ -636,8 +744,8 @@ function drawMinimap() {
   x.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-function drapedRing(cx, cz, r, col) {
-  const gl = E3.gl, L = E3.loc, N = 40, v = [], w = 0.08;
+function drapedRing(cx, cz, r, col, w = 0.08) {
+  const gl = E3.gl, L = E3.loc, N = 40, v = [];
   for (let i = 0; i < N; i++) {
     const a = i / N * 6.2832, b = (i + 1) / N * 6.2832;
     const p = [[cx + Math.cos(a) * (r - w), cz + Math.sin(a) * (r - w)],
@@ -661,6 +769,8 @@ function drapedRing(cx, cz, r, col) {
 
 // ---------------------------------------------------------------- input ----
 function pick3(mx, my) {
+  const tag = LABELS.hit(mx, my);
+  if (tag) return { ...tag, tx: tag.x / 8, tz: tag.z / 8 };
   const w = E3.cv.clientWidth, h = E3.cv.clientHeight;
   let best = null, bd = 26;
   for (const it of items3()) {
@@ -674,204 +784,129 @@ function pick3(mx, my) {
   return best;
 }
 
+// The left button does the section's work: drags a thing, or the ground to move over the map; places, paints, sculpts.
+// The right button, or Alt + left, turns the view; the middle one, or Space + left, moves over the map. The wheel, or
+// two fingers up and down, zooms; two fingers sideways turn.
 function input() {
   const c = E3.cv;
-  let mode = null, sx = 0, sy = 0, moved = 0;
+  let d = null;      // the button held: {what, x, y: the last place, x0, y0: the first, moved}
+  const local = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const hit = (p, y) => { const g = groundHit(p[0], p[1], c.clientWidth, c.clientHeight, y); return g && isFinite(g[0]) && isFinite(g[1]) ? g : null; };
+  const inMap = g => g && [within(g[0], 0, 64), within(g[1], 0, 64)];
+
   c.addEventListener('contextmenu', e => e.preventDefault());
   c.addEventListener('mousedown', e => {
-    const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-    sx = mx; sy = my; moved = 0;
-    if (e.button === 1) { mode = 'pan'; return; }
-    if (e.button === 2) {
-      if (CAT.pending) { CAT.cancel(); return; }   // right-click stops placing
-      mode = 'orbit'; return;
+    e.preventDefault();
+    if (document.activeElement) document.activeElement.blur();
+    const p = local(e), g = hit(p);
+    LABELS.hover(null);
+    d = { what: 'pan', x: p[0], y: p[1], x0: p[0], y0: p[1], moved: false, button: e.button, g };
+    if (e.button === 2 || e.ctrlKey) { d.what = 'orbit'; d.menu = true; return; }
+    if (e.button === 1 || store.space) return;
+    if (P.armed) { d.place = true; return; }
+    if (PA.drawing) {
+      if (!g) return;
+      d.what = 'area'; d.plane = heightAt(...g);
+      setRect(g[0], g[1], g[0] + 0.01, g[1] + 0.01);
+    } else if (store.tool === 'height') {
+      if (!g) return;
+      d.what = 'sculpt'; d.plane = heightAt(...g);      // stable picking plane for the stroke
+      beginStroke(g[0], g[1], e.altKey);
+    } else if (store.tool === 'ai') {
+      if (!g) return;
+      d.what = 'ai';
+      store.beginGesture();
+      AI.paintAt(g[0] * 8, g[1] * 8, e.altKey);
+    } else if (store.tool === 'tiles') {
+      if (!g) return;
+      const kind = TL.press(g[0], g[1], e.altKey);
+      d.what = kind || 'none';
+      if (kind === 'rect') { E3.rectA = E3.rectB = g; }
+    } else if (e.altKey) d.what = 'orbit';
+    else {
+      const it = pick3(...p);
+      if (it) {
+        d.item = STAGE.press(it, e.shiftKey);
+        d.what = d.item ? 'move' : 'none';
+        d.plane = it.k === 'in' ? (it.alt || 0) / 8 : heightAt(it.tx, it.tz);
+        d.g = hit(p, d.plane);
+      } else if (e.shiftKey && g) { d.what = 'box'; d.plane = heightAt(...g); E3.selA = E3.selB = g; }
     }
-    if (CAT.pending) {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
-      if (g && isFinite(g[0]))
-        CAT.placeAt(Math.max(0, Math.min(512, g[0] * 8)), Math.max(0, Math.min(512, g[1] * 8)));
-      return;
-    }
-    if (store.tool === 'height') {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
-      if (g) {
-        mode = 'sculpt';
-        E3.sculptY = heightAt(g[0], g[1]);   // stable picking plane for the stroke
-        beginStroke(g[0], g[1], e.altKey);
-      }
-      return;
-    }
-    if (store.tool === 'tiles') {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
-      if (g && isFinite(g[0])) {
-        if (TL.T.mode === 'pick' || (e.altKey && TL.T.mode === 'paint')) {
-          TL.readTile(g[0], g[1]);
-          store.emit('stamp');
-        } else if (TL.T.mode === 'clone') {
-          if (!TL.T.cloneSrc) { TL.T.cloneSrc = [g[0], g[1]]; store.say('clone source set.'); }
-          else {
-            TL.T.cloneDelta = [Math.floor(TL.T.cloneSrc[0]) - Math.floor(g[0]),
-                               Math.floor(TL.T.cloneSrc[1]) - Math.floor(g[1])];
-            mode = 'tilepaint';
-            store.beginGesture();
-            TL.beginPaintStroke();
-            TL.paintAt(g[0], g[1]);
-          }
-        } else if (TL.T.mode === 'paint' || TL.T.mode === 'shade') {
-          mode = 'tilepaint';
-          store.beginGesture();
-          TL.beginPaintStroke();
-          TL.paintAt(g[0], g[1], e.altKey);
-        } else if (TL.T.mode === 'paste') {
-          TL.pasteRegion(g[0], g[1]);
-        } else {                       // fill / copy: drag a rectangle on the terrain
-          mode = 'tilerect';
-          E3.rectY = heightAt(g[0], g[1]);
-          E3.rectA = g; E3.rectB = g;
-        }
-      }
-      return;
-    }
-    const it = pick3(mx, my);
-    if (it && e.shiftKey) {           // Shift+click: in or out of the selection
-      store.apply(() => toggleSelected(it), 'select');
-    } else if (it && isSelected(it) && store.group.length > 1) {   // one of several: they all move
-      const py = it.k === 'in' ? (it.alt || 0) / 8 : heightAt(it.tx, it.tz);
-      const g0 = groundHit(mx, my, c.clientWidth, c.clientHeight, py);
-      if (g0) {
-        mode = 'gmove';
-        store.beginGesture();
-        E3.drag = { group: selectionStart(), g0, py };
-      }
-    } else if (it) {
-      mode = 'move';
-      store.beginGesture();           // one undo step per marker drag
-      E3.drag = { it, py: it.k === 'in' ? (it.alt || 0) / 8 : heightAt(it.tx, it.tz) };
-      store.apply(s => { s.sel = { k: it.k, i: it.i }; s.group = []; }, 'select');
-    } else if ((e.shiftKey || e.altKey) && store.tool === 'select') {   // Shift+drag from empty ground: select what is in the rectangle
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
-      if (g && isFinite(g[0])) { mode = 'selbox'; E3.selY = heightAt(g[0], g[1]); E3.selA = g; E3.selB = g; E3.selAdd = false; }
-    } else mode = 'pan';              // dragging the ground moves over the map (right button: turns it)
   });
+
   window.addEventListener('mousemove', e => {
     if (!E3.on || !E3.vp || !E3.tanF) return;
-    const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-    if (E3.statusPos && e.target === c) {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
-      if (g && isFinite(g[0])) store.mouse = [g[0] * 8, g[1] * 8];   // where B / C place
-      if (g && isFinite(g[0])) E3.statusPos.textContent =
-        `tile (${g[0].toFixed(2)}, ${g[1].toFixed(2)})  world (${(g[0] * 8).toFixed(0)}, ${(g[1] * 8).toFixed(0)})  h=${heightAt(g[0], g[1]).toFixed(1)}`;
-      E3.brushPos = (store.tool === 'height' && g && isFinite(g[0])) ? g : null;
-    }
-    if (mode === 'sculpt') {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight, E3.sculptY);
-      if (g && isFinite(g[0])) {
-        E3.brushPos = g;
-        moveStroke(Math.max(0, Math.min(64, g[0])), Math.max(0, Math.min(64, g[1])), e.altKey);
+    const p = local(e), here = e.target === c;
+    if (!d || ['sculpt', 'ai', 'paint', 'none'].includes(d.what) || d.place) {
+      const g = here ? inMap(hit(p, d ? d.plane : undefined)) : null;
+      if (g) { store.mouse = [g[0] * 8, g[1] * 8]; STAGE.showCoords(...store.mouse); }
+      E3.ghostAt = E3.brushPos = g;
+      if (!d) {
+        const it = here && store.tool === 'select' && !P.armed && !PA.drawing ? pick3(...p) : null;
+        LABELS.hover(it, ...p);
+        c.style.cursor = P.armed || PA.drawing || store.tool !== 'select' ? 'crosshair' : it ? 'pointer' : 'grab';
+        return;
       }
-      return;
+      if (d.what === 'sculpt' && g) moveStroke(g[0], g[1], e.altKey);
+      if (d.what === 'ai' && g) AI.paintAt(g[0] * 8, g[1] * 8, e.altKey);
+      if (d.what === 'paint' && g) TL.paintAt(g[0], g[1], e.altKey);
+      if (!d.place) return;
     }
-    if (mode === 'tilepaint') {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
-      if (g && isFinite(g[0])) TL.paintAt(g[0], g[1], e.altKey);
-      return;
-    }
-    if (mode === 'tilerect') {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight, E3.rectY);
-      if (g && isFinite(g[0])) E3.rectB = g;
-      return;
-    }
-    if (mode === 'selbox') {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight, E3.selY);
-      if (g && isFinite(g[0])) E3.selB = [Math.max(0, Math.min(64, g[0])), Math.max(0, Math.min(64, g[1]))];
-      return;
-    }
-    if (mode === 'gmove' && E3.drag) {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight, E3.drag.py);
-      if (g && isFinite(g[0])) {
-        const d = E3.drag;
-        store.apply(() => moveSelectionBy(d.group, (g[0] - d.g0[0]) * 8, (g[1] - d.g0[1]) * 8));
-      }
-      return;
-    }
-    if (!mode) return;
-    const dx = mx - sx, dy = my - sy;
-    moved += Math.abs(dx) + Math.abs(dy); sx = mx; sy = my;
-    const cam = E3.cam;
-    if (mode === 'orbit') {
-      cam.yaw += dx * 0.008;   // the view's x is flipped (vp): the scene still follows the drag
-      cam.pitch = Math.max(0.15, Math.min(1.45, cam.pitch + dy * 0.006));
-      saveCam();
-    } else if (mode === 'pan') {
-      const k = cam.dist * 0.0016;
-      cam.tx -= E3.right[0] * dx * k; cam.tz -= E3.right[2] * dx * k;
-      const fx = E3.fwd[0], fz = E3.fwd[2], fl = Math.hypot(fx, fz) || 1;
-      cam.tx += fx / fl * dy * k; cam.tz += fz / fl * dy * k;
-      cam.tx = Math.max(0, Math.min(64, cam.tx));
-      cam.tz = Math.max(0, Math.min(64, cam.tz));
-    } else if (mode === 'move' && E3.drag) {
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight, E3.drag.py);
-      if (g) {
-        const tx = Math.max(0, Math.min(64, g[0])), tz = Math.max(0, Math.min(64, g[1]));
-        store.apply(() => moveItem(E3.drag.it, tx * 8, tz * 8));
-      }
+    if (!d.moved && Math.hypot(p[0] - d.x0, p[1] - d.y0) < 4) return;      // a click that shook a little moves nothing
+    const dx = p[0] - d.x, dy = p[1] - d.y;
+    d.moved = true; d.x = p[0]; d.y = p[1];
+    if (d.what === 'orbit') orbit(dx, dy);
+    else if (d.what === 'pan') {
+      const k = E3.cam.dist * 0.0016, fx = E3.fwd[0], fz = E3.fwd[2], fl = Math.hypot(fx, fz) || 1;
+      move(q => { q.tx += (fx / fl * dy - E3.right[0] * dx) * k; q.tz += (fz / fl * dy - E3.right[2] * dx) * k; });
+    } else {
+      const g = inMap(hit(p, d.plane));
+      if (!g) return;
+      if (d.what === 'move' && d.g) STAGE.moving(d.item, (g[0] - d.g[0]) * 8, (g[1] - d.g[1]) * 8);
+      if (d.what === 'rect') E3.rectB = g;
+      if (d.what === 'box') E3.selB = g;
+      if (d.what === 'area') { setRect(d.g[0], d.g[1], g[0], g[1]); store.emit('playarea'); }
     }
   });
+
   window.addEventListener('mouseup', e => {
-    if (mode === 'sculpt') { endStroke(); mode = null; return; }
-    if (mode === 'tilepaint') { store.endGesture(); TL.T.cloneDelta = null; mode = null; return; }
-    if (mode === 'tilerect') {
-      if (E3.rectA && E3.rectB) {
-        if (TL.T.mode === 'copy')
-          TL.copyRegion(E3.rectA[0], E3.rectA[1], E3.rectB[0], E3.rectB[1]);
-        else
-          TL.fillRect(E3.rectA[0], E3.rectA[1], E3.rectB[0], E3.rectB[1]);
-      }
-      E3.rectA = E3.rectB = null;
-      mode = null;
-      return;
-    }
-    if (mode === 'selbox') {
+    const q = d;
+    d = null;
+    if (!q || !E3.on) return;
+    const still = !q.moved && e.target === c;
+    if (q.what === 'sculpt') endStroke();
+    else if (q.what === 'paint') { store.endGesture(); TL.T.cloneDelta = null; } else if (q.what === 'ai') store.endGesture();
+    else if (q.what === 'rect') { const a = E3.rectA, b = E3.rectB; E3.rectA = E3.rectB = null; TL.release(a, b); } else if (q.what === 'area') { PA.drawing = false; store.emit('playarea'); } else if (q.what === 'move') STAGE.release(q.item);
+    else if (q.what === 'box') {
       const a = E3.selA, b = E3.selB;
+      let n = 0;
       E3.selA = E3.selB = null;
-      mode = null;
-      if (a && b) {
-        let n = 0;
-        store.apply(() => { n = selectRect(a[0] * 8, a[1] * 8, b[0] * 8, b[1] * 8, e.shiftKey, store.view.layers.obj); }, 'select');
-        store.say(n ? `${n} selected: drag one to move them all, or use Duplicate / Delete in the Inspector` : 'nothing in the rectangle');
-      }
-      return;
+      if (!q.moved) return;
+      store.apply(() => { n = selectRect(a[0] * 8, a[1] * 8, b[0] * 8, b[1] * 8, true, store.view.layers.obj); }, 'select');
+      STAGE.boxed(n);
+    } else if (still && q.menu) {      // a right-click that did not turn the view
+      if (!P.stop() && store.tool !== 'ai') openFor(e.clientX, e.clientY, store.tool === 'select' ? pick3(q.x0, q.y0) : null, q.g && [q.g[0] * 8, q.g[1] * 8]);
+    } else if (still && q.place) {
+      const g = inMap(q.g);
+      if (g) P.placeAt(g[0] * 8, g[1] * 8);
+    } else if (still && !q.button && store.tool === 'select') {
+      const g = inMap(q.g);
+      if (g) STAGE.clickGround(g[0] * 8, g[1] * 8);
     }
-    if (mode === 'move' || mode === 'gmove') store.endGesture();
-    if (mode === 'orbit' && e.button === 2 && moved < 5 && E3.on && e.target === c && store.tool === 'select') {
-      const r = c.getBoundingClientRect();   // a right-click that did not turn the view: the marker's menu
-      const g = groundHit(e.clientX - r.left, e.clientY - r.top, c.clientWidth, c.clientHeight);
-      openFor(e.clientX, e.clientY, pick3(e.clientX - r.left, e.clientY - r.top),
-        g && isFinite(g[0]) ? [g[0] * 8, g[1] * 8] : null);
-    }
-    if (mode === 'pan' && moved < 5 && E3.on && e.target === c && store.sel) store.apply(() => clearSelection(), 'select');
-    if (mode === 'pan' && moved < 5 && E3.on && e.target === c) {
-      const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-      const g = groundHit(mx, my, c.clientWidth, c.clientHeight);
-      if (g) {
-        const l = store.lvl;
-        const s = `TB-POS3D lvl=${l.entry} ${l.name} tile=(${g[0].toFixed(2)},${g[1].toFixed(2)})`
-          + ` data=(${(g[0] * 8).toFixed(0)},${(512 - g[1] * 8).toFixed(0)})`
-          + ` halfTileCentered=(${((g[0] - 32) * 2).toFixed(1)},${((g[1] - 32) * 2).toFixed(1)})`;
-        if (navigator.clipboard) navigator.clipboard.writeText(s).catch(() => {});
-        store.say('📋 ' + s);
-      }
-    }
-    mode = null; E3.drag = null;
   });
+
   c.addEventListener('dblclick', e => {   // double-click on the ground: the view goes there
-    const r = c.getBoundingClientRect();
-    const g = groundHit(e.clientX - r.left, e.clientY - r.top, c.clientWidth, c.clientHeight);
-    if (g && isFinite(g[0])) { E3.cam.tx = Math.max(0, Math.min(64, g[0])); E3.cam.tz = Math.max(0, Math.min(64, g[1])); }
+    const p = local(e), g = store.tool === 'select' && !P.armed && !pick3(...p) && inMap(hit(p));
+    if (g) go(q => { q.tx = g[0]; q.tz = g[1]; q.dist *= 0.7; });
   });
   c.addEventListener('wheel', e => {
     e.preventDefault();
-    E3.cam.dist = Math.max(4, Math.min(160, E3.cam.dist * (1 + Math.sign(e.deltaY) * 0.09)));
-    saveCam();
+    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.2) { orbit(-e.deltaX * 0.5, 0); return; }
+    const f = Math.exp(wheel(e) * 0.0022), g = inMap(hit(local(e)));
+    move(q => {      // towards the place under the pointer
+      const was = q.dist;
+      q.dist = within(q.dist * f, 6, 140);
+      if (g && q.dist < was) { const k = 1 - q.dist / was; q.tx += (g[0] - q.tx) * k; q.tz += (g[1] - q.tz) * k; }
+    });
   }, { passive: false });
 }

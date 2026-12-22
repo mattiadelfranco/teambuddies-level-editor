@@ -1,271 +1,275 @@
-// Object catalog: searchable grid with graphical previews. Clicking an item
-// arms "place mode": the next click in the 2D or 3D viewport places it there
-// (Escape cancels). Thumbnails come from thumbs.js (WebGL renders of the real
-// models); units without a model get letter tiles.
+// The Things section: everything that can be put on the map, with its picture, and what each click on one arms
+// (placing.js). Pictures come from thumbs.js (WebGL renders of the real models).
 import { store } from './store.js';
 import * as It from './items.js';
 import * as TH from './thumbs.js';
 import * as ST from './statics.js';
+import * as P from './placing.js';
+import * as T from './teams.js';
 import { api } from './api.js';
-import { addKit, addCrates } from './ctxmenu.js';
-import { copyTeam } from './teams.js';
+import { crateIcon, PRESETS } from './zonecard.js';
+import { isFlagPole, isTeamHouse, modelName, unitName } from './names.js';
 
 const $ = id => document.getElementById(id);
 
+// Units of one story mission: the game gives them a special way in there. On another map they appear with no context,
+// often invisible, while what they do on contact still works (the bomb dogs kill who walks over them).
+export const RISKY = {
+  30: 'Nursery Crimes', 35: 'Rong Bros and Inflammable Cannibals', 44: 'Sub Zero Hero', 49: 'Bow Wow Kapow', 50: 'the tutorial',
+};
+const odd = i => RISKY[i] || !(store.cat.s6Models || {})[i];      // these, and the ones with no picture ("Dummy 3")
 
-// Mission-objective unit types: the engine gives these a special spawn path
-// tied to their own mission (BOWWOWKAPOW's bomb dogs, RONGBROS' hostage…).
-// Dropped into another mission they spawn with no context — often INVISIBLE —
-// while their contact logic still runs (bomb dogs kill you where you walk).
-export const OBJECTIVE_UNITS = {
-  30: 'Pretty — NURSERYCRIMES (mission 13)',
-  35: 'Hostage — RONGBROS (4) / INFLAMMABLECANNIBALS (23)',
-  44: 'Frozen Scientist — SUBZEROHERO (15)',
-  49: 'Bomb Dog — BOWWOWKAPOW (2): invisible elsewhere, still explodes on contact',
-  50: 'Target Dog — TUTORIAL (32)',
+let importModel = null;      // set by main.js -> view3d.importModel
+export function setImportHook(fn) { importModel = fn; }
+
+const svg = body => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">${body}</svg>`);
+const ZONE_PIC = 'data:image/svg+xml,' + encodeURIComponent(crateIcon(0, 40).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '));
+const TUNNEL_PIC = svg('<path d="M8 40V24a16 16 0 0132 0v16z" fill="#c56cf0"/><path d="M15 40V25a9 9 0 0118 0v15z" fill="#1a1022"/>');
+const dotPic = col => svg(`<circle cx="24" cy="24" r="13" fill="${col}" stroke="#fff" stroke-width="3"/>`);
+const POINT_COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff' };
+
+// the picture of an item that is on the map
+export async function catalogPicture(k, i) {
+  const ed = store.ed, cat = store.cat;
+  if (k === 'in') return TH.levelModelThumb(imported(ed.inst[i][0]), store.lvl.models[ed.inst[i][0]] || '');
+  if (k === 's6') { const d = (cat.s6Models || {})[ed.s6.records[i][0]]; return d ? TH.globalThumb(String(d)) : null; }
+  if (k === 'tr') { const d = cat.staticModels[ed.extra[i][5]]; return d ? TH.globalThumb(String(d)) : null; }
+  return k === 'cz' ? ZONE_PIC : k === 'tp' ? TUNNEL_PIC : dotPic(k === 'wp' ? It.routeColor(It.wpAt(i)[0]) : POINT_COL[k] || '#fff');
+}
+// the level a model comes from: this one, or the one it was taken from since the last save
+const imported = m => {
+  const name = (store.lvl.models[m] || '').toUpperCase(), a = store.ed.addModels.find(q => q.name.toUpperCase() === name);
+  return a ? a.from : store.entry;
 };
 
-export let pending = null;      // {kind:'s6'|'in'|'tr'|'imp', id, label, ...}
-export let onImportModel = null;   // set by main.js -> view3d.importModel
-export function setImportHook(fn) { onImportModel = fn; }
+// ---- what the sections' "+ Add" buttons arm ----
+const houseOf = () => store.lvl.models.find((n, m) => isTeamHouse(n) && store.ed.inst.some(r => r[0] === m)) || store.lvl.models.find(isTeamHouse);
 
-export function cancel() {
-  if (!pending) return;
-  pending = null;
-  document.querySelectorAll('.cat-item.on, .qbtn.on').forEach(e => e.classList.remove('on'));
-  $('placebar').style.display = 'none';
-  store.say('');
+export function armTeam() {
+  if (!T.room()) { store.say(T.FULL()); return; }
+  const n = store.ed.s0.length, col = T.COLORS[n % T.COLORS.length], house = houseOf(), flag = store.lvl.models.find(isFlagPole);
+  P.arm({
+    label: `Team ${n + 1}`, how: 'Click the map where it starts. Its house, flag and crates come with it.', once: true,
+    img: house ? TH.levelModelThumb(store.entry, house) : null,
+    ghost: [{ dx: 0, dz: 0, square: 0.5, col }, ...(house ? [{ dx: 3.5, dz: -0.5, model: house }] : []), ...(flag ? [{ dx: 1.5, dz: 1.5, model: flag }] : [])],
+    put: addTeam,
+  });
 }
-
-function arm(kind, id, label, el) {
-  document.querySelectorAll('.cat-item.on').forEach(e => e.classList.remove('on'));
-  if (pending && pending.kind === kind && pending.id === id) return cancel();
-  if (kind === 's6' && OBJECTIVE_UNITS[id]
-      && !confirm(`"${label}" is a MISSION OBJECTIVE unit (${OBJECTIVE_UNITS[id]}).\n\n`
-        + 'Outside its own mission it usually spawns invisible but keeps its '
-        + 'contact behaviour — bomb dogs in particular kill anyone who walks '
-        + 'over them, with no visible object.\n\nPlace it anyway?')) return;
-  pending = { kind, id, label };
-  el.classList.add('on');
-  $('placebar-txt').textContent = 'Placing: ' + label + ' — click the map';
-  $('placebar').style.display = 'flex';
-  store.say('▸ click the map to place "' + label + '" — right-click, Esc or ✕ stops.');
+export function addTeam(wx, wz) {
+  if (!T.room()) return T.FULL();
+  store.apply(() => { It.addTeamAt(wx, wz); });
+  store.say(`Team ${store.ed.s0.length} is on the map.`, 'undo');
 }
-document.getElementById('placebar-stop').onclick = () => cancel();
-
-// the top bar's Team kit / Crate zone buttons: the next click on the map puts it there (once); clicking the button
-// again stops
-export function armQuick(kind) {
-  const btn = document.getElementById({ kit: 'q-kit', zone: 'q-zone' }[kind] || '');
-  const was = pending && pending.kind === kind;
-  cancel();
-  document.querySelectorAll('.qbtn.on').forEach(e => e.classList.remove('on'));
-  if (was) return;
-  const label = kind === 'tunnel' ? 'a tunnel (its two ends, linked)'
-    : kind === 'kit' ? 'a team kit (pad + base + flag + crates)' : 'a crate zone (3 crates at the start, then one every 6 s)';
-  pending = { kind, id: 0, label };
-  if (btn) btn.classList.add('on');
-  $('placebar-txt').textContent = 'Placing ' + label + ' — click the map where it goes';
-  $('placebar').style.display = 'flex';
-  store.say('▸ click the map where it goes — right-click, Esc or ✕ stops.');
+export function armZone() {
+  P.arm({ label: 'Crate zone', how: 'Click the map where crates should fall.', img: ZONE_PIC, ghost: [{ dx: 0, dz: 0, square: 4, col: '#ff9f1a' }], put: addZone });
 }
-
-// "+ add" of a list of points (mappanel.js): each click on the map puts one more, until stopped; a route's clicks are
-// its points in order (route: the one being made, -1 not begun)
-export function armPoint(kind, name, route = -1) {
-  cancel();
-  pending = { kind: 'pt', id: 0, pt: kind, route, label: name };
-  $('placebar-txt').textContent = kind === 'wp'
-    ? 'Click the map for each point of the route, in the order it is walked' : `Placing: ${name} — click the map`;
-  $('placebar').style.display = 'flex';
-  store.say('▸ click the map; right-click, Esc or ✕ when done.');
+export function addZone(wx, wz) {
+  let ok;
+  store.apply(() => { ok = It.addZoneAt(wx, wz, PRESETS.Normal); });
+  return ok ? null : 'This map has no crate zone to copy the shape of.';
 }
-
-// a copy of a team (its number from 0), put where the map is clicked
+export function armTunnel() {
+  P.arm({ label: 'Tunnel', how: 'Click where buddies go in. The way out appears next to it: drag it where you want.', img: TUNNEL_PIC,
+    ghost: [{ dx: 0, dz: 0, square: 0.5, col: '#c56cf0' }, { dx: 4, dz: 0, square: 0.5, col: '#7f8fa6' }],
+    put: (wx, wz) => { store.apply(() => { It.addTeleportPair(wx, wz); store.group = []; }); } });
+}
 export function armCopy(i) {
-  cancel();
-  pending = { kind: 'team', id: i, label: 'a copy of team ' + (i + 1) };
-  $('placebar-txt').textContent = `Placing ${pending.label} — click the map where its pad goes`;
-  $('placebar').style.display = 'flex';
-  store.say('▸ click the map where it goes — right-click, Esc or ✕ stops.');
+  const own = T.ownParts(i), pad = own[0], n = store.ed.s0.length;
+  const house = own.find(o => o.k === 'in' && isTeamHouse(o.raw));
+  P.arm({ label: `Copy of Team ${i + 1}`, how: 'Click the map where its pad goes.', once: true, img: house ? TH.levelModelThumb(store.entry, house.raw) : null,
+    ghost: own.map(o => ({ dx: (o.x - pad.x) / 8, dz: (o.z - pad.z) / 8, ...(o.k === 'in' ? { model: o.raw, rot: o.rot }
+      : { square: o.k === 'cz' ? 4 : 0.5, col: o.k === 'cz' ? '#ff9f1a' : T.COLORS[n % T.COLORS.length] }) })),
+    put: (wx, wz) => { let err; store.apply(() => { err = T.copyTeam(i, wx, wz); }); return err; } });
+}
+export function armPoint(k) {
+  const name = It.ONE[k].replace(/^an? /, '');
+  P.arm({ label: name.charAt(0).toUpperCase() + name.slice(1), img: dotPic(POINT_COL[k]), ghost: [{ dx: 0, dz: 0, square: 0.35, col: POINT_COL[k] }],
+    put: (wx, wz) => { let err; store.apply(() => { err = It.addPoint(k, wx, wz); }); return err; } });
+}
+// each click is one more point of the route (r; -1: a new one), in the order it is walked; unit: who walks the new one
+export function armRoute(r = -1, unit = -1) {
+  const col = It.routeColor(r < 0 ? store.ed.pts.s16.length : r);
+  P.arm({ label: unit >= 0 ? `Route for: ${unitName(store.cat.s6Names[store.ed.s6.records[unit][0]])}` : r < 0 ? 'New route' : 'Route ' + (r + 1), how: 'Click each point in the order it is walked, then press Stop.', many: true,
+    img: dotPic(col), ghost: [{ dx: 0, dz: 0, square: 0.3, col }],
+    put: (wx, wz) => {
+      let got;
+      store.apply(s => {
+        got = It.addWaypoint(r, wx, wz);
+        if (r < 0 && unit >= 0 && typeof got === 'number') s.ed.s6.records[unit][2] = got + 1;
+      });
+      if (typeof got === 'string') return got;
+      r = got;
+      return null;
+    } });
 }
 
-// called by the views on a click while place mode is armed; world = canvas 512
-export function placeAt(wx, wz) {
-  if (!pending) return false;
-  const p = pending;
-  if (p.kind === 'pt') {
-    let r;
-    store.apply(() => { r = p.pt === 'wp' ? It.addWaypoint(p.route, wx, wz) : It.addPoint(p.pt, wx, wz); });
-    if (typeof r === 'string') { cancel(); store.say(r); } else if (p.pt === 'wp') p.route = r;
-    return true;
-  }
-  if (p.kind === 'tunnel') {
-    cancel();
-    store.apply(() => { It.addTeleportPair(wx, wz); });
-    store.say('new tunnel: the end you walk into is here, the way out next to it. Drag them where you want.');
-    return true;
-  }
-  if (p.kind === 'kit' || p.kind === 'zone') {   // once: then it is selected, to drag or set up
-    cancel();
-    if (p.kind === 'kit') addKit(wx, wz); else addCrates(wx, wz);
-    return true;
-  }
-  if (p.kind === 'team') {
-    cancel();
-    let err;
-    store.apply(() => { err = copyTeam(p.id, wx, wz); });
-    store.say(err || `team ${store.ed.s0.length} is a copy of team ${p.id + 1}, selected together: drag one part to move them all.`);
-    return true;
-  }
-  if (p.kind === 's6') {
-    store.apply(() => It.addUnit(p.id, +$('cat-s6team').value, wx, wz));
-  } else if (p.kind === 'in') {
-    store.apply(() => It.addObject(p.id, wx, wz));
-  } else if (p.kind === 'tr') {
-    if (!store.ed.extra) { store.say('extra list not decodable for this level'); return true; }
-    const why = ST.tooManyKinds(p.id);
-    if (why) { store.say(why); return true; }
-    store.apply(() => It.addExtra(p.id, +$('cat-trteam').value, wx, wz));
-  } else if (p.kind === 'imp') {
-    const l = store.lvl;
-    store.apply(s => {
-      let idx = l.models.findIndex(n => (n || '').toUpperCase() === p.name.toUpperCase());
-      if (idx < 0) {
-        l.models.push(p.name);
-        s.ed.addModels.push({ from: p.from, name: p.name });
-        idx = l.models.length - 1;
-      }
-      const tpl = p.tpl || [0, 0, 0, 0, ST.defaultProfile(p.name), 0, 0];
-      const r = [idx, Math.round(wx), 0, Math.round(512 - wz), tpl[4], tpl[5], tpl[6]];
-      r[2] = Math.round(It.heightAt(wx / 8, wz / 8) * 8);
-      s.ed.inst.push(r);
-      s.sel = { k: 'in', i: s.ed.inst.length - 1 };
+// ---- the things of the catalog ----
+// {name, find: more words to find it by, pic(): its picture, same(it): an item of the map that is one of these, arm()}
+const thing = (name, group, o) => ({ name, group, ...o });
+const put = fn => (wx, wz) => { store.apply(() => { fn(wx, wz); store.group = []; }); };
+
+function sceneryOf() {
+  const l = store.lvl;
+  return l.models.map((raw, m) => raw && thing(modelName(raw), isTeamHouse(raw) || isFlagPole(raw) ? 'teamparts' : 'scenery', {
+    find: raw, pic: () => TH.levelModelThumb(imported(m), raw), same: it => it.k === 'in' && it.m === m,
+    arm() { P.arm({ label: this.name, img: this.pic(), ghost: [{ dx: 0, dz: 0, model: raw }], put: put((x, z) => It.addObject(m, x, z)) }); },
+  })).filter(Boolean);
+}
+function turretsOf() {
+  const cat = store.cat;
+  return [ST.TOYS_TANK, ...ST.turrets()].map(id => {
+    const rec = ST.newRecord(id, 0, 0, 0), dat = String(cat.staticModels[rec[5]]);
+    return thing(ST.recordName(rec), 'turrets', {
+      id, find: 'turret tank ' + cat.statics[rec[5]], pic: () => TH.globalThumb(dat),
+      same: it => it.k === 'tr' && (id === ST.TOYS_TANK ? ST.followsToys(store.ed.extra[it.i]) : !ST.followsToys(store.ed.extra[it.i]) && store.ed.extra[it.i][5] === id),
+      arm() {
+        const why = !store.ed.extra ? 'Turrets of this map can’t be changed: its list is not readable.' : ST.tooManyKinds(id);
+        if (why) { store.say('⚠ ' + why); return; }
+        P.arm({ label: this.name, img: this.pic(), ghost: [{ dx: 0, dz: 0, dat }], team: id === ST.TOYS_TANK ? null : 'tr', kind: id,
+          put: (x, z) => ST.tooManyKinds(id) || put((a, b) => It.addExtra(id, id === ST.TOYS_TANK ? 0 : P.team.tr, a, b))(x, z) });
+      },
     });
-    if (onImportModel) onImportModel(p.from, p.name);
+  });
+}
+function unitsOf() {
+  const cat = store.cat;
+  return cat.s6Names.map((n, u) => {
+    const dat = (cat.s6Models || {})[u];
+    return thing(unitName(n), odd(u) ? 'odd' : 'units', {
+      find: 'unit animal ' + (RISKY[u] || ''), pic: () => (dat ? TH.globalThumb(String(dat)) : Promise.resolve(null)),
+      same: it => it.k === 's6' && store.ed.s6.records[it.i][0] === u,
+      arm() { P.arm({ label: this.name, img: this.pic(), ghost: [dat ? { dx: 0, dz: 0, dat: String(dat) } : { dx: 0, dz: 0, square: 0.35, col: '#f9ca24' }],
+        team: 's6', put: put((x, z) => It.addUnit(u, P.team.s6, x, z)) }); },
+    });
+  });
+}
+
+function importThing(src, name, tpl) {
+  return thing(modelName(name), 'maps', {
+    find: name, pic: () => TH.levelModelThumb(src, name), same: () => false,
+    arm() {
+      if (importModel) importModel(src, name);
+      P.arm({ label: this.name, img: this.pic(), ghost: [{ dx: 0, dz: 0, model: name }], put: put((wx, wz) => {
+        const l = store.lvl;
+        let m = l.models.findIndex(n => (n || '').toUpperCase() === name.toUpperCase());
+        if (m < 0) {
+          l.models.push(name);
+          store.ed.addModels.push({ from: src, name });
+          m = l.models.length - 1;
+        }
+        const t = tpl || [0, 0, 0, 0, ST.defaultProfile(name), 0, 0];
+        store.ed.inst.push([m, Math.round(wx), Math.round(It.heightAt(wx / 8, wz / 8) * 8), Math.round(512 - wz), t[4], t[5], t[6]]);
+        store.sel = { k: 'in', i: store.ed.inst.length - 1 };
+      }) });
+    },
+  });
+}
+
+// ---- the page ----
+const CHIPS = [['scenery', 'Scenery'], ['turrets', 'Turrets and tanks'], ['units', 'Animals and units'], ['maps', 'From other maps']];
+let chip = 'scenery', things = [], from = '', brought = [], busy = '';
+
+function tile(t) {
+  const n = It.items().filter(t.same).length, b = document.createElement('div');
+  b.className = 'cat-item';
+  b.innerHTML = `<button type="button" class="cat-go"><span class="cat-pic"></span><span class="cat-name"></span></button>${
+    n ? `<button type="button" class="cat-n" title="Select all of them">${n} on the map</button>` : ''}`;
+  b.querySelector('.cat-name').textContent = t.name;
+  t.pic().then(u => {
+    if (!u) return;
+    const im = new Image();
+    im.alt = '';
+    im.src = u;
+    b.querySelector('.cat-pic').replaceChildren(im);
+  }).catch(() => {});
+  b.querySelector('.cat-go').onclick = () => t.arm();
+  if (n) b.querySelector('.cat-n').onclick = () => { P.stop(); store.apply(() => It.setSelection(It.items().filter(t.same)), 'select'); };
+  return b;
+}
+const grid = list => { const d = document.createElement('div'); d.className = 'grid-cat'; d.append(...list.map(tile)); return d; };
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html || ''; return e; };
+const group = g => things.filter(t => t.group === g);
+function folded(title, note, list) {
+  const d = el('details', '', `<summary>${title}</summary><p class="hint">${note}</p>`);
+  d.ontoggle = () => { if (d.open && !d.querySelector('.grid-cat')) d.append(grid(list)); };
+  return d;
+}
+
+let drawn = '';
+export function render() {
+  if (!store.ed || !$('sec-things').classList.contains('on')) return;
+  const q = $('cat-search').value.trim().toLowerCase();
+  const key = JSON.stringify([store.entry, chip, q, from, busy, brought.length, store.lvl.models.length, It.items().map(i => i.k + (i.m === undefined ? '' : i.m)).sort().join('')
+    + (store.ed.extra || []).map(r => r[5] + r[9]) + store.ed.s6.records.map(r => r[0])]);
+  if (key === drawn) return;
+  drawn = key;
+  things = [...sceneryOf(), ...turretsOf(), ...unitsOf()];
+  const open = [...$('cat-list').querySelectorAll('details')].map(d => d.open);
+  $('cat-chips').innerHTML = CHIPS.map(([k, t]) => `<button type="button" data-chip="${k}" aria-pressed="${!q && k === chip}">${t}</button>`).join('');
+  const out = [];
+  if (q) {
+    const hit = [...things, ...brought].filter(t => (t.name + ' ' + (t.find || '')).toLowerCase().includes(q));
+    if (hit.length) out.push(grid(hit));
+    const path = ['route', 'tunnel', 'teleport'].some(w => w.startsWith(q) || q.startsWith(w));
+    if (path && q.length > 2) out.push(el('p', 'hint', 'Routes and tunnels are in <button type="button" class="link" data-go="paths">Paths</button>.'));
+    $('cat-none').hidden = out.length > 0;
+  } else {
+    $('cat-none').hidden = true;
+    if (chip === 'scenery') {
+      out.push(grid(group('scenery')));
+      if (group('teamparts').length) out.push(folded('Team houses and flags', 'Each team already comes with its own. More of them are only scenery.', group('teamparts')));
+    } else if (chip === 'turrets') {
+      const b = el('button', 'pill', 'Two turrets at every base');
+      b.type = 'button';
+      b.onclick = defend;
+      out.push(el('p', 'hint', `Choose the team while you place one. A map has room for ${ST.MAX_VEHICLES} kinds of turret and vehicle, 18 in all.`), b, grid(group('turrets')));
+    } else if (chip === 'units') {
+      out.push(el('p', 'hint', 'They appear only in Capture and in story missions.'), grid(group('units')), folded('Made for one mission', 'On other maps these are often invisible, or do nothing.', group('odd')));
+    } else out.push(maps());
   }
-  return true;
+  $('cat-list').replaceChildren(...out);
+  [...$('cat-list').querySelectorAll('details')].forEach((d, i) => { if (open[i]) d.open = true; });
 }
 
-function tileIcon(text, hue) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 96;
-  const x = c.getContext('2d');
-  x.fillStyle = `hsl(${hue} 40% 26%)`;
-  x.fillRect(0, 0, 96, 96);
-  x.fillStyle = `hsl(${hue} 70% 70%)`;
-  x.font = 'bold 34px sans-serif';
-  x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText(text.slice(0, 2), 48, 50);
-  return c.toDataURL();
+function defend() {
+  let id = P.armed && ST.isTurret(P.armed.kind) ? P.armed.kind : 117, n = 0;      // the one being placed, else the automatic gatling
+  P.stop();
+  const why = store.ed.extra ? ST.tooManyKinds(id) : 'Turrets of this map can’t be changed: its list is not readable.';
+  if (why) { store.say('⚠ ' + why); return; }
+  store.apply(() => { n = It.addDefenses(id); store.sel = null; store.group = []; });
+  store.say(n ? `${n} turrets added, each for the team of its base.` : 'No team here has a house yet: add one first.', n ? 'undo' : '');
 }
 
-function item(grid, label, sub, kind, id, thumbPromise, hue) {
-  const div = document.createElement('div');
-  div.className = 'cat-item';
-  div.dataset.search = (label + ' ' + (sub || '')).toLowerCase();
-  const img = new Image();
-  img.src = tileIcon(label.replace(/^\d+\s*/, ''), hue);
-  if (thumbPromise) thumbPromise.then(u => { if (u) img.src = u; }).catch(() => {});
-  div.appendChild(img);
-  const cap = document.createElement('div');
-  cap.textContent = label;
-  cap.title = label + (sub ? ' — ' + sub : '');
-  div.appendChild(cap);
-  div.onclick = () => arm(kind, id, label, div);
-  grid.appendChild(div);
+function maps() {
+  const d = el('div', '', '<p class="hint">Take a tree, a house or anything else from another map of the game.</p>');
+  const s = el('select');
+  s.setAttribute('aria-label', 'Map to take things from');
+  s.innerHTML = '<option value="">Choose a map</option>' + store.cat.levels.filter(l => l.entry !== store.entry)
+    .map(l => `<option value="${l.entry}"${l.entry === from ? ' selected' : ''}>${ST.mapName(l.entry - 512)}</option>`).join('');
+  s.onchange = () => bring(s.value);
+  d.append(s);
+  if (busy) d.append(el('p', 'hint', busy)); else if (brought.length) d.append(grid(brought));
+  return d;
 }
-
-export function rebuild() {
-  const l = store.lvl, cat = store.cat;
-  cancel();
-  // units (s6) — model previews via the 1004+slot mapping where known
-  const gu = $('cat-units');
-  gu.innerHTML = '';
-  cat.s6Names.forEach((n, i) => {
-    const dat = cat.s6Models && cat.s6Models[i];
-    const warn = OBJECTIVE_UNITS[i] ? ' ⚠' : '';
-    item(gu, n + warn, (OBJECTIVE_UNITS[i] || '') + ' unit ' + i, 's6', i,
-         dat ? TH.globalThumb(String(dat)) : null, (i * 47) % 360);
-  });
-  // level models
-  const gm = $('cat-models');
-  gm.innerHTML = '';
-  l.models.forEach((n, i) =>
-    item(gm, n || '#' + i, 'model', 'in', i, TH.levelModelThumb(l.entry, n), 120));
-  // what the extra list places: turrets and vehicles
-  const gs = $('cat-statics');
-  gs.innerHTML = '';
-  const hint = text => {
-    const h = document.createElement('div');
-    h.className = 'hint';
-    h.style.gridColumn = '1/-1';
-    h.textContent = text;
-    gs.appendChild(h);
-  };
-  const add = (id, name, sub, type) =>
-    item(gs, name, sub, 'tr', id, TH.globalThumb(String(cat.staticModels[type])), 185);
-  const tank = ST.newRecord(ST.TOYS_TANK, 0, 0, 0);
-  hint('On the map when the battle starts: the tank that the crates build with the toys picked for that battle.');
-  add(ST.TOYS_TANK, ST.recordName(tank), 'vehicle, changes with the toys', tank[5]);
-  hint(`Turrets. At most ${ST.MAX_VEHICLES} kinds of turret and vehicle, those from crates included, 18 in all.`);
-  for (const k of ST.turrets()) add(k, ST.placedName(k), 'turret', k);
-  rebuildImports();
-  filter();
-}
-
-export function filter() {
-  const q = ($('cat-search').value || '').toLowerCase();
-  document.querySelectorAll('.cat-item').forEach(e => {
-    e.style.display = !q || e.dataset.search.includes(q) ? '' : 'none';
-  });
-}
-
-// ---- import from another level ----
-export function rebuildImports() {
-  const sel = $('cat-implvl');
-  const opts = store.cat.levels.filter(l => l.entry !== store.entry);
-  sel.innerHTML = opts.map(l => `<option value="${l.entry}">${l.entry} — ${l.name}</option>`).join('');
-  sel.onchange = () => buildImportGrid(sel.value);
-  if (opts.length) buildImportGrid(opts[0].entry);
-}
-
-async function buildImportGrid(src) {
-  const grid = $('cat-imports');
-  grid.innerHTML = '<div class="hint" style="grid-column:1/-1">loading…</div>';
+async function bring(src) {
+  from = src; brought = []; busy = src ? 'Loading…' : '';
+  render();
+  if (!src) return;
   try {
     const l = await api.level(src);
-    grid.innerHTML = '';
-    l.models.forEach((name, i) => {
-      if (!name) return;
-      const tpl = l.inst.find(r => r[0] === i);   // life, drops and rotation as there
-      const div = document.createElement('div');
-      div.className = 'cat-item';
-      div.dataset.search = (name + ' import ' + src).toLowerCase();
-      const img = new Image();
-      img.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E';
-      TH.levelModelThumb(src, name).then(u => { if (u) img.src = u; }).catch(() => {});
-      div.appendChild(img);
-      const cap = document.createElement('div');
-      cap.textContent = name;
-      cap.title = name + ' — from ' + src;
-      div.appendChild(cap);
-      div.onclick = () => armImport(src, name, tpl, div);
-      grid.appendChild(div);
-    });
-    filter();
-  } catch (e) {
-    grid.innerHTML = '<div class="hint" style="grid-column:1/-1">failed to load level</div>';
-  }
+    if (from !== src) return;
+    brought = l.models.map((name, m) => name && importThing(src, name, l.inst.find(r => r[0] === m))).filter(Boolean);
+    busy = '';
+  } catch (e) { busy = 'That map could not be read. Choose it again to retry.'; }
+  render();
 }
 
-function armImport(from, name, tpl, el) {
-  document.querySelectorAll('.cat-item.on').forEach(e => e.classList.remove('on'));
-  if (pending && pending.kind === 'imp' && pending.name === name && pending.from === from)
-    return cancel();
-  pending = { kind: 'imp', from, name, tpl, label: name + ' (from ' + from + ')' };
-  el.classList.add('on');
-  $('placebar-txt').textContent = 'Placing: ' + pending.label + ' — click the map';
-  $('placebar').style.display = 'flex';
-  store.say('▸ importing "' + name + '" from level ' + from + ' — click the map to place it.');
+export function wire() {
+  $('cat-search').oninput = () => store.emit('chip');
+  $('cat-chips').onclick = e => {
+    const b = e.target.closest('[data-chip]');
+    if (b) showChip(b.dataset.chip);
+  };
 }
+export function showChip(k) { chip = k; $('cat-search').value = ''; store.emit('chip'); }
+export const chipNow = () => ($('cat-search').value.trim() ? 'search' : chip);

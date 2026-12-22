@@ -22,6 +22,7 @@ BOSS_VEHICLE = 1200          # a mission's own boss
 FIRST_ICON = 62
 ICONS = ("AMMO_CA", "BASE_REP", "BUL_ROUN", "JET_PACK", "POWER_UP", "PUMP_UP", "RANDOM", "R_BOOTS", "SHIELD", "BUL_SPIK",
          "TELEPORT", "VISION", "WEAP_UP", "PU_AMMO", "PU_HEART", "RUBBISH")
+SUPER_VISION = 75            # its record names another icon, but its own binoculars are on the disc
 
 
 def _folder(bind, entry):
@@ -126,6 +127,8 @@ def icons(bind):
         path = None
         if cls == POWERUP_CLASS:
             n = struct.unpack_from("<i", table, 4 + toy * 12 + 8)[0] - FIRST_ICON
+            if toy == SUPER_VISION:
+                n = ICONS.index("VISION")
             if 0 <= n < len(ICONS):
                 path = os.path.join(bind, "0000", ICONS[n] + ".TIM")
         else:

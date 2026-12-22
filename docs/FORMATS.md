@@ -362,7 +362,7 @@ indices — they do **not** group missions.
 
 In a **battle** the mission's set is not used: BATTLE SELECT's TOYS row picks one of the `N_BT_*.BIN` sets, which have
 the same layout. A map of the PC port can bring its own (`crates` in `tbmap.json`, docs/TBMAP_FORMAT.md): they replace
-all of them. The editor's **Recipes** tab edits that key; where an ISO can be built, saving also writes the mission's
+all of them. The editor's **Crates** section edits that key; where an ISO can be built, saving also writes the mission's
 `M_CRATECONTENTS.BIN`.
 
 The six pairs are the six piles the game knows, the same for every team: 1 crate; 2 side by side; 2 stacked; 4 flat;
@@ -744,7 +744,7 @@ Turret models have **no PAD**: their assembly comes from elsewhere
 ## Teams
 
 How many teams a level has is the number of its pads (PLD s0), in order: team n is pad n. The editor's Teams list
-(Level tab) works the rest out from them (`tools/tb_teams.py`, `web/js/teams.js`). Read from the European code:
+(Teams section) works the rest out from them (`tools/tb_teams.py`, `web/js/teams.js`). Read from the European code:
 
 - **Teams in play** = the least of the players and computer teams chosen, the map's slots in DAT 956 and its pads (ENG
   `8007075C`). DAT 956 gives the first units; the map has 4 slots, but maps 0, 34, 37 and 45 have 2. It is not part of a
