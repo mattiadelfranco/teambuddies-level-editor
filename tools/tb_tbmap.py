@@ -191,8 +191,12 @@ def has_song(entry):
     return os.path.exists(os.path.join(MODS, str(entry).zfill(4), "music.mp3"))
 
 
+def has_picture(entry):
+    return os.path.exists(os.path.join(MODS, str(entry).zfill(4), "loading.png"))
+
+
 def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=False):
-    """Format 2's settings of the level from the Export dialog: "battles", "crates" and "music" as given (empty or
+    """Format 2's settings of the level from the page: "battles", "crates" and "music" as given (empty or
     None: the base map's, the key goes; not given: left as it is) into its tbmap.json, loading.png (PNG bytes; loading_clear: none) and
     music.mp3 (MP3 bytes; song_clear: none)"""
     dst = edit_folder(entry)

@@ -241,7 +241,7 @@ export function paintAt(tx, tz, alt) {
     painted = true;
   }
   if (painted) store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
-  if (animHit) store.say('⚠ painted over an ANIMATED tile — its animation entries will be removed on save.');
+  if (animHit) store.say('⚠ There was moving water or an arrow here: it stops moving when you save.', 'undo');
   return painted;
 }
 
@@ -256,7 +256,7 @@ export function fillRect(tx0, tz0, tx1, tz1) {
     if (store.lvl.animTiles.includes(z * 64 + x)) animHit = true;
   }
   store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
-  if (animHit) store.say('⚠ painted over ANIMATED tiles — their animation entries will be removed on save.');
+  if (animHit) store.say('⚠ There was moving water or an arrow here: it stops moving when you save.', 'undo');
 }
 
 // refresh the whole canvas from the tile array (after reload from disk)
@@ -281,12 +281,12 @@ export function copyRegion(tx0, tz0, tx1, tz1) {
   for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++)
     ch[z * (w + 1) + x] = hm[(z0 + z) * 65 + x0 + x];
   T.clip = { w, h, recs, hm: ch, from: store.entry };
-  store.say(`⛶ copied ${w}×${h} tiles (+heights) — switch to Paste and click the target (any level).`);
+  store.say(`Copied ${w} x ${h} tiles. Now choose “Paste it” and click where it goes.`);
 }
 
 export function pasteRegion(tx, tz) {
   const c = T.clip;
-  if (!c) { store.say('clipboard empty — use Copy first.'); return; }
+  if (!c) { store.say('Copy an area first.'); return; }
   const x0 = Math.max(0, Math.min(64 - c.w, Math.round(tx - c.w / 2)));
   const z0 = Math.max(0, Math.min(64 - c.h, Math.round(tz - c.h / 2)));
   const tl = store.ed.tiles, hm = store.ed.hm;
@@ -312,7 +312,29 @@ export function pasteRegion(tx, tz) {
   store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
   store.apply(s => { s.ed.hmTouched = true; }, 'hm');
   store.endGesture();
-  store.say(`📋 pasted ${c.w}×${c.h} at (${x0},${z0})`
-    + (T.rel ? ` · heights ${delta >= 0 ? '+' : ''}${delta}` : ' · absolute heights')
-    + (animHit ? ' · ⚠ overwrote animated tiles (their animation entries go away on save)' : ''));
+  store.say('Pasted.' + (animHit ? ' ⚠ There was moving water or an arrow here: it stops moving when you save.' : ''), 'undo');
 }
+
+// ---- the paint tool's mouse, the same in both views (tile coordinates) ----
+// a press: what the drag from there does, 'paint' or 'rect', or null when the click was all
+export function press(tx, tz, alt) {
+  if (T.mode === 'pick' || alt && T.mode === 'paint') { readTile(tx, tz); store.emit('stamp'); return null; }
+  if (T.mode === 'fill' || T.mode === 'copy') return 'rect';
+  if (T.mode === 'paste') {
+    pasteRegion(tx, tz);
+    return null;
+  }
+  if (T.mode === 'clone') {
+    if (alt || !T.cloneSrc) {
+      T.cloneSrc = [tx, tz];
+      store.say('Now drag where to paint the copy.');
+      return null;
+    }
+    T.cloneDelta = [Math.floor(T.cloneSrc[0]) - Math.floor(tx), Math.floor(T.cloneSrc[1]) - Math.floor(tz)];
+  }
+  store.beginGesture();
+  beginPaintStroke();
+  paintAt(tx, tz, alt);
+  return 'paint';
+}
+export function release(a, b) { (T.mode === 'copy' ? copyRegion : fillRect)(a[0], a[1], b[0], b[1]); }

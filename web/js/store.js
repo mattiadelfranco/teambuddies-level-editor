@@ -32,15 +32,17 @@ export const store = {
   dirty: false,
   tool: 'select',
   view: {
-    mode: '2d', mirrorX: false, mirrorY: true, rot: 0,
+    mode: '3d', mirrorX: false, mirrorY: true, rot: 0, zoom: 1, cx: 256, cz: 256,      // zoom, cx, cz: from above
     layers: { ground: true, hm: false, pth: false, obj: true },
-    sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16]),   // PLD lists shown on the map (mappanel.js)
+    sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16]),   // PLD lists shown on the map (ui.js)
+    coords: false,      // the pointer's coordinates shown
     spot: null,         // while the pointer is on a row of that panel: the only list shown
   },
-  log: '',
+  log: '', undoable: false,      // what the page last said, and whether it offers Undo beside it
 
   onChange(fn) { listeners.push(fn); },
-  emit(what) { for (const fn of listeners) fn(what); },
+  rev: 0,               // goes up at every change: what was worked out from the data is worked out again
+  emit(what) { if (what !== 'log') this.rev++; for (const fn of listeners) fn(what); },
 
   // ---- undo/redo: one snapshot per user gesture ----
   _undo: [], _redo: [], _gesture: false,
@@ -111,7 +113,7 @@ export const store = {
   endGesture() { this._gesture = false; },
   undo() {
     const s = [...this._undo].reverse().find(x => x.entry === this.entry);
-    if (!s) { this.say('nothing to undo on this level'); return; }
+    if (!s) { this.say('Nothing to undo.'); return; }
     this._undo.splice(this._undo.lastIndexOf(s), 1);
     this._redo.push(this._snap());
     const ch = this._restore(s);
@@ -119,11 +121,11 @@ export const store = {
     if (ch.hmChanged) this.emit('hm-restored');
     if (ch.tilesChanged) this.emit('tiles-restored');
     if (ch.pthChanged) this.emit('pth');
-    this.say('↶ undo');
+    this.say('Undone.');
   },
   redo() {
     const s = [...this._redo].reverse().find(x => x.entry === this.entry);
-    if (!s) { this.say('nothing to redo'); return; }
+    if (!s) { this.say('Nothing to redo.'); return; }
     this._redo.splice(this._redo.lastIndexOf(s), 1);
     this._undo.push(this._snap());
     const ch = this._restore(s);
@@ -131,7 +133,7 @@ export const store = {
     if (ch.hmChanged) this.emit('hm-restored');
     if (ch.tilesChanged) this.emit('tiles-restored');
     if (ch.pthChanged) this.emit('pth');
-    this.say('↷ redo');
+    this.say('Done again.');
   },
 
   // every mutation goes through here
@@ -143,7 +145,7 @@ export const store = {
     this.emit(what);
   },
 
-  say(msg) { this.log = msg; this.emit('log'); },
+  say(msg, how) { this.log = msg; this.undoable = how === 'undo'; this.emit('log'); },
 
   mission() { return parseInt(this.entry, 10) - 512; },
 
@@ -196,12 +198,16 @@ export const store = {
     this.emit('level');
   },
 
-  // the mission script of a battle type of this level (default its first), as it is on disk
+  // the mission script of a battle type of this level (default its first battle), as it is on disk
   loadMission(mode) {
     const entry = this.entry;
     return api.mission(entry, mode).then(m => {
-      if (this.entry === entry) { this.msn = m; this.emit('mission'); }
-    }).catch(e => this.say('mission script: ' + e.message));
+      if (this.entry !== entry) return undefined;
+      const b = mode === undefined && this.ed.teams.battles.length && !(m.mode >= 1 && m.mode <= 4) ? m.battles.find(q => q.mode >= 1 && q.mode <= 4) : null;
+      if (b) return this.loadMission(b.mode);      // a map that is a story mission too: the battle first
+      this.msn = m;
+      this.emit('mission');
+    }).catch(e => this.say('⚠ The rules could not be read: ' + e.message));
   },
   // the script shown, with the changes not saved yet
   script() { return (this.ed.scripts[this.msn.mode] || {}).model || this.msn.model; },
@@ -272,10 +278,7 @@ export const store = {
       if (r.mission) {
         ed.scripts = {};
         await this.loadMission(this.msn && this.msn.mode);
-        if (r.mission.note) this.say('⚠ ' + r.mission.note);
       }
-      this.say(r.exported ? '✓ saved: ' + r.exported.manifest.name + ' is in the game (Maps, BATTLE SELECT)'
-        : '✓ saved to mods/' + this.entry);
       // reload from disk so the baseline matches what was written
       this.lvl = await api.level(this.entry);
       ed.hm.set(b64i16(this.lvl.hm));     // keep the shared references alive
@@ -284,8 +287,6 @@ export const store = {
       ed.addModels = [];                  // imports are now part of the level
       ed.baseModelCount = this.lvl.models.length;
       this.emit('saved');
-    } else {
-      this.say('SAVE ERROR: ' + (r.err || ''));
     }
     return r;
   },

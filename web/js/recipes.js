@@ -1,8 +1,8 @@
-// Recipes tab: what each pile of crates on a pad turns into (docs/FORMATS.md, "Crate recipes"). They belong to the map
+// What crates build (the Crates section): what each pile of crates on a pad turns into (docs/FORMATS.md, "Crate recipes"). They belong to the map
 // (tbmap.json's "crates") and replace whatever the host picks on BATTLE SELECT's TOYS row.
 import { cfg } from './api.js';
 import { store } from './store.js';
-import { title, vehiclePlaces, MAX_VEHICLES } from './statics.js';
+import { title, mapName, vehiclePlaces, MAX_VEHICLES } from './statics.js';
 import { GROUPS, pickToy, toyCard, toyGroup, toyName } from './itempicker.js';
 
 // the six piles the game knows, in the recipes' order: crates across, up and deep. needs: what the red pile must give,
@@ -93,7 +93,7 @@ function startFrom() {
     s.append(g);
   };
   add('BATTLE SELECT\'s toys', store.cat.toySets.map(t => [title(t.name), t.pairs]));
-  add('Story missions', Object.entries(store.cat.recipes).filter(([m]) => levels.has(+m)).map(([m, r]) => [title(levels.get(+m)), r.pairs]));
+  add('Story missions', Object.entries(store.cat.recipes).filter(([m]) => levels.has(+m)).map(([m, r]) => [mapName(+m), r.pairs]));
   const at = sets.findIndex(p => same(p, store.ed.crates));
   s.value = at < 0 ? '' : String(at);
   mine.disabled = true;

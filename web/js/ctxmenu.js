@@ -1,9 +1,10 @@
 // Right-click on a marker (2D and 3D): a menu with what can be done to it, or to everything selected when it is one of
 // them; on empty ground, the selection's own entries.
 import { store } from './store.js';
-import { PRESETS } from './zonecard.js';
 import * as It from './items.js';
-import { room, FULL } from './teams.js';
+import { room } from './teams.js';
+import { addTeam, addZone } from './catalog.js';
+import { duplicate, remove, selectTeam, teamOf } from './card.js';
 
 let el = null;
 
@@ -31,17 +32,7 @@ window.addEventListener('mousedown', e => { if (el && !el.contains(e.target)) cl
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
 window.addEventListener('blur', closeMenu);
 
-const say = err => { if (err) store.say(err); };
-
-function del() {
-  const list = It.selection();
-  if (list.some(s => s.k === 's0') && !confirm(list.length > 1
-    ? `Delete ${list.length} items, pads among them? Each pad is a team.`
-    : 'Delete this pad? Its team goes, and the teams after it move up one number. (Level tab, Teams: Delete team takes its house and flag too.)')) return;
-  let err;
-  store.apply(() => { err = It.deleteSelection(); });
-  say(err);
-}
+const tell = err => { if (err) store.say('⚠ ' + err); };
 
 // the items like this one: the same kind, and the same model / unit type / turret type
 function likeThis(it) {
@@ -51,45 +42,32 @@ function likeThis(it) {
   return It.items().filter(o => o.k === it.k && key(o) === k && (o.k !== 'in' || store.view.layers.obj));
 }
 
-// quick placing at a ground point (canvas world): the team kit and a crate zone ready to play (also B / C)
-export function addKit(wx, wz) {
-  if (!room()) { store.say(FULL()); return; }
-  let parts;
-  store.apply(() => { parts = It.addTeamAt(wx, wz); });
-  store.say(`new team ${store.ed.s0.length}: pad` + (parts.length ? ' + ' + parts.join(' + ') : '')
-    + ' here, selected together: drag one to move the kit. The teams are listed in the Level tab.');
-}
-export function addCrates(wx, wz) {
-  let ok;
-  store.apply(() => { ok = It.addZoneAt(wx, wz, PRESETS.Normal); });
-  store.say(ok ? 'new crate zone here (3 crates at the start, then one every 6 s): drag it near the pad it serves; its settings are in the Inspector.'
-               : 'this level has no crate zone to copy the shape of');
-}
-
 // x, y: the page position of the click; it: the item under it (null: empty ground); w: the ground point there
 // ([wx, wz] canvas world) for the placing entries
 export function openFor(x, y, it, w) {
-  if (it && !It.isSelected(it)) store.apply(s => { s.sel = { k: it.k, i: it.i }; s.group = []; }, 'select');
+  if (it && !It.isSelected(it)) {
+    if (it.k === 's0') selectTeam(it.i); else store.apply(() => It.setSelection([it]), 'select');
+  }
   const n = It.selection().length;
-  const what = n > 1 ? ` (${n})` : '';
+  const team = teamOf(), what = team >= 0 ? ' team' : n > 1 ? ` all ${n}` : '';
   const entries = [];
   if (n) {
-    entries.push({ label: '⧉ Duplicate' + what, run: () => store.apply(() => It.duplicateSelection()) });
-    entries.push({ label: '🗑 Delete' + what, danger: true, run: del });
+    if (team < 0 || room()) entries.push({ label: (team >= 0 ? 'Copy' : 'Duplicate') + what, run: duplicate });
+    if (team < 0 || store.ed.s0.length > 1) entries.push({ label: 'Delete' + what, danger: true, run: remove });
     entries.push('-');
   }
   if (it) {
     const like = likeThis(it);
     if (like.length > 1)
-      entries.push({ label: `Select all like this (${like.length})`, run: () => store.apply(s => {
+      entries.push({ label: `Select all ${like.length} like this`, run: () => store.apply(s => {
         s.group = like.map(o => ({ k: o.k, i: o.i })); s.sel = { k: it.k, i: it.i };
       }, 'select') });
   }
   if (n) entries.push({ label: 'Deselect', run: () => store.apply(() => It.clearSelection(), 'select') });
   if (!it && w) {
     if (entries.length) entries.push('-');
-    entries.push({ label: '➕ Team kit here (pad + base + flag + crates)   B', run: () => addKit(w[0], w[1]) });
-    entries.push({ label: '📦 Crate zone here   C', run: () => addCrates(w[0], w[1]) });
+    if (room()) entries.push({ label: 'Add a team here', run: () => tell(addTeam(w[0], w[1])) });
+    entries.push({ label: 'Add a crate zone here', run: () => tell(addZone(w[0], w[1])) });
   }
   if (!entries.length) return false;
   if (entries[entries.length - 1] === '-') entries.pop();

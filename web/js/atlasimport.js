@@ -8,6 +8,7 @@
 import { store } from './store.js';
 import { api } from './api.js';
 import * as TL from './tiles.js';
+import { mapName } from './statics.js';
 
 const $ = id => document.getElementById(id);
 
@@ -57,7 +58,7 @@ async function loadSrc(entry) {
   IM.info = info;
   IM.entry = entry;
   const sel = $('im-clut'), n = IM.atlas.cluts.length;
-  sel.innerHTML = '<option value="-1">auto (per cell)</option>'
+  sel.innerHTML = '<option value="-1">automatic</option>'
     + Array.from({ length: n }, (_, i) => `<option value="${i}">${i}</option>`).join('');
   drawSrc();
 }
@@ -105,16 +106,15 @@ async function startPick() {
   if (IM.pick) return cancelPick();
   const info = await (await fetch('/api/tileinfo/' + store.entry)).json();
   IM.pick = { anim: new Set(info.cellAnim) };
-  $('im-go').textContent = '✕ cancel';
-  store.say('IMPORT: click the destination cell in YOUR atlas above — green = free, '
-    + '⚡ = animation frame, numbers = tiles using it. Esc cancels.');
+  $('im-go').textContent = 'Cancel';
+  store.say('Now click, among this map’s tiles, the one it takes the place of. Green ones are free; a number says how many places use one.');
   store.emit('palette');
 }
 
 export function cancelPick() {
   if (!IM.pick) return;
   IM.pick = null;
-  $('im-go').textContent = 'Import…';
+  $('im-go').textContent = 'Take this tile…';
   store.emit('palette');
 }
 
@@ -143,11 +143,8 @@ export async function pickDst(cell) {
   if (!IM.pick || IM.cell < 0) return;
   const n = liveCellCounts().get(cell) || 0;
   const anim = IM.pick.anim.has(cell);
-  const msg = anim
-    ? `Cell ${cell} is a frame of an ANIMATED texture (water, pad arrows…): `
-      + 'overwriting it corrupts that animation in game. Replace anyway?'
-    : n ? `Cell ${cell} is used by ${n} painted tiles: importing here replaces `
-      + 'their texture everywhere on the map. Replace anyway?' : null;
+  const msg = anim ? 'This tile is part of something that moves, like water. Replacing it spoils that. This can’t be undone. Replace it?'
+    : n ? `${n} places of the map use this tile and would all change. This can’t be undone. Replace it?` : null;
   if (msg && !confirm(msg)) return;
   const body = { dst: store.entry, src: IM.entry, srcCell: IM.cell,
                  srcClut: srcClut(), dstCell: cell };
@@ -155,26 +152,23 @@ export async function pickDst(cell) {
   try {
     r = await api.importCell(body);
   } catch (e) { r = { err: e.message }; }
-  if (r.err) { store.say('IMPORT ERROR: ' + r.err); return; }
+  if (r.err) { store.say('⚠ The tile was not taken: ' + r.err); return; }
   IM.pick = null;
-  $('im-go').textContent = 'Import…';
+  $('im-go').textContent = 'Take this tile…';
   TL.T.entry = null;                       // force a fresh /api/atlas fetch
   await TL.loadAtlas(store.entry);
   TL.T.stamp.cell = cell;
   TL.T.stamp.autoClut = true;              // auto resolves to the imported CLUT
   if (n || anim) store.emit('tiles-restored');   // cell was visible: repaint ground
   store.emit('atlas');
-  store.say(`✓ cell ${IM.cell} of ${IM.entry} imported into cell ${cell}`
-    + ` — CLUT ${r.clut} ${r.appended ? 'appended' : 'reused'} (${r.nCluts} total`
-    + `${r.nCluts > 160 ? ', above the vanilla max of 160: TEST IN GAME' : ''})`
-    + '. Import is written to the mod TIM now (not undoable) — paint away.');
+  store.say('The tile is yours now: paint with it.' + (r.nCluts > 160 ? ' ⚠ This map has more colours than any of the game’s: try it before you share it.' : ''));
 }
 
 export function initImport() {
-  $('im-level').innerHTML = '<option value="">— choose a level —</option>'
-    + store.cat.levels.map(l => `<option value="${l.entry}">${l.entry} — ${l.name}</option>`).join('');
+  $('im-level').innerHTML = '<option value="">Choose a map</option>'
+    + store.cat.levels.map(l => `<option value="${l.entry}">${mapName(l.entry - 512)}</option>`).join('');
   $('im-level').onchange = e => loadSrc(e.target.value)
-    .catch(err => store.say('IMPORT ERROR: ' + err.message));
+    .catch(err => store.say('⚠ That didn’t work: ' + err.message));
   $('im-clut').onchange = drawSrc;
   $('im-atlas').onclick = e => {
     const r = $('im-atlas').getBoundingClientRect();
@@ -184,6 +178,6 @@ export function initImport() {
     drawSrc();
   };
   $('im-go').onclick = () => startPick()
-    .catch(err => store.say('IMPORT ERROR: ' + err.message));
+    .catch(err => store.say('⚠ That didn’t work: ' + err.message));
   store.onChange(what => { if (what === 'level') cancelPick(); });
 }

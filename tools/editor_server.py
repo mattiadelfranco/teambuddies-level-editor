@@ -1472,7 +1472,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._allowed():
             return
-        self.path = self.path.split("?", 1)[0]   # ?level=NNNN is the page's own (main.js)
+        self.path, _, self.query = self.path.partition("?")   # the page's own ?level=NNNN is for main.js
         if self.path in ("/", "/editor"):
             return self._file(os.path.join(WEB, "index.html"))
         if self.path.startswith(("/js/", "/css/")) or self.path == "/editor.css":
@@ -1489,8 +1489,9 @@ class H(BaseHTTPRequestHandler):
             entry = self.path.split("/")[-1]
             if not entry.isdigit():
                 return self._json({})
-            # hasSong: the level's folder has its own music.mp3 (the Export dialog says so)
-            return self._json(dict(tb_tbmap.saved_manifest(entry), hasSong=tb_tbmap.has_song(entry)))
+            # hasSong, hasPicture: the level's folder has its own music.mp3, loading.png (the page's Map info says so)
+            return self._json(dict(tb_tbmap.saved_manifest(entry), hasSong=tb_tbmap.has_song(entry),
+                                   hasPicture=tb_tbmap.has_picture(entry)))
         if self.path == "/api/levels":
             return self._json(tb_level.list_levels())
         if self.path.startswith("/api/mission/"):
@@ -1498,7 +1499,7 @@ class H(BaseHTTPRequestHandler):
             if not (entry.isdigit() and 512 <= int(entry) < 560):
                 return self._json({"err": "unknown level"}, 404)
             try:
-                mode = dict(parse_qsl(self.path.partition("?")[2])).get("battle", "")
+                mode = dict(parse_qsl(self.query)).get("battle", "")
                 return self._json(api_mission(entry, int(mode) if mode.isdigit() else None))
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
@@ -1646,7 +1647,7 @@ class H(BaseHTTPRequestHandler):
             elif self.path == "/api/export_tbmap":
                 # the level as a .tbmap for the PC port (tb_tbmap.py); TB_PORT_MAPS: the port's maps/ folder, where a
                 # copy goes too
-                if "battles" in body:   # the Export dialog: format 2's settings first (tbmap.json, loading.png, music.mp3)
+                if "battles" in body:   # from Map info and Rules: format 2's settings first (tbmap.json, loading.png, music.mp3)
                     tb_tbmap.settings(str(body["entry"]), body,
                                       base64.b64decode(body["loading"]) if body.get("loading") else None,
                                       bool(body.get("loadingClear")),

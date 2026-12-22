@@ -70,7 +70,7 @@ export function endStroke() {
   shadow = null; touched = null;
   store.apply(st => { st.ed.hmTouched = true; }, 'hm');
   store.endGesture();
-  if (warn) store.say(warn);
+  if (warn) store.say(warn, 'undo');
 }
 
 export function strokeActive() { return !!shadow; }
@@ -82,16 +82,16 @@ function padWarnings(set) {
     const cx = 32 + tos16(p[0]) / 512, cz = 32 + tos16(p[1]) / 512;
     for (const k of set) {
       const i = k % 65, j = (k / 65) | 0;
-      if (Math.abs(i - cx) <= 2.5 && Math.abs(j - cz) <= 2.5) { hits.push('pad ' + (n + 1)); break; }
+      if (Math.abs(i - cx) <= 2.5 && Math.abs(j - cz) <= 2.5) { hits.push('Team ' + (n + 1)); break; }
     }
   });
   st.s3.forEach((p, n) => {
     for (const k of set) {
       const i = k % 65, j = (k / 65) | 0;
-      if (Math.abs(i - p[0]) <= 4.5 && Math.abs(j - p[1]) <= 4.5) { hits.push('crate zone ' + (n + 1)); break; }
+      if (Math.abs(i - p[0]) <= 4.5 && Math.abs(j - p[1]) <= 4.5) { hits.push('a crate zone'); break; }
     }
   });
   return hits.length
-    ? '⚠ terrain changed under ' + hits.join(', ') + ' — pads/zones want flat ground.'
+    ? '⚠ The ground changed under ' + [...new Set(hits)].join(', ') + '. Keep it flat there, or crates roll away.'
     : '';
 }

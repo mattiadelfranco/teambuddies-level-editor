@@ -1,0 +1,131 @@
+// What helps a first map along: the four steps, the check of what would go wrong in the game, and the help window.
+import { store } from './store.js';
+import * as It from './items.js';
+import * as T from './teams.js';
+import * as ST from './statics.js';
+import * as ZC from './zonecard.js';
+import { armTeam } from './catalog.js';
+import { select, look } from './stage.js';
+import { selectTeam } from './card.js';
+import { save } from './mapinfo.js';
+import { cfg } from './api.js';
+
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+let go = () => {};
+
+// ---- what is wrong with the map: [{bad: the battle can't be played, text, label, fix(): puts it right or shows it}] ----
+export function problems() {
+  const ed = store.ed, out = [], t = ed.teams, n = T.count(), parts = T.parts(), battle = t.battles.length > 0;
+  const say = (bad, text, label, fix) => out.push({ bad, text, label, fix });
+  const act = fn => () => { let err; store.apply(() => { err = fn(); }); if (err) store.say('⚠ ' + err); };
+  const show = it => () => { select(it); look(it.x, it.z); };
+  if (battle && n < 2) say(true, 'A battle needs two teams.', 'Add a team', () => { go('teams'); armTeam(); });
+  parts.slice(0, n).forEach((p, i) => {
+    const see = () => { go('teams'); selectTeam(i); look(p.pad.x, p.pad.z); };
+    if (!p.house) say(true, `Team ${i + 1} has no house.`, 'Add a house', act(() => T.addPart(i, 'house')));
+    if (!p.flag) say(false, `Team ${i + 1} has no flag.`, 'Add a flag', act(() => T.addPart(i, 'flag')));
+    if (T.wantsCrates() && !T.cratesNear(p)) say(false, `No crates fall near Team ${i + 1}.`, 'Add a crate zone', act(() => T.addPart(i, 'crates')));
+    if (It.padWaterWarning(p.pad.x, p.pad.z)) say(true, `Team ${i + 1} stands on water.`, 'Show it', see);
+  });
+  if (ed.s0.length > n) say(false, `Only the first ${n} teams play: this map has room for no more.`, 'Show the teams', () => go('teams'));
+  if (n > 2 && t.allies === 'sides' && ed.s0[0][T.SIDE] === ed.s0[1][T.SIDE]) say(true, 'Teams 1 and 2 are on the same side: with two players the battle would be over at once.', 'Change the sides', () => go('teams'));
+  const zones = It.items().filter(o => o.k === 'cz'), rules = store.msn && store.msn.model ? store.script().records.filter(r => r.t === 1) : [];
+  const run = ZC.scriptEffects(ed.s3, rules);
+  if (T.wantsCrates() && zones.length && zones.every(z => ed.zcfg[z.i] && !ZC.isOn(ed.zcfg[z.i], 0) && !ZC.isOn(ed.zcfg[z.i], 1)))
+    say(true, 'No crates fall anywhere: every zone is off.', 'Show the zones', () => go('crates'));
+  for (const z of zones) {
+    const row = ed.zcfg[z.i] || ZC.GAME_DEFAULT;
+    if ([0, 1].some(k => ZC.isOn(row, k) && row[8 + k] === 1 && row[4 + k] !== 0)) say(false, `${z.lbl}: only one crate can lie there, so a new one waits until it is picked up.`, 'Show it', show(z));
+    if (run.some(e => e.zone === z.i && e.starts && [0, 1].some(k => ZC.isOn(row, k) && row[4 + k] < 0))) say(false, `${z.lbl}: a rule starts it, but it has no time to stop at, so nothing falls.`, 'Show it', show(z));
+  }
+  const kinds = ST.vehiclePlaces();
+  if (kinds > ST.MAX_VEHICLES) say(true, `${kinds} kinds of vehicle and turret, those that crates build included: with more than ${ST.MAX_VEHICLES} the battle never starts.`, 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
+  for (const o of It.items()) if (o.k === 'tp' && o.entrance && !ed.s10[o.dest]) say(true, `${o.lbl} leads nowhere.`, 'Show it', show(o));
+  return out;
+}
+
+let open = false, list = [];
+export function render() {
+  if (!store.ed) return;
+  list = problems();
+  const bad = list.filter(p => p.bad).length, b = $('ready');
+  b.className = 'pill ' + (bad ? 'bad' : list.length ? 'warn' : 'good');
+  b.textContent = bad ? `${bad} to fix` : list.length ? `Ready, ${list.length} tip${list.length > 1 ? 's' : ''}` : '✓ Ready to play';
+  b.setAttribute('aria-expanded', open);
+  $('readypop').hidden = !open;
+  if (open) {
+    $('readypop').innerHTML = `<h3>${bad ? 'Fix these before you play' : list.length ? 'It can be played. You may want to look at:' : 'Nothing is missing. Save it and play.'}</h3>`
+      + list.map((p, i) => `<div class="prob${p.bad ? ' bad' : ''}"><span>${esc(p.text)}</span><button type="button" class="pill" data-p="${i}">${p.label}</button></div>`).join('');
+  }
+  steps();
+}
+
+// ---- your first map ----
+const seen = () => { try { return localStorage.tbGuide === 'done'; } catch (e) { return true; } };
+let startThings = {}, saved = false;
+const count = () => store.ed.inst.length + (store.ed.extra || []).length + store.ed.s10.length + store.ed.s6.records.length;
+function steps() {
+  const g = $('guide');
+  if (seen()) { g.hidden = true; return; }
+  if (startThings[store.entry] === undefined) startThings[store.entry] = count();
+  const n = T.count(), near = T.parts().slice(0, n).every(p => T.cratesNear(p));
+  const S = [
+    [n >= 2, 'Place the teams', 'At least two. Each comes with its house, flag and crates.', 'Add a team', 'team'],
+    [near && n > 0, 'Let crates fall near them', 'Click a crate zone on the map to choose how many and how often.', 'Crates', 'crates'],
+    [count() > startThings[store.entry], 'Put something on the map', 'Trees, turrets, tunnels: whatever makes it yours.', 'Things', 'things'],
+    [saved, 'Save and play', cfg.map && cfg.map.entry ? 'Then in the game: BATTLE SELECT, Maps.' : 'Then export it for the PC game, or build the ISO.', 'Save', 'save'],
+  ];
+  const now = S.findIndex(s => !s[0]);
+  g.hidden = false;
+  const h = `<header><h3>Your first map</h3><button type="button" class="round" data-g="close" aria-label="Close">✕</button></header><ol>${S.map((s, i) =>
+    `<li class="${s[0] ? 'done' : i === now ? 'now' : ''}"><i>${s[0] ? '✓' : i + 1}</i><div><b>${s[1]}</b>${i === now ? `<small>${s[2]}</small><button type="button" class="pill main" data-g="${s[4]}">${s[3]}</button>` : ''}</div></li>`).join('')}</ol>
+    ${now < 0 ? '<p>That’s a map. Change it, save it and play it as often as you like.</p>' : ''}`;
+  if (g.innerHTML !== h) g.innerHTML = h;
+}
+
+function help() {
+  const d = document.createElement('dialog'), mac = /Mac/.test(navigator.platform), k = t => `<kbd>${t}</kbd>`;
+  d.className = 'help';
+  const r = rows => '<table>' + rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('') + '</table>';
+  d.innerHTML = `<header><h2>How it works</h2><button type="button" class="round" aria-label="Close">✕</button></header>
+    <p>Choose at the left what you want to change. Click anything on the map to see its settings beside it, or drag it to move it.</p>
+    <h3>Moving around the map</h3>${r([
+    ['Turn and tilt it', 'Drag the disc at the bottom left, or the map with the right mouse button' + (mac ? '. On a trackpad: two fingers sideways' : '')],
+    ['Move over it', 'Drag the ground, or click the small map'],
+    ['Zoom', mac ? 'Mouse wheel, or two fingers up and down' : 'Mouse wheel'],
+    ['See all of it', 'Whole map, under the disc']])}
+    <h3>With the mouse</h3>${r([['Several things at once', 'Hold Shift and drag around them, or click them one by one'], ['Copy, delete', 'Right-click a thing'], ['Stop placing', 'Esc, right-click, or the Stop button']])}
+    <h3>With the keyboard</h3>${r([
+    [k(mac ? '⌘' : 'Ctrl') + ' ' + k('Z'), 'Undo' ], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('S'), 'Save'], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('D'), 'Duplicate'], [k('Delete'), 'Delete what is selected'],
+    [k('Q') + ' ' + k('E'), 'Turn the map'], [k('+') + ' ' + k('−'), 'Zoom'], [k('Arrows'), 'Move over the map'], [k('Space') + ' and drag', 'Move over the map while you paint or shape it'],
+    [k('T') + ' ' + k('C'), 'A team, a crate zone where the pointer is'], [k('H') + ' ' + k('P'), 'Shape, paint the ground']])}
+    <footer><button type="button" class="pill" data-again>Show “Your first map” again</button></footer>`;
+  document.body.append(d);
+  d.querySelector('.round').onclick = () => d.close();
+  d.querySelector('[data-again]').onclick = () => { try { delete localStorage.tbGuide; } catch (e) {} d.close(); render(); };
+  d.addEventListener('click', e => { if (e.target === d) d.close(); });
+  d.addEventListener('close', () => d.remove());
+  d.addEventListener('keydown', e => e.stopPropagation());
+  d.showModal();
+}
+
+export function wire(goTo) {
+  go = goTo;
+  $('help').onclick = help;
+  $('ready').onclick = () => { open = !open; render(); };
+  $('readypop').onclick = e => {
+    const b = e.target.closest('[data-p]');
+    if (b) { const p = list[+b.dataset.p]; open = false; p.fix(); render(); }
+  };
+  window.addEventListener('mousedown', e => { if (open && !e.target.closest('#readypop, #ready')) { open = false; render(); } }, true);
+  $('guide').onclick = e => {
+    const b = e.target.closest('[data-g]'), what = b && b.dataset.g;
+    if (what === 'close') { try { localStorage.tbGuide = 'done'; } catch (x) {} render(); } else if (what === 'team') { go('teams'); armTeam(); } else if (what === 'save') save();
+    else if (what) go(what);
+  };
+  store.onChange(what => {
+    if (what === 'saved') saved = true;
+    if (what !== 'log' && what !== 'spots' && what !== 'hm' && what !== 'pth' && !document.body.classList.contains('dragging')) render();
+  });
+}

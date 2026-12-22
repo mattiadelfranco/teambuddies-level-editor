@@ -2,260 +2,238 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Team Buddies — Map Editor</title>
+<title>Team Buddies map editor</title>
 <link rel="stylesheet" href="/editor.css">
 </head>
 <body>
 <header id="topbar">
-  <strong>Team Buddies</strong>
-  <select id="level"></select>
-  <div class="seg" id="viewseg">
-    <button id="v2d" class="on">2D</button><button id="v3d">3D</button>
-  </div>
-  <button id="q-kit" class="qbtn" title="Click, then click the map: a new team there (pad + base + flag), selected together so one drag moves it">➕ Team kit</button>
-  <button id="q-zone" class="qbtn" title="Click, then click the map: a crate zone there, ready to play (3 crates at the start, then one every 6 s); its settings are in the Inspector">📦 Crate zone</button>
+  <h1 id="mapname">Team Buddies</h1>
+  <select id="level" aria-label="Level"></select>
+  <span id="dirty" role="status"></span>
   <span class="grow"></span>
-  <span id="dirty"></span>
-  <button id="undo" title="Undo (⌘Z / Ctrl+Z)">↶</button>
-  <button id="redo" title="Redo (⇧⌘Z / Ctrl+Y)">↷</button>
-  <button id="save" class="accent">💾 Save level</button>
-  <button id="build">🔨 Build ISO</button>
-  <button id="export" title="Save this level as a .tbmap package for the PC port (no ISO, no engine patch)">📦 Export .tbmap</button>
+  <div class="seg" id="viewseg" role="group" aria-label="View">
+    <button id="v3d">3D</button><button id="v2d">From above</button>
+  </div>
+  <button id="undo" class="round" title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></svg></button>
+  <button id="redo" class="round" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h3"/></svg></button>
+  <button id="ready" class="pill" aria-expanded="false"></button>
+  <button id="build" class="pill">Build ISO</button>
+  <button id="export" class="pill" title="Make a .tbmap package of the saved level, for the PC game">Export .tbmap</button>
+  <button id="save" class="pill main">Save level</button>
+  <button id="help" class="round" title="How it works" aria-label="How it works"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.7-.9 1.4v.3M12 16.5v.1"/></svg></button>
 </header>
 
-<div id="subbar" style="display:none">
-  <div class="seg">
-    <button data-bm="raise" class="on" title="Raise (LMB; hold Alt to lower)">▲ Raise</button
-    ><button data-bm="lower" title="Lower">▼ Lower</button
-    ><button data-bm="flatten" title="Flatten to the height under the stroke start">▭ Flatten</button
-    ><button data-bm="smooth" title="Smooth">≈ Smooth</button
-    ><button data-bm="set" title="Set an exact height">= Set</button>
-  </div>
-  <label>Radius <input id="br-radius" type="range" min="1" max="8" step="0.5" value="3">
-    <span id="br-radiusv">3</span></label>
-  <label>Strength <input id="br-strength" type="range" min="1" max="16" value="4">
-    <span id="br-strengthv">4</span></label>
-  <label id="br-valrow" style="display:none">Height
-    <input id="br-value" type="number" value="0" step="4" style="width:60px"></label>
-  <label title="Vanilla terrain uses steps of 4 (= half a tile)">
-    <input id="br-snap" type="checkbox" checked> snap 4</label>
-  <span class="hint">4 units = ½ tile · new walls/cliffs? update the AI grid with the 🧭 tool</span>
-</div>
-
-<div id="subbar-ai" style="display:none">
-  <div class="seg">
-    <button data-am="block" class="on" title="Mark cells the AI must NOT enter (LMB; hold Alt to free)">⛔ Block</button
-    ><button data-am="free" title="Mark cells the AI may walk through (Alt = block)">✓ Free</button>
-  </div>
-  <label>Size <input id="ai-size" type="range" min="1" max="6" value="2">
-    <span id="ai-sizev">2</span></label>
-  <button id="ai-auto" title="Scan the heightmap and BLOCK every cell whose tile has a height step ≥ 10 (steep wall). Add-only: never frees vanilla blocks (water stays blocked).">⚡ Auto from slopes</button>
-  <span class="hint">red = AI can't walk (bit 16) · yellow = vanilla AI hints (untouched) ·
-    the PLAYER ignores this grid — only enemies/animals/AI buddies path with it</span>
-</div>
-
-<div id="subbar-tiles" style="display:none">
-  <div class="seg">
-    <button data-tm="paint" class="on" title="Paint with the selected tile (Alt = eyedropper)">🖌 Paint</button
-    ><button data-tm="fill" title="Drag a rectangle to fill (2D)">▧ Fill</button
-    ><button data-tm="clone" title="Alt-click sets the source, then paint to copy">⧉ Clone</button
-    ><button data-tm="pick" title="Eyedropper: read a tile into the stamp">⌖ Pick</button
-    ><button data-tm="shade" title="Darken the tile vertex colors (Alt = lighten) — baked shading, engine-native">◐ Shade</button
-    ><button data-tm="copy" title="Drag a rectangle to copy tiles + heights">⛶ Copy</button
-    ><button data-tm="paste" title="Click to paste the copied region (works across levels, 2D and 3D)">📋 Paste</button>
-  </div>
-  <label title="Shift pasted heights so the region's lowest point sits on the target terrain (snap 4). Unchecked = absolute heights.">
-    <input id="tl-rel" type="checkbox" checked> relative heights</label>
-  <label>Size <input id="tl-size" type="range" min="1" max="4" value="1">
-    <span id="tl-sizev">1</span></label>
-  <button id="tl-rot" title="Rotate the stamp 90°">⟳</button>
-  <button id="tl-mir" title="Mirror the stamp">⇋</button>
-  <canvas id="tl-stamp" width="64" height="64" title="current stamp"></canvas>
-  <span class="hint">pick tiles in the Palette tab · ⚡ dots = animated tiles (repainting removes their animation)</span>
-</div>
-
 <div id="body">
-  <nav id="tools">
-    <button id="t_select" class="tool on" title="Select / move (V)">◇</button>
-    <button id="t_height" class="tool" title="Sculpt heights (H)">▲</button>
-    <button id="t_tiles" class="tool" title="Paint tiles (T)">▦</button>
-    <button id="t_ai" class="tool" title="AI walk grid (A) — where the computer can walk">🧭</button>
+  <nav id="rail" aria-label="What to edit">
+    <button class="nav" data-go="teams"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.5 2.6-5.6 6-5.6s6 2.1 6 5.6M16 5.2a3.2 3.2 0 0 1 0 5.8M17.5 14c2.2.8 3.5 2.6 3.5 5"/></svg>Teams</button>
+    <button class="nav" data-go="crates"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 4l16 16M20 4L4 20"/></svg>Crates</button>
+    <button class="nav" data-go="things"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-6M12 15c-4 0-6-2.4-6-5.2C6 6 9 3 12 3s6 3 6 6.8C18 12.6 16 15 12 15z"/></svg>Things</button>
+    <button class="nav" data-go="ground"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19l6.5-11 4.5 7 2.5-4L22 19z"/></svg>Ground</button>
+    <button class="nav" data-go="rules"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4.5h12l-3 4 3 4H6"/></svg>Rules</button>
+    <span class="grow"></span>
+    <button class="nav" data-go="info"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.1"/></svg>Map info</button>
+    <button class="nav" data-go="advanced"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Advanced</button>
   </nav>
+
+  <aside id="panel">
+    <section id="sec-teams" class="sec">
+      <h2>Teams</h2>
+      <p class="lead">Where each team starts and stacks its crates.</p>
+      <div id="lv-teamlist"></div>
+      <div id="lv-allies" class="box">
+        <h3>Alliances <span class="hint">story mission</span></h3>
+        <p class="hint">Each row says how that team treats the others: E enemy, A ally, – neutral. T1 is you. An alliance
+          needs both teams set to A.</p>
+        <div id="lv-almx"></div>
+      </div>
+    </section>
+
+    <section id="sec-crates" class="sec">
+      <h2>Crates</h2>
+      <p class="lead">They fall from the sky. Teams stack them to build weapons, buddies and vehicles.</p>
+      <div id="cr-zones"></div>
+      <div class="box">
+        <h3>What they build</h3>
+        <div id="tab-recipes"></div>
+      </div>
+      <div id="cr-extras"></div>
+    </section>
+
+    <section id="sec-things" class="sec">
+      <h2>Things</h2>
+      <p class="lead">Pick one, then click the map to put it there.</p>
+      <input id="cat-search" type="search" placeholder="Search" aria-label="Search things">
+      <div id="cat-chips" class="chips" role="group" aria-label="Kind of thing"></div>
+      <div id="cat-list"></div>
+      <p id="cat-none" class="hint" hidden>Nothing here has that name.</p>
+    </section>
+
+    <section id="sec-ground" class="sec">
+      <h2>Ground</h2>
+      <p class="lead" id="gr-lead"></p>
+      <div class="seg wide" id="gr-tool" role="group" aria-label="What to change">
+        <button data-tool="height">Shape</button><button data-tool="tiles">Paint</button>
+      </div>
+      <div id="gr-shape">
+        <div class="box">
+          <div class="chips" id="br-modes">
+            <button data-bm="raise" class="on">Raise</button>
+            <button data-bm="lower">Lower</button>
+            <button data-bm="flatten" title="Makes everything as high as where the drag starts">Flatten</button>
+            <button data-bm="smooth">Smooth</button>
+            <button data-bm="set">Set a height</button>
+          </div>
+          <label class="slide">Size <input id="br-radius" type="range" min="1" max="8" step="0.5" value="3"><output id="br-radiusv">3</output></label>
+          <label class="slide">Strength <input id="br-strength" type="range" min="1" max="16" value="4"><output id="br-strengthv">4</output></label>
+          <div class="field" id="br-valrow" hidden><label for="br-value">Height</label><input id="br-value" type="number" value="0" step="4"></div>
+          <label class="tick"><input id="br-snap" type="checkbox" checked> Keep to half-tile steps, like the game's maps</label>
+          <label class="tick"><input id="ly-hm" type="checkbox"> Colour the map by height</label>
+        </div>
+        <p class="hint">Made a wall or a cliff? <button class="link" data-go="advanced">Tell the computer players</button> they can't walk there.</p>
+      </div>
+      <div id="gr-paint">
+        <div class="box">
+          <div class="chips" id="tl-modes">
+            <button data-tm="paint" class="on" title="Hold Alt to pick a tile from the map">Brush</button>
+            <button data-tm="fill">Fill an area</button>
+            <button data-tm="pick">Pick from map</button>
+            <button data-tm="clone" title="Alt + click chooses another place to copy from">Copy as you paint</button>
+            <button data-tm="shade" title="Hold Alt to lighten">Darken</button>
+            <button data-tm="copy">Copy an area</button>
+            <button data-tm="paste">Paste it</button>
+          </div>
+          <p class="hint" id="tl-how"></p>
+          <label class="slide">Size <input id="tl-size" type="range" min="1" max="4" value="1"><output id="tl-sizev">1</output></label>
+          <label class="tick" id="tl-relrow" hidden><input id="tl-rel" type="checkbox" checked> Fit the copy to the height of the ground there</label>
+        </div>
+        <h3>This map's tiles</h3>
+        <canvas id="pl-atlas" width="512" height="128"></canvas>
+        <div class="line">
+          <canvas id="pl-stamp" width="48" height="48" title="The tile you paint with"></canvas>
+          <button id="pl-rot" class="pill">Turn</button>
+          <button id="pl-mir" class="pill">Flip</button>
+        </div>
+        <details>
+          <summary>Tiles from other maps</summary>
+          <p class="hint">A map can only show its own tiles, so the new one takes the place of one of yours. This can't be undone.</p>
+          <select id="im-level" aria-label="Map to take a tile from"></select>
+          <canvas id="im-atlas" width="512" height="128" style="display:none"></canvas>
+          <div class="line" id="im-ctl" style="display:none">
+            <canvas id="im-prev" width="64" height="64"></canvas>
+            <button id="im-go" class="pill" disabled>Take this tile…</button>
+          </div>
+          <div class="field"><label for="im-clut">Colours of that tile</label><select id="im-clut"><option value="-1">automatic</option></select></div>
+        </details>
+        <details>
+          <summary>Colours of the tile</summary>
+          <p class="hint">Automatic uses the colours this map gives the tile most often.</p>
+          <div class="field"><label for="pl-clut">Colour set</label><select id="pl-clut"><option value="-1">automatic</option></select></div>
+          <div id="pl-info" class="hint"></div>
+        </details>
+      </div>
+      <div class="box">
+        <h3>Make the map smaller</h3>
+        <p class="hint">Draw the part to keep. What stands outside is taken away; teams and crate zones come inside.</p>
+        <button id="pa-draw" class="pill">Draw the part to keep</button> <span id="pa-size" class="hint"></span>
+        <div id="pa-more" hidden>
+          <div class="field"><label for="pa-border">Around it</label><select id="pa-border"><option value="pit">a pit</option><option value="wall">a wall</option></select></div>
+          <label class="tick"><input type="checkbox" id="pa-centre"> Move it to the middle of the map</label>
+          <button id="pa-apply" class="pill danger" disabled>Cut away the rest</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-rules" class="sec">
+      <h2>Rules</h2>
+      <p class="lead">How a battle on this map is won, and what happens during it.</p>
+      <div id="ru-battles" class="box"></div>
+      <div id="lv-msbattle"></div>
+      <div id="lv-msrec"></div>
+    </section>
+
+    <section id="sec-info" class="sec">
+      <h2>Map info</h2>
+      <p class="lead">What players see before the battle.</p>
+      <div id="in-form"></div>
+    </section>
+
+    <section id="sec-advanced" class="sec">
+      <h2>Advanced</h2>
+      <p class="lead">A map works without touching any of this.</p>
+      <div class="box">
+        <h3>Where computer players can walk</h3>
+        <p class="hint">Only the computer's buddies and animals follow this. People can still go everywhere.</p>
+        <button id="ai-open" class="pill">Show and change it</button>
+        <div id="ai-tools" hidden>
+          <div class="chips">
+            <button data-am="block" class="on">Block</button><button data-am="free">Free</button>
+          </div>
+          <label class="slide">Size <input id="ai-size" type="range" min="1" max="6" value="2"><output id="ai-sizev">2</output></label>
+          <button id="ai-auto" class="pill" title="Never frees a place, so water stays blocked">Block every steep slope</button>
+          <p class="hint">Drag on the map. Red: they can't walk there. Yellow: hints of the original map, left as they are.</p>
+        </div>
+      </div>
+      <div class="box">
+        <h3>Places the game uses</h3>
+        <p class="hint">Tick one to see it on the map.</p>
+        <div id="ly-secs"></div>
+      </div>
+      <div class="box">
+        <h3>View</h3>
+        <label class="tick"><input type="checkbox" id="ly-ground" checked> Ground pictures</label>
+        <label class="tick"><input type="checkbox" id="ly-obj" checked> Objects</label>
+        <label class="tick"><input type="checkbox" id="ly-coords"> Show coordinates; a click on empty ground copies them</label>
+        <div id="ly-2d">
+          <label class="tick"><input type="checkbox" id="ly-mx"> From above: mirror left and right</label>
+          <label class="tick"><input type="checkbox" id="ly-my" checked> From above: the way up the game has it</label>
+          <div class="field"><label for="ly-rot">From above: turn by</label>
+            <select id="ly-rot"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>
+        </div>
+      </div>
+    </section>
+  </aside>
 
   <main id="viewport">
     <canvas id="cv2d" width="1024" height="1024"></canvas>
     <canvas id="cv3d"></canvas>
+    <div id="tags" aria-hidden="true"></div>
+    <img id="ghost" alt="" hidden>
     <div id="tip"></div>
-    <div id="placebar" style="display:none">
-      <span id="placebar-txt"></span>
-      <button id="placebar-stop">✕ stop placing</button>
+    <div id="showing"><span></span> <button class="link" id="show-all" aria-pressed="false">Show everything</button></div>
+    <div id="placebar" role="status" hidden>
+      <span id="placebar-img"></span>
+      <div class="pb-text">
+        <b id="placebar-txt"></b>
+        <span id="placebar-how"></span>
+        <label class="tick" id="placebar-keep"><input type="checkbox"> Keep placing more</label>
+      </div>
+      <div id="placebar-team" role="group" aria-label="Team"></div>
+      <button id="placebar-stop" class="pill main"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Stop <kbd>Esc</kbd></button>
     </div>
-    <canvas id="minimap" width="160" height="160" title="Minimap — click to move the camera"></canvas>
-    <div id="nav3d">Drag the ground: move · Right-drag: turn · Wheel: zoom · Double-click: go there · Right-click a marker: its menu ·
-      Arrows: move, Q / E: turn, + / −: zoom · Shift+drag: select several</div>
+    <section id="card" aria-label="Settings of what is selected" hidden></section>
+    <svg id="card-arrow" width="16" height="22" hidden aria-hidden="true"><path d="M16 0L1 11l15 11z"/></svg>
+    <div id="nav3d" role="group" aria-label="Move around the map">
+      <div id="orbit" tabindex="0" role="slider" aria-label="Turn and tilt the view" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" title="Drag to turn and tilt the view">
+        <svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true"><circle class="or-rim" cx="42" cy="42" r="40"/><g id="orbit-turn"><rect class="or-map" x="24" y="24" width="36" height="36" rx="4"/><path class="or-n" d="M42 5l6 11H36z"/></g><path class="or-hint" d="M12 34a31 31 0 0 0 0 16M72 34a31 31 0 0 1 0 16"/></svg>
+      </div>
+      <span id="orbit-say">Drag to turn</span>
+      <div class="nv-row">
+        <button id="nv-left" title="Turn left (Q)" aria-label="Turn left"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v5h5M4.6 10a8 8 0 1 1-.4 5"/></svg></button>
+        <button id="nv-right" title="Turn right (E)" aria-label="Turn right"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5M19.4 10a8 8 0 1 0 .4 5"/></svg></button>
+      </div>
+      <div class="nv-row">
+        <button id="nv-out" title="Zoom out (−)" aria-label="Zoom out"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button id="nv-in" title="Zoom in (+)" aria-label="Zoom in"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      </div>
+      <button id="nv-home" title="The whole map, as the game shows it">Whole map</button>
+    </div>
+    <canvas id="minimap" width="160" height="160" title="Click to go there"></canvas>
+    <section id="guide" aria-label="Your first map" hidden></section>
+    <div id="readypop" hidden></div>
+    <div id="toast" role="status" hidden><span></span><button class="link" id="toast-undo" hidden>Undo</button><button class="round" id="toast-x" aria-label="Close"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="st-pos" hidden></div>
   </main>
-
-  <aside id="panel">
-    <div id="tabs">
-      <button data-tab="inspector" class="on">Inspector</button>
-      <button data-tab="catalog">Catalog</button>
-      <button data-tab="palette">Palette</button>
-      <button data-tab="recipes" title="What each pile of crates turns into">Recipes</button>
-      <button data-tab="level">Level</button>
-      <button data-tab="layers">Layers</button>
-    </div>
-
-    <section id="tab-palette" class="tab">
-      <h3>Texture atlas</h3>
-      <div class="row">
-        <label>CLUT</label>
-        <select id="pl-clut"><option value="-1">auto (per cell)</option></select>
-      </div>
-      <canvas id="pl-atlas" width="512" height="128"></canvas>
-      <div class="hint">Click a cell to select it. The 64×64 cells are the
-        game's own tile art; “auto” uses the CLUT this level pairs with the
-        cell most often.</div>
-      <div class="row">
-        <label>Stamp</label><canvas id="pl-stamp" width="48" height="48"></canvas>
-        <button id="pl-rot" title="Rotate 90°">⟳</button>
-        <button id="pl-mir" title="Mirror">⇋</button>
-        <span id="pl-info" class="hint"></span>
-      </div>
-
-      <h3>Import from another level</h3>
-      <div class="row">
-        <label>Level</label>
-        <select id="im-level"><option value="">— choose a level —</option></select>
-      </div>
-      <canvas id="im-atlas" width="512" height="128" style="display:none"></canvas>
-      <div class="row" id="im-ctl" style="display:none">
-        <label>CLUT</label>
-        <select id="im-clut"><option value="-1">auto (per cell)</option></select>
-        <canvas id="im-prev" width="64" height="64"></canvas>
-        <button id="im-go" disabled>Import…</button>
-      </div>
-      <div class="hint">Every level can only draw its own atlas, so this copies
-        the cell's pixels + CLUT into this level's TIM (mod), then you paint
-        with it. Free cells are rare — overwriting a used cell asks first.</div>
-    </section>
-
-    <section id="tab-inspector" class="tab on">
-      <div id="ins-empty" class="hint">Nothing selected — click a marker in the
-        viewport. Several at once: drag a rectangle from empty ground (2D; Shift+drag in 3D), Shift+click adds or
-        takes one out; right-click one for its menu (Delete, Duplicate...). B / C: a team kit / a crate zone where the pointer is. Click empty ground to copy its coordinates.</div>
-      <div id="ins-body" style="display:none">
-        <h3 id="ins-title"></h3>
-        <div id="ins-pos" class="hint"></div>
-        <div id="ins-fields"></div>
-        <div class="row">
-          <button id="ins-dup">Duplicate</button>
-          <button id="ins-del" class="danger">Delete</button>
-        </div>
-        <div id="ins-note" class="hint"></div>
-      </div>
-    </section>
-
-    <section id="tab-catalog" class="tab">
-      <input id="cat-search" type="text" placeholder="🔍 Search objects…" style="width:100%">
-      <div class="hint">Click an item, then click the map (2D or 3D) to place
-        it. Esc cancels.</div>
-      <h3>Structure</h3>
-      <div class="row">
-        <button id="cat-addteam" title="New s0 pad + cloned base + flag (B: a kit where the pointer is; right-click on the ground too). The effective team count is capped by the mission config (Level tab).">➕ Team</button>
-        <button id="cat-addtp" title="New teleport pair (entrance + linked exit)">🌀 Teleport pair</button>
-        <button id="cat-addzone" title="New zone where crates fall. C: a ready one where the pointer is; right-click on the ground too">📦 Crate zone</button>
-        <button id="cat-defenses" title="Two turrets of the armed type (or Gatling Auto) around every base, owner's team">🛡 Defenses</button>
-      </div>
-      <h3>Units (s6) — team <select id="cat-s6team">
-          <option value="0">1</option><option value="1">2</option>
-          <option value="2">3</option><option value="3">4</option></select></h3>
-      <div id="cat-units" class="grid-cat"></div>
-      <h3>Level objects (instances)</h3>
-      <div id="cat-models" class="grid-cat"></div>
-      <h3>Turrets &amp; vehicles — team <select id="cat-trteam">
-          <option value="0">auto</option><option value="1">1 (P1)</option>
-          <option value="2">2</option><option value="3">3</option>
-          <option value="4">4</option></select></h3>
-      <div id="cat-statics" class="grid-cat"></div>
-      <h3>Import from another level</h3>
-      <div class="row"><select id="cat-implvl"></select></div>
-      <div id="cat-imports" class="grid-cat"></div>
-      <div class="hint">Placing one adds its model and textures to THIS
-        level's MDL/TIM on save (the archive grows and gets relocated in the
-        DAT — already proven in game). Imported textures keep their original
-        VRAM slots: check in game for visual conflicts.</div>
-      <div id="cat-note" class="hint"></div>
-    </section>
-
-    <section id="tab-recipes" class="tab"></section>
-
-    <section id="tab-level" class="tab">
-      <div id="lv-teamlist"></div>
-      <h3>Play area <span class="hint">make the map smaller</span></h3>
-      <div class="hint">Drag a rectangle on the 2D map: the part you keep. Around it the ground drops into a pit (or
-        rises into a wall), what stands there is taken away and the pads, bases and crate zones come inside. The map stays 64 x 64 tiles
-        (the game's size); Save map makes the walls so nobody can leave.</div>
-      <div class="row">
-        <button id="pa-draw">▭ Draw the play area</button>
-        <span id="pa-size" class="hint"></span>
-      </div>
-      <div class="row">
-        <label>Around it</label>
-        <select id="pa-border"><option value="pit">a pit</option><option value="wall">a wall</option></select>
-        <label class="xchk"><input type="checkbox" id="pa-centre"> move it to the middle</label>
-      </div>
-      <div class="row"><button id="pa-apply" class="danger" disabled>✂ Cut away the rest</button></div>
-      <div id="lv-allies">
-        <h3>Alliances <span class="hint">(story mission)</span></h3>
-        <div id="lv-almx"></div>
-        <div class="hint">Row = how that team treats the column team: E = enemy,
-          A = ally, – = neutral. A team with no explicit relations is the enemy of everyone. T1 = you. Relations are one-way:
-          set both directions for a true alliance.</div>
-      </div>
-      <h3>Mission script <span class="hint">the rules of the battle</span></h3>
-      <div class="hint">Who wins, who loses and what happens meanwhile. Point at an
-        <span class="ms-spot">orange name</span> to see it on the 2D map; click it, then the map, to move it. A rule takes
-        the object nearest its place, so check here after moving or deleting objects.</div>
-      <div id="lv-msbattle" class="row"></div>
-      <div id="lv-msrec"></div>
-    </section>
-
-    <section id="tab-layers" class="tab">
-      <h3>View (2D)</h3>
-      <label><input type="checkbox" id="ly-mx"> Mirror X</label>
-      <label><input type="checkbox" id="ly-my" checked> Mirror Y (game view)</label>
-      <div class="row"><label>Rotate</label>
-        <select id="ly-rot"><option value="0">0°</option><option value="90">90°</option>
-        <option value="180">180°</option><option value="270">270°</option></select>
-      </div>
-      <div class="hint" id="ly-3dhint" style="display:none">In 3D these are
-        camera controls: use ⟲ ⟳ or drag to orbit. “Game view” points the
-        camera like the in-game one.</div>
-      <div class="row" id="ly-camrow" style="display:none">
-        <button id="ly-rotl">⟲</button><button id="ly-rotr">⟳</button>
-        <button id="ly-gamecam">Game view</button>
-      </div>
-      <h3>Layers</h3>
-      <label><input type="checkbox" id="ly-ground" checked> Ground texture</label>
-      <label><input type="checkbox" id="ly-hm"> Heightmap</label>
-      <label title="The grid the ENGINE'S AI uses to path (enemies, animals, AI buddies). Red = blocked cells (bit 16) — edit with the 🧭 tool; yellow = vanilla AI hints (encoding unknown, never touched). The player ignores this grid.">
-        <input type="checkbox" id="ly-pth"> AI walk grid (PTH)</label>
-      <label><input type="checkbox" id="ly-obj" checked> Objects (PND)</label>
-      <h3>What's on this map</h3>
-      <div class="hint">Ticked = shown on the map. Point at a row to see only that. Click a marker on the map, then Inspector, to change it.</div>
-      <div id="ly-secs"></div>
-      <h3>Objects in level</h3>
-      <div id="ly-legend"></div>
-    </section>
-  </aside>
 </div>
-
-<footer id="status">
-  <span id="st-pos"></span>
-  <span id="st-sel"></span>
-  <span class="grow"></span>
-  <span id="st-log"></span>
-</footer>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

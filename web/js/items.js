@@ -5,7 +5,8 @@
 //   instances AND extra list: canvas (x, 512 - z)   [z mirrored, x not]
 //   s0 / s6 raw values:       world units -> canvas (raw_x/... via tile*8)
 import { store, tos16, snapOdd } from './store.js';
-import { recordName, newRecord, defaultProfile } from './statics.js';
+import { recordName, newRecord, defaultProfile, title } from './statics.js';
+import { modelName, placeNames, unitName } from './names.js';
 import { COLORS, addPart, cratesNear, joinSide, parts as teamParts, wantsCrates } from './teams.js';
 
 const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
@@ -14,7 +15,6 @@ export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 
 // the markers that are one point of a list in store.ed.pts, and that list
 const LIST = { fs: 's1', hw: 's2', pu: 's12', fp: 's14', hp: 's15' };
 const COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff', wp: '#ff6bd6' };
-export const kindOf = sec => Object.keys(SECTION).find(k => SECTION[k] === sec);
 const WP = 1000;         // a waypoint's index: route * WP + its place in the route
 export const wpAt = i => [Math.floor(i / WP), i % WP];
 
@@ -27,25 +27,27 @@ export function items() {
     // the record's x, z are the CORNER of the pad's one-tile square (GAME 800E2F24: [x, x + 512) x [z, z + 512), its
     // centre x + 256; the file's w, h are replaced by 512): the marker sits at the centre, half a tile on
     k: 's0', i, x: t2w(p[0]) + 4, z: t2w(p[1]) + 4,
-    lbl: `team ${i + 1}'s pad`, col: COLORS[i % 4],
+    lbl: `Team ${i + 1}`, col: COLORS[i % COLORS.length],
   }));
+  const places = placeNames(st.s3);
   st.s3.forEach((p, i) => out.push({
-    k: 'cz', i, x: p[0] * 8, z: p[1] * 8,
-    lbl: 'crate drop zone ' + (i + 1), col: '#ff9f1a',
+    k: 'cz', i, x: p[0] * 8, z: p[1] * 8, place: places[i],
+    lbl: 'Crate zone, ' + places[i].toLowerCase(), col: '#ff9f1a',
   }));
+  const tunnel = tunnelNames(st.s10);
   // teleport zones (s10): rect stored in HALF-tiles -> canvas world = v*4
   st.s10.forEach((r, i) => {
     const entrance = !!(r[1] & 0x100);
     out.push({
       k: 'tp', i, x: (r[2] + r[4]) * 2, z: (r[3] + r[5]) * 2,
       w: (r[4] - r[2]) * 4, h: (r[5] - r[3]) * 4, dest: r[0], entrance,
-      lbl: `teleport ${i} ${entrance ? '→ ' + r[0] : '(exit)'}`,
+      lbl: tunnel[i],
       col: entrance ? '#c56cf0' : '#7f8fa6',
     });
   });
   st.s6.records.forEach((r, i) => out.push({
     k: 's6', i, x: t2w(r[3]), z: t2w(r[4]),
-    lbl: (cat.s6Names[r[0]] || 'type ' + r[0]) + ' (team ' + (r[1] + 1) + ')',
+    lbl: unitName(cat.s6Names[r[0]]),
     col: '#f9ca24',
   }));
   if (st.extra) st.extra.forEach((r, i) => out.push({
@@ -57,16 +59,32 @@ export function items() {
   }));
   st.pts.s16.forEach((r, ri) => r.pts.forEach((p, j) => out.push({
     k: 'wp', i: ri * WP + j, x: t2w(p[0]), z: t2w(p[1]), col: COL.wp, small: true,
-    lbl: `route ${ri + 1}, point ${j + 1} of ${r.pts.length}`,
+    lbl: `Route ${ri + 1}, point ${j + 1} of ${r.pts.length}`,
   })));
   st.inst.forEach((r, i) => out.push({
     k: 'in', i, x: r[1], z: 512 - r[3], alt: r[2], rot: r[5], m: r[0],
-    lbl: l.models[r[0]] || '#' + r[0], col: '#a29bfe', small: true,
+    raw: l.models[r[0]] || '', lbl: modelName(l.models[r[0]]), col: '#a29bfe', small: true,
   }));
   return out;
 }
 
-// the items the panel (Layers tab) has on the map now: what the views draw and pick (models: with the objects' ones,
+// "Tunnel 1, way in" and "way out": the two ends that lead to each other share a number
+export function tunnelNames(s10) {
+  const group = s10.map(() => 0);
+  let n = 0;
+  s10.forEach((r, i) => {
+    if (!(r[1] & 0x100) || group[i]) return;
+    const to = s10[r[0]] && r[0] !== i ? r[0] : -1;
+    group[i] = (to >= 0 && group[to]) || ++n;
+    if (to >= 0) group[to] = group[i];
+  });
+  return s10.map((r, i) => {
+    const both = r[1] & 0x100 && s10[r[0]] && s10[r[0]][1] & 0x100 && s10[r[0]][0] === i;
+    return group[i] ? `Tunnel ${group[i]}, ${both ? 'both ways' : r[1] & 0x100 ? 'way in' : 'way out'}` : 'Way out of no tunnel';
+  });
+}
+
+// the items the section open (ui.js) has on the map now: what the views draw and pick (models: with the objects' ones,
 // also while a row of the panel shows its own list alone)
 export function shown(models = false) {
   const v = store.view;
@@ -77,23 +95,23 @@ export function shown(models = false) {
   });
 }
 
-const toy = id => (store.cat.toyNames || {})[id] || 'toy ' + id;
+const toy = id => title((store.cat.toyNames || {})[id] || 'toy ' + id);
 
 // a hidden crate's weapon, by the record's choice 0-9 (ENG FUN_80071650): the map's own two, or a crate recipe's
 const RECIPE = [null, null, [0, 0], [1, 0], [3, 0], [0, 1], [1, 1], [3, 1], [5, 0], [5, 1]];
 export function hiddenWeapon(which) {
   if (which < 2) {
     const own = ((store.cat.mapWeapons || {})[store.mission()] || [])[which];
-    return own === null || own === undefined ? null : `${toy(own)} (this map's own)`;
+    return own === null || own === undefined ? null : `${toy(own)}`;
   }
   const [r, mega] = RECIPE[which] || [0, 0];
   const pair = store.ed.crates && store.ed.crates[r];   // without its own recipes, whoever starts the battle picks them
-  return `${mega ? 'mega ' : ''}crate ${r + 1}` + (pair ? `: ${toy(pair[mega])}` : '');
+  return pair ? toy(pair[mega]) : `What ${['1 crate builds', '2 crates side by side build', '2 stacked crates build', '4 flat crates build', '4 crates as a wall build', '8 crates build'][r]}${mega ? ', blue' : ''}`;
 }
 export const HIDDEN_CHOICES = RECIPE.length;
 
 export function powerupText(t) {
-  if (!t) return 'nothing drops here yet';
+  if (!t) return 'nothing yet';
   const what = t.items.length > 1 ? `one of ${t.items.length} items` : toy(t.items[0]);
   return t.once ? `${what}, once after ${t.start} s` : `${what}, every ${t.every + PERIOD} s`;
 }
@@ -102,10 +120,10 @@ export const PERIOD = 16;
 
 function pointLabel(k, i) {
   const p = store.ed.pts;
-  if (k === 'fs') return 'finale spot ' + (i + 1);
-  if (k === 'hw') return 'hidden weapon: ' + (hiddenWeapon(p.s2[i][2]) || 'none set for this map');
-  if (k === 'pu') return 'power-up: ' + powerupText(p.timers[i]);
-  return (k === 'fp' ? 'forward post ' : 'home post ') + (i + 1);
+  if (k === 'fs') return 'Ending spot ' + (i + 1);
+  if (k === 'hw') return 'Hidden weapon: ' + (hiddenWeapon(p.s2[i][2]) || 'not chosen');
+  if (k === 'pu') return 'Power-up: ' + powerupText(p.timers[i]);
+  return (k === 'fp' ? 'Forward post ' : 'Home post ') + (i + 1);
 }
 
 // move an item to canvas world (wx, wz); mutates store.ed (call via store.apply)
@@ -189,9 +207,7 @@ export function padWaterWarning(wx, wz) {
     if (l.animWater.includes(t)) hits.push([cx + i, cz + j]);
   }
   return hits.length
-    ? `⚠ this pad covers ${hits.length} WATER tile(s) (e.g. ${hits[0][0]},${hits[0][1]}): `
-      + 'saving repaints them and removes their water animation — the pool goes '
-      + 'invisible but the ground still behaves like liquid and kills you. Move the pad onto dry land.'
+    ? 'This team stands on water. The water would stop being drawn but still kill whoever walks there: move the team onto dry land.'
     : '';
 }
 
@@ -223,13 +239,14 @@ export function countSides() {
 
 // ---- the lists of points (store.ed.pts) ----
 export const MOST = { fs: 32, hw: 32, pu: 32, fp: 64, hp: 64 };   // tools/tb_pld.py POINTS
+export const ONE = { fs: 'an ending spot', hw: 'a hidden weapon', pu: 'a power-up', fp: 'a forward post', hp: 'a home post' };
 export const MAX_ROUTES = 10, MAX_WAYPOINTS = 128;
 const POWERUP = { once: false, every: 14, start: 10, end: 0, items: [66] };   // a drop every 30 s, first after 10
 
 // a point of kind k at canvas world (wx, wz); an error text when it can't be
 export function addPoint(k, wx, wz) {
   const p = store.ed.pts, list = p[LIST[k]];
-  if (list.length >= MOST[k]) return `at most ${MOST[k]} of these on a map`;
+  if (list.length >= MOST[k]) return `A map has room for ${MOST[k]} of these.`;
   const at = [w2raw(wx), w2raw(wz)];
   if (k === 'hw') at.push(2);
   list.push(at);
@@ -243,11 +260,11 @@ export function addPoint(k, wx, wz) {
 export function addWaypoint(r, wx, wz) {
   const rs = store.ed.pts.s16;
   if (r < 0) {
-    if (rs.length >= MAX_ROUTES) return `the game has room for ${MAX_ROUTES} routes`;
+    if (rs.length >= MAX_ROUTES) return `A map has room for ${MAX_ROUTES} routes.`;
     rs.push({ loop: true, pts: [] });
     r = rs.length - 1;
   }
-  if (rs[r].pts.length >= MAX_WAYPOINTS) return `at most ${MAX_WAYPOINTS} points in a route`;
+  if (rs[r].pts.length >= MAX_WAYPOINTS) return `A route has room for ${MAX_WAYPOINTS} points.`;
   rs[r].pts.push([w2raw(wx), w2raw(wz)]);
   store.sel = { k: 'wp', i: r * WP + rs[r].pts.length - 1 };
   store.group = [];
@@ -405,13 +422,13 @@ export function deleteSel() {
   else if (sel.k === 'tr') st.extra.splice(sel.i, 1);
   else if (sel.k === 'in') st.inst.splice(sel.i, 1);
   else if (sel.k === 'cz') {
-    if (st.s3.length <= 1) return 'A level needs at least one crate zone.';
+    if (st.s3.length <= 1) return 'A map needs at least one crate zone.';
     st.s3.splice(sel.i, 1); st.zcfg.splice(sel.i, 1); st.zcfgTouched = true;
   } else if (sel.k === 's0') {
-    if (st.s0.length <= 1) return 'A level needs at least one pad/spawn.';
+    if (st.s0.length <= 1) return 'A map needs at least one team.';
     st.s0.splice(sel.i, 1);
   } else if (LIST[sel.k]) {
-    if (sel.k === 'fs' && st.pts.s1.length <= 1) return 'A level needs at least one finale spot.';
+    if (sel.k === 'fs' && st.pts.s1.length <= 1) return 'A map needs at least one ending spot.';
     st.pts[LIST[sel.k]].splice(sel.i, 1);
     if (sel.k === 'pu') { st.pts.timers.splice(sel.i, 1); st.pts.timersTouched = true; }
   } else if (sel.k === 'wp') {
@@ -507,8 +524,8 @@ export function deleteSelection() {
   const tps = new Set(list.filter(s => s.k === 'tp').map(s => s.i));
   const rest = list.filter(s => s.k !== 'tp').sort((a, b) => b.i - a.i);
   for (const s of rest) {
-    if (s.k === 's0' && st.s0.length <= 1) { notes.push('A level needs at least one pad/spawn: one is kept.'); continue; }
-    if (s.k === 'cz' && st.s3.length <= 1) { notes.push('A level needs at least one crate zone: one is kept.'); continue; }
+    if (s.k === 's0' && st.s0.length <= 1) { notes.push('A map needs at least one team: one is kept.'); continue; }
+    if (s.k === 'cz' && st.s3.length <= 1) { notes.push('A map needs at least one crate zone: one is kept.'); continue; }
     store.sel = { k: s.k, i: s.i };
     const e = deleteSel();
     if (e) notes.push(e);

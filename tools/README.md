@@ -47,15 +47,19 @@ applies edits:
   using each cell, animated-frame cells)
 - `POST /api/import_cell` — copies one 64×64 atlas cell (pixels + CLUT) from
   another level's TIM into this level's modded TIM ("Import from another
-  level" in the Palette tab; the CLUT is reused if byte-identical, else
+  level" in the Ground section (Paint); the CLUT is reused if byte-identical, else
   appended — a level can only draw its own atlas, so cross-level art must be
   baked in first)
 
 The app has synchronized **2D and 3D views** sharing one state store: real
 level geometry (heightmap terrain + textured LOD models), orbit camera, exact
-world-coordinate picking (click the ground to copy tile coordinates), and the
-same editing operations in both views. Layer toggles (ground texture,
-heightmap, AI paths, objects, PLD sections) work in 2D and 3D.
+world-coordinate picking (Advanced, Show coordinates: a click on the ground copies
+them), and the same editing operations in both views.
+
+The page: `ui.js` is the sections and the bars, `card.js` the settings beside what is
+selected, `placing.js` the placing of something new, `stage.js` what both views share
+(`view3d.js`, `view2d.js`), `labels.js` the names on the map, `guide.js` the first map's
+steps and the check of what is missing.
 
 ## tb_tbmap.py — export a level for the PC port
 

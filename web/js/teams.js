@@ -11,7 +11,7 @@ import { store } from './store.js';
 import * as It from './items.js';
 
 export const WAS = 4, SIDE = 5;
-export const COLORS = ['#ff5a5f', '#4c9bff', '#37c978', '#f2b33d'];
+export const COLORS = ['#4c9bff', '#ff5a5f', '#37c978', '#f2b33d'];      // the pads' own, in the game's order
 export const SIDE_NAMES = ['A', 'B', 'C', 'D'];
 const FAR = 24 * 8;      // the farthest a base has its nearest crate zone in the game's own maps: 23 tiles
 
@@ -116,7 +116,7 @@ export function makePlayer1(i) {
 }
 
 export function deleteTeam(i) {
-  if (store.ed.s0.length <= 1) return 'A level needs at least one team.';
+  if (store.ed.s0.length <= 1) return 'A map needs at least one team.';
   let own = ownParts(i);
   if (store.ed.s3.length <= 1) own = own.filter(o => o.k !== 'cz');
   It.setSelection(own.map(o => ({ k: o.k, i: o.i })));
@@ -154,7 +154,7 @@ export function copyTeam(i, wx, wz) {
 export function addPart(i, what) {
   const st = store.ed, pad = parts()[i].pad;
   if (what === 'crates') {
-    if (!It.addZone()) return 'This level has no crate zone to copy the shape of.';
+    if (!It.addZone()) return 'This map has no crate zone to copy the shape of.';
     const z = { k: 'cz', i: st.s3.length - 1 }, d = Math.hypot(256 - pad.x, 256 - pad.z) || 1;
     It.moveItem(z, pad.x + (256 - pad.x) / d * 64, pad.z + (256 - pad.z) / d * 64);   // 8 tiles towards the middle
     store.group = [];
@@ -162,7 +162,7 @@ export function addPart(i, what) {
     return null;
   }
   const from = st.inst.find(what === 'house' ? isHouse : isFlag);
-  if (!from) return `This level has no ${what} to copy: import one first (Catalog, Import from another level).`;
+  if (!from) return `This map has no ${what} to copy. Take one from another map: Things, From other maps.`;
   st.inst.push(from.slice());
   const it = { k: 'in', i: st.inst.length - 1 };
   It.moveItem(it, clamp(pad.x + (what === 'house' ? 32 : 16)), clamp(pad.z + (what === 'house' ? 0 : 16)));
