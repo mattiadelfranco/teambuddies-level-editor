@@ -166,6 +166,11 @@ canvas#pl-atlas, canvas#im-atlas { width: 100%; image-rendering: pixelated; bord
 .ms-v { width: auto; padding: 1px 5px !important; background: var(--card) !important; max-width: 160px !important; }
 .ms-spot { color: #ffc061; border-bottom: 1px dotted #ffc061; }
 .ms-spot[data-move] { cursor: pointer; }
+.ms-weapon { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 5px; border-radius: 7px; line-height: 1.3;
+  vertical-align: middle; font-weight: 600; }
+.ms-weapon .toy-pic { width: 30px; height: 26px; flex-shrink: 0; }
+.ms-weapon .rc-stack { width: auto; height: 24px; }
+.ms-weapon::after { content: '▾'; color: var(--dim); font-weight: 400; }
 .ms-win { color: var(--good); } .ms-lose { color: var(--bad); } .ms-bonus { color: var(--warn); } .ms-when { color: #9fbcff; }
 .ms-n { color: var(--dim); font-size: 12px; }
 .ms-warn, .zc-warn { color: var(--warn); font-size: 13px; margin: 7px 0; }
@@ -343,6 +348,7 @@ dialog.pk[open] { display: flex; flex-direction: column; }
 dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 .pk-top { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .pk-top h2 { margin: 0; font-size: 16px; }
+.pk-head { margin-right: auto; }
 .pk-top input { margin-left: auto; width: 200px; padding: 6px 10px; }
 .pk-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; }
 .pk-chips button { padding: 5px 12px; border-radius: 99px; background: none; }
@@ -355,6 +361,8 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 .pk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
 .pk-grid .toy { height: 108px; }
 .pk-grid .toy-pic { height: 68px; }
+.pk-grid .rc-stack, .pk-big .rc-stack { margin: auto; }
+.pk-more { margin: 16px 0 0; }
 .pk-side { width: 250px; flex-shrink: 0; overflow-y: auto; padding: 4px 16px 16px; border-left: 1px solid var(--line); }
 .pk-big { display: flex; align-items: center; justify-content: center; height: 170px; border-radius: 10px;
   background: var(--deep); }

@@ -99,14 +99,23 @@ const toy = id => title((store.cat.toyNames || {})[id] || 'toy ' + id);
 
 // a hidden crate's weapon, by the record's choice 0-9 (ENG FUN_80071650): the map's own two, or a crate recipe's
 const RECIPE = [null, null, [0, 0], [1, 0], [3, 0], [0, 1], [1, 1], [3, 1], [5, 0], [5, 1]];
-export function hiddenWeapon(which) {
+// where it comes from: {own: the map's, or pile and blue: what that pile of crates builds, toy: null when not known here}
+export function hiddenSource(which) {
   if (which < 2) {
     const own = ((store.cat.mapWeapons || {})[store.mission()] || [])[which];
-    return own === null || own === undefined ? null : `${toy(own)}`;
+    return { own: true, toy: own === undefined ? null : own };
   }
-  const [r, mega] = RECIPE[which] || [0, 0];
-  const pair = store.ed.crates && store.ed.crates[r];   // without its own recipes, whoever starts the battle picks them
-  return pair ? toy(pair[mega]) : `What ${['1 crate builds', '2 crates side by side build', '2 stacked crates build', '4 flat crates build', '4 crates as a wall build', '8 crates build'][r]}${mega ? ', blue' : ''}`;
+  const [pile, blue] = RECIPE[which] || [0, 0];
+  const pair = store.ed.crates && store.ed.crates[pile];   // without its own recipes, whoever starts the battle picks them
+  return { pile, blue, toy: pair ? pair[blue] : null };
+}
+export function hiddenWeapon(which) {
+  const s = hiddenSource(which);
+  if (s.own || s.toy !== null) return s.toy === null ? null : toy(s.toy);
+  return pileBuilds(s);
+}
+export function pileBuilds({ pile: r, blue: mega }) {
+  return `What ${['1 crate builds', '2 crates side by side build', '2 stacked crates build', '4 flat crates build', '4 crates as a wall build', '8 crates build'][r]}${mega ? ', blue' : ''}`;
 }
 export const HIDDEN_CHOICES = RECIPE.length;
 

@@ -6,6 +6,7 @@ import * as T from './teams.js';
 import * as P from './placing.js';
 import * as ST from './statics.js';
 import * as ZC from './zonecard.js';
+import { chooseHidden, hiddenPicture } from './hiddenpicker.js';
 import { armCopy, armRoute, catalogPicture, RISKY } from './catalog.js';
 import { isFlagPole, isTeamHouse, placeName, unitName } from './names.js';
 
@@ -95,11 +96,14 @@ const POINTS = {
   fp(F) { F.innerHTML = '<p>Like a home post, for when the computer’s buddies go farther out.</p>'; },
   hw(F, i) {
     const p = store.ed.pts.s2[i];
-    F.innerHTML = field('Weapon', `<select id="if-hw">${Array.from({ length: It.HIDDEN_CHOICES }, (_, w) => {
-      const t = It.hiddenWeapon(w);
-      return t || p[2] === w ? opt(w, t || 'Not chosen', p[2], !t) : '';
-    }).join('')}</select>`) + '<p class="hint">Already on the map at the start, only in Bomb Ball and in story missions.</p>';
-    $('if-hw').onchange = e => store.apply(s => { s.ed.pts.s2[i][2] = +e.target.value; });
+    const now = It.hiddenWeapon(p[2]);
+    F.innerHTML = field('Weapon', `<button type="button" class="ms-weapon" id="if-hw" title="Choose the weapon">${esc(now || 'Not chosen')}</button>`)
+      + '<p class="hint">Already on the map at the start, only in Bomb Ball and in story missions.</p>';
+    $('if-hw').prepend(hiddenPicture(p[2]));
+    $('if-hw').onclick = async () => {
+      const kind = await chooseHidden('Which hidden weapon is it?', p[2]);
+      if (kind !== null && kind !== p[2] && store.ed.pts.s2[i] === p) store.apply(s => { s.ed.pts.s2[i][2] = kind; });
+    };
   },
   pu(F, i) {
     const t = store.ed.pts.timers[i], toys = store.cat.toyNames || {};

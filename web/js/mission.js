@@ -5,6 +5,7 @@ import * as It from './items.js';
 import * as P from './placing.js';
 import * as MS from './script.js';
 import * as SE from './script_edit.js';
+import { chooseHidden, hiddenPicture } from './hiddenpicker.js';
 import { setSpots } from './spots.js';
 import { count as teamCount } from './teams.js';
 import { isTeamHouse, unitName } from './names.js';
@@ -55,7 +56,7 @@ export function render() {
 
   const d = MS.describe(m, {
     units: store.cat.s6Names.map(unitName), battle: msn.mode >= 1 && msn.mode <= 4, mode: msn.mode, mission: store.mission(),
-    teams: teamCount(), nearest: nearestObject, send: unitsToSend(),
+    teams: teamCount(), nearest: nearestObject, send: unitsToSend(), weapon: k => (It.hiddenWeapon(k) || '').replace(/^What/, 'what'),
   });
   const note = n => (n.length ? ` <span class="hint">(${n.join('; ')})</span>` : '');
   const card = (html, cls = '') => `<div class="ms-card ${cls}">${html}</div>`;
@@ -73,6 +74,7 @@ export function render() {
     + box('Zones that hurt or freeze', '', zones + addZone())
     + `<details${restOpen ? ' open' : ''} id="ms-rest"><summary>Time limit and everything else</summary>${d.setup.map(x => card(x)).join('')}
       <details id="lv-msraw"${rawOpen ? ' open' : ''}><summary>For experts: every number of the file (${m.records.length} records)</summary><div></div></details></details>`;
+  R.querySelectorAll('.ms-weapon').forEach(b => b.prepend(hiddenPicture(weaponAt(b))));
   $('ms-rest').ontoggle = e => { if (e.target.id === 'ms-rest') restOpen = e.target.open; };
   const raw = $('lv-msraw');
   const fill = () => { raw.querySelector('div').innerHTML = rawOpen ? rawRecords(m) : ''; };
@@ -111,7 +113,8 @@ function addTemplate(kind) {
   const places = [], script = scriptKey();
   const finish = () => {
     asking = null;
-    changeScript(m => t.make(m, places, { battle: store.msn.mode >= 1 && store.msn.mode <= 4, teams: teamCount(), unit: chosen.unit }));
+    changeScript(m => t.make(m, places, { battle: store.msn.mode >= 1 && store.msn.mode <= 4, teams: teamCount(), unit: chosen.unit,
+      kind: It.hiddenWeapon(0) ? 0 : 2 }));      // the map's own weapon; without one, what 1 crate builds
   };
   const cancel = () => { asking = null; render(); };
   const next = () => {
@@ -181,6 +184,16 @@ function renderAlliances(M) {
   }));
 }
 
+// what is in the crate a rule drops
+const weaponAt = b => b.dataset.weapon.split('.').reduce((o, k) => o[k], store.script());
+async function pickWeapon(b) {
+  const path = b.dataset.weapon, script = scriptKey(), was = weaponAt(b);
+  const kind = await chooseHidden('What is in this crate?', was);
+  if (kind !== null && kind !== was && script === scriptKey()) store.editScript('model', m => MS.setAt(m, path, kind));
+  const again = $('lv-msrec').querySelector(`[data-weapon="${path}"]`);
+  if (again) again.focus();
+}
+
 // the script's fields and places: one set of listeners for whatever render() shows
 export function wire() {
   const R = $('lv-msrec');
@@ -208,7 +221,8 @@ export function wire() {
     const b = e.target.closest('button');
     if (b) {
       const { make, copy, remove } = b.dataset;
-      if (make) addTemplate(make);
+      if (b.dataset.weapon) pickWeapon(b);
+      else if (make) addTemplate(make);
       else if (copy) changeScript(m => SE.copyRecord(m, +copy));
       else if (remove) changeScript(m => (m.records[remove].t === 3 ? SE.removeZone : SE.removeRecord)(m, +remove));
       else if ('done' in b.dataset) asking.done();

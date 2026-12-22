@@ -7,7 +7,7 @@ import { GROUPS, pickToy, toyCard, toyGroup, toyName } from './itempicker.js';
 
 // the six piles the game knows, in the recipes' order: crates across, up and deep. needs: what the red pile must give,
 // because every team starts with it and the game doesn't check
-const PILES = [
+export const PILES = [
   { size: [1, 1, 1], name: '1 crate', needs: 'weapon', why: 'Weapons only: it is also the one the teams\' buddies start with.' },
   { size: [2, 1, 1], name: '2 side by side' },
   { size: [1, 2, 1], name: '2 stacked', needs: 'buddy', why: 'Buddies only: every team also starts with this one.' },
@@ -19,7 +19,7 @@ const PILES = [
 const $ = id => document.getElementById(id);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-function drawPile([w, h, d], blue) {
+export function drawPile([w, h, d], blue) {
   const c = document.createElement('canvas');
   c.className = 'rc-stack';
   c.width = 140; c.height = 96;
