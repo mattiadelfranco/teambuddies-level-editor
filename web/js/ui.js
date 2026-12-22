@@ -16,7 +16,7 @@ import * as SE from './script_edit.js';
 import { initRecipes } from './recipes.js';
 import * as ZC from './zonecard.js';
 import * as TEAMS from './teamlist.js';
-import { count as teamCount, sidesNow } from './teams.js';
+import { count as teamCount } from './teams.js';
 
 const $ = id => document.getElementById(id);
 const isAuto = name => /auto/i.test(name || '');
@@ -822,11 +822,8 @@ async function exportDialog() {
     <h4>Battles <small>none ticked: the base map's (${esc(mapName(base))})</small></h4>
     ${BT.map(t => {
       const b = sb.find(x => x.type === t.key);
-      const six = !(t.key === 'deathmatch' && sidesNow());   // the added bases are on no side
       return `<div class="xrow"><label class="xchk"><input type="checkbox" name="bt_${t.key}"${b ? ' checked' : ''}> ${t.label}</label>
-        up to <select name="pl_${t.key}" title="As many as the teams on the map. With four or five, the game can add the bases that are missing for 5 and 6.">${
-          [...new Set([Math.max(2, teams), ...(six && teams >= 4 ? [5, 6].filter(n => n > teams) : []), ...(six && b && b.players > Math.max(4, teams) ? [b.players] : [])])].map(n =>
-            `<option value="${n}"${b && b.players === n ? ' selected' : ''}>${n}${n > teams && n > 4 ? ' (added bases)' : ''}</option>`).join('')}</select> players
+        <span title="As many as the bases on the map.">up to ${Math.max(2, teams)} teams,</span>
         rules of <select name="ru_${t.key}"><option value="">the base map's</option>${t.maps.map(m =>
           `<option value="${m}"${b && b.rules === m ? ' selected' : ''}>${esc(mapName(m))}</option>`).join('')}</select></div>`;
     }).join('')}
@@ -851,7 +848,7 @@ async function exportDialog() {
   d.remove();
   if (res !== 'ok') return;
   const battles = BT.filter(t => f['bt_' + t.key].checked).map(t => {
-    const b = { type: t.key, players: +f['pl_' + t.key].value };
+    const b = { type: t.key, players: Math.max(2, teams) };
     if (f['ru_' + t.key].value !== '') b.rules = +f['ru_' + t.key].value;
     return b;
   });

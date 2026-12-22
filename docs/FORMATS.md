@@ -747,7 +747,7 @@ How many teams a level has is the number of its pads (PLD s0), in order: team n 
   part of a `.tbmap`: the PC port gives every team of a custom map first units, and plays up to 6 teams, on one PC and
   online (its `runtime/six.cpp`, from protocol 32; an older one plays the first 4, or 2 on a map made from those four).
 - **Most players** of a battle: its record in DAT 3, or `battles[].players` in a `.tbmap`. The export writes the number
-  of pads there; 5 or 6 on a map with fewer (the port adds the bases) is left as it is.
+  of pads there, and the port never plays more teams than the map has pads.
 - **House and flag pole**: each pad in its turn takes the nearest one no other has taken (GAME `800E3214`), however far.
 - **Who starts where**: team n at pad n in the story, Capture and Bomb Ball. In Death Match and Domination the game draws
   the order, and online the port draws it for every battle. `"starts": "fixed"` in a `.tbmap` turns both draws off.

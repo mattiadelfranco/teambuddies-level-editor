@@ -38,22 +38,13 @@ def battles(manifest, mission):
 
 
 def set_count(manifest, mission, count):
-    """The manifest's battles for as many teams as the map has. More than that, 5 or 6, is the maker's own choice (the
-    port adds the bases) and stays. The base map's battles are written out only when they say otherwise."""
+    """The manifest's battles for as many teams as the map has, no more: the port adds no base. The base map's battles
+    are written out only when they say otherwise."""
     count = max(2, min(MAX_TEAMS, count))
     now = battles(manifest, mission)
-    new = [dict(b, players=b.get("players", 4) if b.get("players", 4) > max(GAME_TEAMS, count) else count) for b in now]
+    new = [dict(b, players=count) for b in now]
     if new and new != now:
         manifest["battles"] = new
-    return manifest
-
-
-def bases_gone(manifest, before, count):
-    """The map had this many bases and now has fewer: a battle for all of them is for those that are left, and not one
-    for which the port should add the bases again."""
-    for b in manifest.get("battles", []):
-        if count < before and b.get("players", 4) == before:
-            b["players"] = max(2, count)
     return manifest
 
 

@@ -100,13 +100,12 @@ class CountTest(unittest.TestCase):
         man = {"battles": [{"type": "deathmatch", "players": 4, "rules": 8}, {"type": "capture", "players": 6}]}
         tb_teams.set_count(man, 6, 3)
         self.assertEqual(man["battles"], [{"type": "deathmatch", "players": 3, "rules": 8},
-                                          {"type": "capture", "players": 6}])
+                                          {"type": "capture", "players": 3}])
 
     def test_five_and_six_teams(self):
         man = {"battles": [{"type": "deathmatch", "players": 4}, {"type": "capture", "players": 6}]}
-        self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 5)["battles"]], [5, 6])   # 6: with an added base
+        self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 5)["battles"]], [5, 5])
         self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 9)["battles"]], [6, 6])
-        self.assertEqual([b["players"] for b in tb_teams.bases_gone(man, 6, 4)["battles"]], [4, 4])
 
     def test_goals_follow_their_team(self):
         ms = tb_mission.from_model({"timeLimit": 0, "hudSensor": -1, "hudTotal": 0, "powerUps": 1, "start": [],

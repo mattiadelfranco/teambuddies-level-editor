@@ -524,20 +524,14 @@ def team_scripts(entry, teams, made):
     return list(done.values())
 
 
-def save_teams(entry, teams, before):
-    """before: the bases it had. Where the teams start, in the level's manifest (how many they are goes in when it is exported: tb_tbmap.py)"""
+def save_teams(entry, teams):
+    """where the teams start, in the level's manifest (how many they are goes in when it is exported: tb_tbmap.py)"""
     path = os.path.join(MODS, entry, "tbmap.json")
     man = tb_tbmap.saved_manifest(entry)
     if teams.get("starts") == "fixed":
         man["starts"] = "fixed"
     else:
         man.pop("starts", None)
-    count = len(teams["order"])
-    tb_teams.bases_gone(man, before, count)
-    if teams.get("sides"):   # the bases the port adds up to six are on no side: a side would win over them
-        for b in man.get("battles", []):
-            if b["type"] == "deathmatch":
-                b["players"] = min(b.get("players", 4), count)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(man, f, indent=2, ensure_ascii=False)
 
@@ -1628,7 +1622,6 @@ class H(BaseHTTPRequestHandler):
                 scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
                 if teams is not None:
                     scripts = team_scripts(body["entry"], teams, scripts)
-                before = _bases(body["entry"]) if teams is not None else 0
                 res = apply_edits(body["entry"], body["edits"])
                 if zcfg is not None:
                     res["zoneCfg"] = apply_zonecfg(int(body["entry"]) - 512, zcfg)
@@ -1641,7 +1634,7 @@ class H(BaseHTTPRequestHandler):
                 if tc is not None:
                     res["teams"] = apply_teams(int(body["entry"]) - 512, tc)
                 if teams is not None:
-                    save_teams(body["entry"], teams, before)
+                    save_teams(body["entry"], teams)
                     if not PORT_MAPS:   # the ISO's own count: a .tbmap has it in its battles
                         apply_teams(int(body["entry"]) - 512, len(teams["order"]))
                     res["teams"] = len(teams["order"])
