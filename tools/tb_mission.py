@@ -215,6 +215,7 @@ RULE_LIMITS = {"zones": 2, "unitsRandom": 2, "unitsAt": 2, "conds": 6, "objs": 2
                "anims": 4, "rearm": 4, "strengths": 4, "spawnProps": 2}
 SENSOR_LIMITS = {"units": 4, "teams": 4, "props": 2, "items": 2, "zones": 4}
 ENDING_LIMITS = {"conds": 10, "teams": 4, "unlocks": 4, "missions": 7}
+START_LIMIT = 4       # the loader keeps the start actions in four words of its stack (ENG 8006fda8)
 # a rule's lists in the file's order: (key, ints per item, its counter's place in the record; None: the u32 at 0x18)
 RULE_LISTS = (("zones", 2, 8), ("unitsRandom", 2, 11), ("unitsAt", 4, 10), ("conds", 1, 12), ("objs", 2, 13),
               ("props", 2, 14), ("crates", 4, 15), ("anims", 1, 16), ("rearm", 1, 17), ("strengths", 2, 18),
@@ -373,14 +374,37 @@ def check_model(m, was=None):
         elif t == 4:
             at(r["a"], 3, "sensor", none=r["op"] in (19, 20) or (r["op"], r["a"]) in odd)
             at(r["b"], 3, "sensor", none=not 7 <= r["op"] <= 12)
+    if len(m["start"]) > START_LIMIT:
+        raise ValueError(f"mission script: at most {START_LIMIT} actions fit at the start")
     for c in m["start"]:
         at(c, 4, "start action")
+    check_points(recs)
     at(m["hudSensor"], 3, "HUD sensor", none=True)
     ids = [r["id"] for r in recs if r["t"] == 3]
     if ids != list(range(len(ids))):
         raise ValueError("mission script: the sensors are not numbered in order")
     if len(recs) > 0x7fff:
         raise ValueError("mission script: too many records")
+
+
+def check_points(recs):
+    """A rule that gives points looks for the zone in its own conditions (op 13; Capture: op 0), else in another rule
+    with an op 13 that shares its clock (GAME 800efa10); with none of them it reads through a null pointer."""
+    conds, sensors, rules = ([r for r in recs if r["t"] == t] for t in (4, 3, 1))
+
+    def of(r):
+        return [conds[c] for c in r["conds"]]
+
+    def clocks(r):
+        return {c["a"] for c in of(r) if c["a"] >= 0 and sensors[c["a"]]["mode"] == 5}
+
+    for n, r in enumerate(rules):
+        if not (r["ownerPoints"] or r["otherPoints"]):
+            continue
+        if any(c["op"] == 13 or (c["op"] == 0 and c["a"] >= 0 and sensors[c["a"]]["zones"]) for c in of(r)):
+            continue
+        if not any(x is not r and clocks(x) & clocks(r) and any(c["op"] == 13 for c in of(x)) for x in rules):
+            raise ValueError(f"mission script: rule {n + 1} gives points, but no rule with its clock watches a zone")
 
 
 def from_model(m, ms):

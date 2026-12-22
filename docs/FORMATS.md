@@ -701,3 +701,12 @@ missions to have done for the unlocks.
 The engine's records have room for, per rule: 2 of each list, 6 conditions, 4 animations, rules and strengths; per
 sensor: 4 unit types, teams and zones, 2 props and items; per ending: 10 conditions, 4 teams, 4 unlocks, 7 missions.
 More would write over what follows.
+The loader has room for 4 start actions (ENG `8006FDA8`).
+
+What the code takes for granted, and the editor's templates (`web/js/script_edit.js`) keep to:
+
+- A rule that gives points needs the zone: a condition 13 of its own (0 in Capture), or another rule with a 13 and the
+  same clock (GAME `800EFA10`). With neither it reads through a null pointer.
+- Units sent in join the group of the PLD's placed units (s6) of their type (GAME `800EEB08`), and only missions and
+  Capture set those groups up (ENG `8006F5E4`). Without one they would join the first player's team.
+- A sensor keeps 13 of the units it counts in its zones (GAME `800EC964`); nothing checks for more.

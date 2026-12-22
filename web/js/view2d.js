@@ -166,11 +166,13 @@ export function setSpots(list) {
   spots = list;
   draw();
 }
-export function placeNext(fn) { placing = fn; }
+export function placeNext(fn, stopped) { stopPlacing(); placing = fn; placing.stopped = stopped; }
+export function dropPlacing() { placing = null; }     // its caller has all it needs
 export function stopPlacing() {   // whether a place was being chosen
-  const was = !!placing;
+  const was = placing;
   placing = null;
-  return was;
+  if (was && was.stopped) was.stopped();
+  return !!was;
 }
 
 function heightColor(t) {
