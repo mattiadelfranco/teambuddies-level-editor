@@ -1,5 +1,5 @@
 // What crates build (the Crates section): what each pile of crates on a pad turns into (docs/FORMATS.md, "Crate recipes"). They belong to the map
-// (tbmap.json's "crates") and replace whatever the host picks on BATTLE SELECT's TOYS row.
+// (tbmap.json's "crates") and are the map's default toys: the host can pick others before a battle.
 import { cfg } from './api.js';
 import { store } from './store.js';
 import { title, mapName, vehiclePlaces, MAX_VEHICLES } from './statics.js';
@@ -112,8 +112,8 @@ export function render() {
   tab.replaceChildren();
   const seg = div('seg');
   for (const [label, on, set, tip] of [
-    ['The host\'s toys', !own, () => { last[store.entry] = own; change(null); }, 'The host picks them before each battle'],
-    ['This map\'s toys', !!own, () => change((last[store.entry] || store.cat.toySets[0].pairs).map(p => p.slice())), 'Always these, whatever the host picks'],
+    ['The world\'s toys', !own, () => { last[store.entry] = own; change(null); }, 'The toys of the world this map was made from'],
+    ['This map\'s toys', !!own, () => change((last[store.entry] || store.cat.toySets[0].pairs).map(p => p.slice())), 'Toys you choose here, pile by pile'],
   ]) {
     const b = document.createElement('button');
     b.textContent = label;
@@ -125,12 +125,12 @@ export function render() {
   }
   tab.append(seg);
   if (!own) {
-    tab.append(div('hint', 'The host picks the toys before each battle, on the TOYS row. '
-      + 'Choose “This map\'s toys” to decide them here, pile by pile.'
+    tab.append(div('hint', 'By default, a battle here gives the toys of the world this map was made from. '
+      + 'Choose “This map\'s toys” to decide them yourself, pile by pile. The host can still pick other toys before a battle.'
       + (cfg.port ? '' : ' (In an ISO\'s story mission, the mission\'s recipes stay as they are on the disc.)')));
     return;
   }
-  tab.append(div('hint', 'This map always gives these toys. The host can still pick others on the TOYS row, but here the pick changes nothing.'));
+  tab.append(div('hint', 'By default, a battle here gives these toys. The host can still pick other toys before a battle.'));
   const from = div('rc-from', '<span>Start from</span>');
   from.append(startFrom());
   tab.append(from);
