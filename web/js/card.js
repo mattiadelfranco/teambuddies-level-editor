@@ -187,7 +187,7 @@ function turretCard(F, i) {
   F.innerHTML = `${turret || r[8] > 0 ? field('Team', `<select id="if-trteam">${opt(0, own ? `Nearest base: Team ${own.team + 1}` : 'Nearest base', r[8] || 0)}${
     Array.from({ length: Math.max(T.count(), r[8] || 0, 2) }, (_, k) => opt(k + 1, 'Team ' + (k + 1), r[8])).join('')}</select>`) : ''}
     ${turn(Math.round((r[7] & 0xfff) / 4096 * 360))}
-    ${turret && auto && !(r[8] > 0) ? '<p class="zc-warn">It shoots by itself, and without a team it usually shoots at the players too: choose a team.</p>' : ''}
+    ${turret && auto ? '<p class="hint">It shoots by itself, at every team but its own and its allies.</p>' : ''}
     ${ST.followsToys(r) ? '<p class="hint">Here at the start: the tank that crates build in that battle.</p>' : ST.placesVehicle(r) ? '<p class="hint">Here at the start, for whoever gets in first.</p>' : ''}
     ${!known ? '<p class="zc-warn">What appears here can change from one battle to the next. Better delete it.</p>' : ''}
     ${n > ST.MAX_VEHICLES ? `<p class="zc-warn">This map has ${n} kinds of vehicle and turret, those that crates build included. With more than ${ST.MAX_VEHICLES} the battle never starts.</p>` : ''}`;

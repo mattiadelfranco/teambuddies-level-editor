@@ -672,6 +672,9 @@ DAT entries 1150–1165.
   stride 0xf4, flag&1, owner ≠ dummy). In practice only AI bases are owned at
   that moment, so a placed turret is always hostile to the player — which is why
   the team patch (below) exists.
+  The PC port (from protocol 32) reads the record's team field itself: team n is the
+  team that starts at base n, without it (or without that base) the team of the nearest
+  base, players' bases included, and allied teams are spared.
 - **MIPS load bases** (for Ghidra headless, import one binary at a time):
   SCES `0x80014dec`, ENG.BIN `0x80051954`, GAME.BIN `0x800c4240`,
   SYS.BIN `0x80038f80` (from OVERLAY.DAT).

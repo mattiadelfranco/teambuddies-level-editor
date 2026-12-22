@@ -180,7 +180,7 @@ export const store = {
         addModels: [],                    // models imported from other levels
         baseModelCount: this.lvl.models.length,
         scripts: {},                      // changed mission scripts by battle type: {model, relations}
-        crates: copyPairs(l.crates),      // the map's own crate recipes (null: BATTLE SELECT's TOYS row picks)
+        crates: copyPairs(l.crates),      // the map's own crate recipes (null: the toys of the base map's world)
         cratesTouched: false,
       };
     }
