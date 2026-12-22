@@ -13,6 +13,7 @@ import * as TEAMS from './teamlist.js';
 import * as PATHS from './paths.js';
 import * as PANEL from './mappanel.js';
 import * as GUIDE from './guide.js';
+import * as AI from './ai.js';
 import * as V3 from './view3d.js';
 import { setSpots } from './spots.js';
 import { dropPics, fillPics } from './hiddenpicker.js';
@@ -24,7 +25,7 @@ const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', 
 
 // ---- sections: each shows on the map only the things it is about ----
 const SECTIONS = {
-  teams: [[0], 'teams'], crates: [[0, 3, 2, 12], 'teams and crates'], things: [[0, 6], 'teams and units'],
+  ai: [[0, 3], 'teams and crate zones'], teams: [[0], 'teams'], crates: [[0, 3, 2, 12], 'teams and crates'], things: [[0, 6], 'teams and units'],
   paths: [[0, 6, 10, 16], 'teams, units, routes and tunnels'],
   ground: [[0], 'teams'], rules: [[0, 3], 'teams and crate zones'], info: [[0], 'teams'], advanced: [null, 'what you tick'],
 };
@@ -53,6 +54,7 @@ export function go(name) {
   $('panel').scrollTop = 0;
   setSpots(null);
   GROUND.show(name === 'ground');
+  AI.show(name === 'ai');
   store.apply(sections, 'layers');
   try { localStorage.tbSection = name; } catch (e) {}
 }
@@ -181,7 +183,7 @@ export function initUI() {
   });
   rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('pt-list'));
 
-  CAT.wire(); GROUND.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); GUIDE.wire(go);
+  CAT.wire(); GROUND.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); AI.wire(); GUIDE.wire(go);
   initRecipes();
   CARD.onOpenPaths(() => go('paths'));
   CARD.onOpenRule(n => {
@@ -210,11 +212,15 @@ export function initUI() {
     const dirty = store.dirty || INFO.touched();
     $('dirty').textContent = dirty ? 'Not saved yet' : 'Saved';
     $('dirty').classList.toggle('yes', dirty);
+    AI.dirty(dirty);
     const mine = q => q.some(s => s.entry === store.entry);
     $('undo').disabled = !mine(store._undo);
     $('redo').disabled = !mine(store._redo);
   });
   let first = 'teams';
   try { if (SECTIONS[localStorage.tbSection]) first = localStorage.tbSection; } catch (e) {}
-  return () => go(first);
+  return () => {
+    const ai = AI.start(), asked = new URLSearchParams(location.search).get('go');      // the launcher's Create with AI
+    go(ai && asked === 'ai' ? 'ai' : first === 'ai' && !ai ? 'teams' : first);
+  };
 }

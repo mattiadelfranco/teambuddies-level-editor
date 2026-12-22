@@ -80,6 +80,10 @@ engine patch's turret teams do not travel in a package.
 Learns the style from the disc's levels, designs a level or builds a plan, checks it and writes a `.tbmap`:
 [docs/LEVELGEN.md](../docs/LEVELGEN.md). The code is in `tools/levelgen/`.
 
+## tb_ai.py, tb_mcp.py, tb_aichat.py — create with AI
+
+The commands an AI designs a map with, the MCP server for AI apps and the box in the editor: [docs/AI.md](../docs/AI.md).
+
 ## For the PC port's launcher: prepare.py, package_release.py
 
 The PC port's launcher downloads the editor (a release asset of this repository: `teambuddies-editor-<version>-<system>.zip`,

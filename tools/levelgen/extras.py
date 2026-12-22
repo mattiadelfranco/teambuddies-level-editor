@@ -175,8 +175,10 @@ def jumps(b):
         if not got and b.plan.get("idea") and not twin:      # the automatic designer: anywhere around will do
             for a in b.rng.permutation(12):
                 x, z = (start[0] + 9 * math.cos(a * math.pi / 6), start[1] + 9 * math.sin(a * math.pi / 6))
-                if 6 < x < 58 and 6 < z < 58 and math.hypot(x - end[0], z - end[1]) > 8:
-                    got = got or _pad(b, pads, (x, z))
+                if not got and 6 < x < 58 and 6 < z < 58 and math.hypot(x - end[0], z - end[1]) > 8:
+                    got = _pad(b, pads, (x, z))
+                    if got:
+                        t["from"] = [round(x), round(z)]     # the plan says where it is
         if not got:
             b.notes.append(f"no room for a launch pad near {start}: it needs about 8 x 8 tiles of level, empty ground")
             continue

@@ -10,6 +10,8 @@ python3 tools/tb_levelgen.py --world farm --save-plan plan.json --out farm.tbmap
 python3 tools/tb_levelgen.py --plan plan.json --out mine.tbmap
 ```
 
+`--special manual,powerups` puts only those special things on it (default `all`; `none`).
+
 A level takes 5 to 20 seconds. The same options and seed give the same level.
 
 ## How it works
@@ -29,13 +31,13 @@ A level takes 5 to 20 seconds. The same options and seed give the same level.
 5. **Write** (`save.py`). The seven files of a level, the crate zones' settings and, for the other battle types, their
    mission script.
 
-It is not a trained network: 45 levels are too few to train one, and one would draw tiles that do not join. The rules
-are read from the levels each time, so what comes out uses only what the game has.
+None of this is an AI: it is rules, read from the levels each time. An AI is the designer in step 2 when it writes the plan:
+see [AI.md](AI.md).
 
 ## Plans: levels from a description
 
 A plan is JSON, short enough for a person to write, or for an AI assistant given this page and a sentence such as
-"a frozen moat around a keep, four teams". Places are `[x, z]` in tiles: x to the east, z to the south, 0 to 64, the
+"a frozen moat around a keep, four teams". What an AI gets to know is in `tools/tb_ai.py`. Places are `[x, z]` in tiles: x to the east, z to the south, 0 to 64, the
 middle is `[32, 32]`.
 
 ```json
@@ -62,19 +64,43 @@ middle is `[32, 32]`.
 | `landmark` | a large symmetric piece of the game's in the middle |
 | `furniture`, `flowers`, `props` | how much of the map pieces cover (.1 to .3), pictures on the ground (.02 to .06), trees and rocks (10 to 40) |
 | `ground` | 0 the world's most used ground, 1 its second |
+| `about` | the idea, a sentence: the map's description |
+| `pieces` | `[{"piece": number, "at": [x, z], "turn": 0-3}]`: pieces of the game's levels by their number (`look.py` draws the sheet) |
+| `objects` | `[{"object": name, "at": [x, z], "turn": 0-3}]`: single trees, rocks |
+| `turrets`, `vehicles`, `jumps`, `powerups`, `items` | special things: see below |
 | `textures` | the level (BUDDIES.DAT entry) whose textures are used; default: the world's first |
 | `seed` | everything the plan does not say |
 
 Regions: `kind` is `hill` (nobody walks up it), `plateau` (8 high, walked onto), `hollow`, `patch` (another ground, no
 rise), `water` (lava in space). `shape`: `round`, `square`, `blob` with `at` and `size` `[width, depth]`; `ring` also
-with `hole` and `gaps`; `way` with `points` and `width`; `outline` with `pick` 0 to 1, a shape of one of the game's own
+with `hole` and `gaps`; `way` with `points` and `width`; `polygon` with `points`, any outline; `outline` with `pick` 0 to 1, a shape of one of the game's own
 regions. `edge` picks one of the edges the world has for it.
 
 Advice that comes from the game's levels: bases 20 to 46 tiles apart on foot; one crate zone in the middle and one or
 two nearer each team; hills not wider than about 9 tiles; ways at least 4 tiles wide; three to eight regions.
 
+## Special things
+
+```json
+{"turrets": [{"turret": "homing", "at": [24, 20]}, {"turret": "cannon", "auto": true, "at": [18, 14]}],
+ "vehicles": [{"vehicle": "jeep", "at": [32, 12]}, {"vehicle": "tank from the toys", "at": [14, 32]}],
+ "jumps": [{"from": [10, 28], "to": [28, 30], "back": false}],
+ "powerups": [{"at": [32, 24], "drops": ["shield", "speed up"], "every": 60, "start": 20}],
+ "items": [{"at": [20, 32], "item": "bazooka"}]}
+```
+
+- **Turrets**: `cannon`, `gatling`, `homing`, `flame`, `ice`, `laser`, `fourpack`, `deathray`. A buddy climbs on, or with
+  `auto` it fires by itself. The game's battle maps have only the first sort, 2 to 4, mostly on a small plinth (`stand`,
+  true by default); the others are in the story. One that fires by itself is of the nearest base's team, so it is refused
+  within 14 tiles of an enemy's base.
+- **Vehicles**: any of the game's by name, or `tank from the toys`, the one this battle's crates build. At most 4 kinds of
+  turret and vehicle: a battle has room for 8, and what the crates build takes the others.
+- **Launch pads**: `from` throws a buddy to `to`, 6 to 45 tiles; `back` puts a pad there too. They are pictures of the
+  ground, so the world must have them: farm, desert, woods, snow (with another level's `textures`), jungle, space.
+- **Power-ups** fall on a spot every so often. **Items** lie on the ground at the start, only in Bomb Ball.
+
 ## Limits
 
 - 2 or 4 teams from the designer. Tried in the PC port with the European disc; not with the USA disc, nor online.
-- No tunnels, teleports, turrets or story missions.
+- No tunnels, teleports or story missions.
 - The bank of lava is closed to walkers, as on the game's SPACECITY: the computer's buddies would walk in.

@@ -5,7 +5,6 @@ import os
 import secrets
 import shutil
 import threading
-import time
 
 import tb_ai
 import tb_aichat
@@ -22,7 +21,7 @@ class Desk(tb_ai.Desk):
     def __init__(self, srv):
         self.srv, self.key = srv, secrets.token_hex(24)
         self.chat = tb_aichat.Chat(self)
-        self.page_at, self.page_dirty = 0.0, False
+        self.page_dirty = False                  # the page has changes that are not saved; it says so when that changes
         self.drawing = threading.Lock()
 
     def announce(self, port):
@@ -52,7 +51,7 @@ class Desk(tb_ai.Desk):
         return dict(now, mark=self._mark()) if now else None
 
     def put_in_editor(self, code):
-        if time.time() - self.page_at < 6 and self.page_dirty:
+        if self.page_dirty:
             raise tb_ai.Problem("the player has changes in the editor that are not saved: ask them to press Save map, then try again")
         with self.srv.WORK_LOCK:
             return self._put(code)
@@ -61,7 +60,9 @@ class Desk(tb_ai.Desk):
         was = self.srv.custom_map()
         if not was:
             raise tb_ai.Problem("no custom map is open in the editor")
-        name = "" if was["name"].rstrip(" 0123456789") in UNNAMED or was["name"].endswith(" custom") else was["name"]
+        code_was, _ = self.made_here(dict(was, mark=""))
+        given = code_was and tb_ai.info(code_was)["name"] == was["name"]     # a name the player did not choose
+        name = "" if given or was["name"].rstrip(" 0123456789") in UNNAMED or was["name"].endswith(" custom") else was["name"]
         os.makedirs(BEFORE, exist_ok=True)
         tb_tbmap.export(was["entry"], os.path.join(BEFORE, f"{len(os.listdir(BEFORE)):03d}.tbmap"))
         new = os.path.join(WORK, "ai-new.tbmap")
@@ -109,10 +110,10 @@ class Desk(tb_ai.Desk):
     def get(self, what, args):
         """an answer for the page (JSON), or bytes of a picture"""
         if what == "state":
-            self.page_at, self.page_dirty = time.time(), args.get("dirty") == "1"
+            self.page_dirty = args.get("dirty") == "1"
             n = args.get("since", "0")
             return {"session": self.srv.SESSION, "key": tb_aichat.about_key(), "before": len(os.listdir(BEFORE)) if BEFORE and os.path.isdir(BEFORE) else 0,
-                    "can": bool(WORK and self.srv.EDIT_LEVEL), **self.chat.since(int(n) if n.isdigit() else 0)}
+                    "special": tb_ai.wanted(), "can": bool(WORK and self.srv.EDIT_LEVEL), **self.chat.since(int(n) if n.isdigit() else 0)}
         if what == "open":
             with self.srv.WORK_LOCK:
                 return {"map": self.open_map()}
@@ -133,6 +134,8 @@ class Desk(tb_ai.Desk):
                 self.chat.clear()
         elif what == "key":
             tb_aichat.store(body.get("key"), body.get("model"))
+        elif what == "special":
+            tb_ai.want(body)
         elif what == "put":
             return {"ok": True, "text": self.put_in_editor(str(body.get("map", "")))}
         elif what == "undo":

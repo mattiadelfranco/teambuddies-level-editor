@@ -20,6 +20,7 @@ kbd { font: 11px/1 ui-monospace, monospace; padding: 2px 5px; border: 1px solid 
 .lead { color: var(--dim); margin: 3px 0 14px; }
 .hint { color: var(--dim); font-size: 12.5px; font-weight: 400; margin: 5px 0; }
 .ic { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+a { color: var(--y); }
 .failed { margin: auto; max-width: 460px; padding: 24px; font-size: 16px; }
 
 /* ---- buttons and fields ---- */
@@ -41,7 +42,7 @@ label.pill:focus-within { outline: 2px solid var(--y); }
 .link { background: none; border: 0; padding: 0; color: var(--y); text-decoration: underline; text-underline-offset: 2px; }
 .link:hover:not(:disabled) { background: none; color: #ffe08a; }
 .add { display: block; width: 100%; padding: 9px; margin: 8px 0; border: 1px dashed var(--edge); background: none; color: var(--y); font-weight: 600; }
-select, textarea, input[type=number], input[type=text], input[type=search] {
+select, textarea, input[type=number], input[type=text], input[type=password], input[type=search] {
   font: inherit; background: var(--deep); color: var(--text); border: 1px solid var(--edge); border-radius: 7px; padding: 5px 8px; max-width: 100%;
 }
 input[type=number] { width: 74px; }
@@ -157,6 +158,27 @@ canvas#pl-atlas, canvas#im-atlas { width: 100%; image-rendering: pixelated; bord
 .tm-drop .chip { cursor: grab; }
 .tm-info { margin: 10px 0; padding: 7px 10px; font-size: 12.5px; color: var(--dim); border-left: 3px solid var(--edge); background: var(--deep); border-radius: 4px; }
 .tm-info.warn { border-color: var(--warn); color: var(--warn); }
+
+/* ---- create with AI (ai.js) ---- */
+#ai-talk { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; margin: 12px 0; overflow-wrap: anywhere; }
+#ai-talk:empty { display: none; }
+.ai-you { align-self: flex-end; max-width: 88%; padding: 7px 11px; border-radius: 12px 12px 3px 12px; background: #3a3218; white-space: pre-wrap; }
+.ai-ai { white-space: pre-wrap; }
+.ai-note { color: var(--dim); font-size: 12.5px; white-space: pre-wrap; }
+.ai-problem { color: var(--warn); }
+.ai-saved, .ai-ok { color: var(--good); }
+.ai-map { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.ai-map img { width: 100%; aspect-ratio: 1; border-radius: 8px; background: var(--deep); }
+#ai-foot { display: flex; justify-content: space-between; gap: 10px; color: var(--dim); font-size: 12.5px; }
+.ai-doing { color: var(--y); animation: ai-doing 1.6s infinite alternate; }
+@keyframes ai-doing { to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .ai-doing { animation: none; } }
+#ai-form textarea, #ai-line, #ai-json { width: 100%; resize: vertical; }
+#ai-line, #ai-json { font: 12px/1.4 ui-monospace, monospace; }
+#ai-key { flex: 1; min-width: 0; }
+#ai-special { grid-template-columns: repeat(3, 1fr); margin: 0; }
+#ai-special .toy-pic { height: 44px; }
+#ai-special svg { height: 44px; }
 
 /* ---- rules (mission.js, script.js) ---- */
 .almx { border-collapse: collapse; margin: 6px 0; }
