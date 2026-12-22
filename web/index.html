@@ -100,6 +100,7 @@
       <button data-tab="inspector" class="on">Inspector</button>
       <button data-tab="catalog">Catalog</button>
       <button data-tab="palette">Palette</button>
+      <button data-tab="recipes" title="What each pile of crates turns into">Recipes</button>
       <button data-tab="level">Level</button>
       <button data-tab="layers">Layers</button>
     </div>
@@ -186,6 +187,8 @@
       <div id="cat-note" class="hint"></div>
     </section>
 
+    <section id="tab-recipes" class="tab"></section>
+
     <section id="tab-level" class="tab">
       <h3>Play area <span class="hint">make the map smaller</span></h3>
       <div class="hint">Drag a rectangle on the 2D map: the part you keep. Around it the ground drops into a pit (or
@@ -208,13 +211,6 @@
       </div>
       <div class="hint">Team count of THIS mission slot (config 0956+0003).
         The s0 pad count is the cap: add as many pads. &gt;4 is experimental.</div>
-      <h3>Crate recipes <span id="lv-rsetlbl" class="hint"></span></h3>
-      <div class="row"><select id="lv-rset"></select></div>
-      <div id="lv-ruse" class="hint"></div>
-      <div id="lv-rwarn" class="hint" style="display:none"></div>
-      <div id="lv-rrows"></div>
-      <div class="hint">Col 1 = normal crate, col 2 = mega version. Sets are
-        SHARED between the levels listed above.</div>
       <h3>Alliances <span class="hint">(mission script)</span></h3>
       <div id="lv-almx"></div>
       <div class="hint">Row = how that team treats the column team: E = enemy,

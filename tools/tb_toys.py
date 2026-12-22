@@ -1,0 +1,143 @@
+"""tb_toys.py - TOYS.BIN: the 180 things a pile of crates can turn into, and their pictures.
+
+The pictures are read from the player's own disc while the editor runs (docs/FORMATS.md, "Crate recipes"): weapons and
+power-ups have an icon, buddies and vehicles are shown with their 3D model (their icons look all the same).
+"""
+import base64
+import os
+import re
+import struct
+import zlib
+
+from tb_statics import VEHICLE_CLASS, VEHICLE_ENTRY, parse_toys
+
+POWERUP_CLASS, WEAPON_CLASS, BUDDY_CLASS = 0, 2, 3
+WEAPON_ENTRY = 1058          # a weapon's files: DAT entry 1058 + the first number of its WEAPONS.BIN record
+WEAPON_RECORD = 100
+BUDDY_ENTRY = 1004           # a buddy's: 1004 + its index
+SUPER_BUDDIES = {36: 0, 37: 33, 38: 31, 39: 5, 40: 4, 41: 3, 42: 1, 43: 2}   # the super ones wear the plain one's model
+TURRETS = range(1150, 1166)
+BOSS_VEHICLE = 1200          # a mission's own boss
+# the power-ups' icons: files of DAT entry 0, in the order of TOYS.BIN's icon number
+FIRST_ICON = 62
+ICONS = ("AMMO_CA", "BASE_REP", "BUL_ROUN", "JET_PACK", "POWER_UP", "PUMP_UP", "RANDOM", "R_BOOTS", "SHIELD", "BUL_SPIK",
+         "TELEPORT", "VISION", "WEAP_UP", "PU_AMMO", "PU_HEART", "RUBBISH")
+
+
+def _folder(bind, entry):
+    p = os.path.join(bind, f"{entry:04d}")
+    return p if os.path.isdir(p) else None
+
+
+def _model_entry(cls, index, weapons):
+    """the DAT entry with the toy's files, None without"""
+    if cls == VEHICLE_CLASS:
+        return VEHICLE_ENTRY + index
+    if cls == BUDDY_CLASS:
+        index = SUPER_BUDDIES.get(index, index)
+        return BUDDY_ENTRY + index if index < 36 else None
+    if cls == WEAPON_CLASS and 4 + WEAPON_RECORD * index + 4 <= len(weapons):
+        return WEAPON_ENTRY + struct.unpack_from("<I", weapons, 4 + WEAPON_RECORD * index)[0]
+    return None
+
+
+def _group(cls, entry):
+    """the list the editor shows it in, "" for what the game never finished (no files) or keeps for a mission"""
+    if cls == POWERUP_CLASS:
+        return "powerup"
+    if entry is None or entry == BOSS_VEHICLE:
+        return ""
+    if cls == WEAPON_CLASS:
+        return "weapon"
+    if cls == BUDDY_CLASS:
+        return "buddy"
+    return "turret" if entry in TURRETS else "vehicle"
+
+
+def catalog(bind):
+    """[{group, model (DAT entry, or None), vehicle, super}], by toy id"""
+    with open(os.path.join(bind, "0953/TOYS.BIN"), "rb") as f:
+        toys = parse_toys(f.read())
+    with open(os.path.join(bind, "0953/WEAPONS.BIN"), "rb") as f:
+        weapons = f.read()
+    out = []
+    for cls, index in toys:
+        entry = _model_entry(cls, index, weapons)
+        if entry is not None and not _folder(bind, entry):
+            entry = None
+        out.append({"group": _group(cls, entry), "model": entry if cls in (VEHICLE_CLASS, BUDDY_CLASS) else None,
+                    "vehicle": cls == VEHICLE_CLASS, "super": cls == BUDDY_CLASS and index in SUPER_BUDDIES})
+    return out
+
+
+def battle_sets(bind):
+    """what BATTLE SELECT's TOYS row offers: [{name, pairs}], in its order"""
+    folder, out = os.path.join(bind, "0953"), []
+    for f in os.listdir(folder):
+        m = re.fullmatch(r"(\d+)_BT_(.+)\.BIN", f)
+        if m:
+            with open(os.path.join(folder, f), "rb") as g:
+                v = struct.unpack_from("<12H", g.read(), 4)
+            out.append((int(m.group(1)), {"name": m.group(2).replace("_", " "),
+                                          "pairs": [list(v[i:i + 2]) for i in range(0, 12, 2)]}))
+    return [s for _, s in sorted(out, key=lambda s: s[0])]
+
+
+def valid_pairs(pairs):
+    """a map's own recipes: 6 pairs [normal, mega] of toy ids"""
+    return (isinstance(pairs, list) and len(pairs) == 6
+            and all(isinstance(p, list) and len(p) == 2
+                    and all(type(t) is int and 0 <= t < 180 for t in p) for p in pairs))
+
+
+def tim_png(d):
+    """a 4 or 8 bit TIM with its colours, as a PNG (its first colour row; colour 0 is see-through)"""
+    magic, kind = struct.unpack_from("<2I", d, 0)
+    if magic != 0x10 or kind not in (8, 9):
+        raise ValueError("not a TIM with 16 or 256 colours")
+    size, _, _, cw, _ = struct.unpack_from("<I4H", d, 8)
+    colours = [bytes(((v & 31) * 255 // 31, (v >> 5 & 31) * 255 // 31, (v >> 10 & 31) * 255 // 31, 255 if v else 0))
+               for v in struct.unpack_from(f"<{cw}H", d, 20)]
+    _, _, _, w, h = struct.unpack_from("<I4H", d, 8 + size)
+    at, row = 20 + size, w * 2
+    if len(d) < at + row * h:
+        raise ValueError("a TIM cut short")
+    lines = []
+    for y in range(h):
+        px = d[at + y * row:at + (y + 1) * row]
+        if kind == 8:
+            px = [n for b in px for n in (b & 15, b >> 4)]
+        lines.append(b"\0" + b"".join(colours[p] for p in px))
+
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", row * (2 if kind == 8 else 1), h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(lines))) + chunk(b"IEND", b""))
+
+
+def icons(bind):
+    """{toy id: its icon as a data: address}; a toy without one is left out"""
+    with open(os.path.join(bind, "0953/TOYS.BIN"), "rb") as f:
+        table = f.read()
+    with open(os.path.join(bind, "0953/WEAPONS.BIN"), "rb") as f:
+        weapons = f.read()
+    out = {}
+    for toy, (cls, index) in enumerate(parse_toys(table)):
+        path = None
+        if cls == POWERUP_CLASS:
+            n = struct.unpack_from("<i", table, 4 + toy * 12 + 8)[0] - FIRST_ICON
+            if 0 <= n < len(ICONS):
+                path = os.path.join(bind, "0000", ICONS[n] + ".TIM")
+        else:
+            entry = _model_entry(cls, index, weapons)
+            folder = _folder(bind, entry) if entry is not None else None
+            names = sorted(f for f in os.listdir(folder) if f.endswith(".ICO")) if folder else []
+            path = os.path.join(folder, names[0]) if names else None
+        if path and os.path.exists(path):
+            with open(path, "rb") as f:
+                d = f.read()
+            try:
+                out[toy] = "data:image/png;base64," + base64.b64encode(tim_png(d)).decode()
+            except (ValueError, IndexError, struct.error):
+                continue   # shown by its name alone
+    return out

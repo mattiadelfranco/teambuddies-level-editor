@@ -10,6 +10,7 @@ import * as IM from './atlasimport.js';
 import * as ST from './statics.js';
 import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
+import { initRecipes } from './recipes.js';
 
 const $ = id => document.getElementById(id);
 const isAuto = name => /auto/i.test(name || '');
@@ -244,19 +245,11 @@ export function initUI(onViewMode) {
     s.ed.tcount = +e.target.value; s.ed.tcountTouched = true;
     s.log = `mission set to ${e.target.value} teams on next save (needs as many s0 pads, ideally as many crate zones).`;
   });
-  $('lv-rset').innerHTML = Object.keys(store.cat.recipes)
-    .map(n => `<option value="${n}">${n}${store.cat.recipes[n].name ? ' — ' + store.cat.recipes[n].name : ''}</option>`).join('');
-  $('lv-rset').onchange = e => {
-    if (store.rec.touched && !confirm(`Discard unsaved recipe edits for set ${store.rec.set}?`)) {
-      e.target.value = String(store.rec.set); return;
-    }
-    store.loadRecipeSet(e.target.value);
-  };
+  initRecipes();
 
   store.onChange(what => {
     if (what === 'level') onLevel();
     if (what === 'mission' || what === 'undo') renderMission();
-    if (what === 'recipes' || what === 'level') renderRecipes();
     if (what === 'view' || what === 'layers' || what === 'level') syncViewControls();
     if (what === 'stamp' || what === 'atlas' || what === 'palette') drawPalette();
     refreshInspector();
@@ -351,7 +344,6 @@ function onLevel() {
   $('ly-legend').innerHTML = Object.entries(counts).sort((a, b) => b[1] - a[1])
     .map(([nm, n]) => `<div class="leg"><span class="sw" style="background:${modelColor(nm)}"></span>${nm} ×${n}</div>`)
     .join('');
-  renderRecipes();
 }
 
 // ---- mission script: alleanze + record ----
@@ -415,52 +407,6 @@ function renderMission() {
     if (!orig || orig.val !== val) s.ed.mfields.push({ rec, off, val });
     inp.classList.add('msdirty');
   }));
-}
-
-// ---- recipes ----
-function renderRecipes() {
-  $('lv-rsetlbl').textContent = '— set ' + store.rec.set
-    + (store.cat.recipes[store.rec.set].name ? ' (' + store.cat.recipes[store.rec.set].name + ')' : '');
-  if ($('lv-rset').value !== String(store.rec.set)) $('lv-rset').value = String(store.rec.set);
-  const toyOpt = v => Object.keys(store.cat.toyNames)
-    .map(t => `<option value="${t}"${+t === v ? ' selected' : ''}>${t} — ${store.cat.toyNames[t]}</option>`).join('');
-  $('lv-rrows').innerHTML = store.rec.pairs
-    .map((p, i) => `<div class="rrow"><span class="hint" style="width:12px">${i + 1}</span>
-      <select data-i="${i}" data-j="0" title="normal crate">${toyOpt(p[0])}</select>
-      <select data-i="${i}" data-j="1" title="mega version">${toyOpt(p[1])}</select></div>`).join('');
-  $('lv-rrows').querySelectorAll('select').forEach(s => s.onchange = () => store.apply(st => {
-    st.rec.pairs[+s.dataset.i][+s.dataset.j] = +s.value;
-    st.rec.touched = true;
-  }));
-  // recipes are PER MISSION: set N belongs to mission N (entry 512+N)
-  const lvName = (store.cat.levels.find(l => +l.entry === 512 + store.rec.set) || {}).name;
-  $('lv-ruse').textContent = lvName
-    ? `set ${store.rec.set} = mission ${store.rec.set} — ${lvName} (entry ${512 + store.rec.set})`
-    : `set ${store.rec.set} = mission ${store.rec.set} (no campaign level with that index)`;
-  // guard: a set that THIS level does not use has no effect on what you test
-  const own = store.mission();
-  const warn = $('lv-rwarn');
-  if (own !== undefined && own !== store.rec.set) {
-    const oname = store.cat.recipes[own] && store.cat.recipes[own].name;
-    warn.style.display = '';
-    warn.style.color = '#ff8f8f';
-    warn.innerHTML = `⚠ <b>${store.lvl.name} is mission ${own}, so it uses set ${own}`
-      + `${oname ? ' (' + oname + ')' : ''}</b> — not set ${store.rec.set}. `
-      + 'Edits here will NOT show up in this level.';
-    const b = document.createElement('button');
-    b.textContent = `switch to set ${own}`;
-    b.style.marginTop = '4px';
-    b.onclick = () => {
-      if (store.rec.touched
-          && !confirm(`Discard unsaved edits to set ${store.rec.set}?`)) return;
-      store.loadRecipeSet(own);
-    };
-    warn.appendChild(document.createElement('br'));
-    warn.appendChild(b);
-  } else {
-    warn.style.display = 'none';
-    warn.textContent = '';
-  }
 }
 
 // ---- inspector ----
@@ -612,9 +558,9 @@ function refreshInspector() {
       note.textContent = ow ? `→ nearest claimed base: TEAM ${ow.team + 1} (verify in game)`
                             : '→ no base: ownership undefined';
     }
-    const kinds = ST.kindsPlaced().size;
-    if (kinds > ST.MAX_KINDS)
-      note.textContent += ` ⚠ This map has ${kinds} kinds of turret and vehicle: with more than ${ST.MAX_KINDS} the battle may not start.`;
+    const n = ST.vehiclePlaces();
+    if (n > ST.MAX_VEHICLES)
+      note.textContent += ` ⚠ ${n} kinds of vehicle and turret in this map, those the crates build included: with more than ${ST.MAX_VEHICLES} the battle never starts.`;
   } else if (sel.k === 'in') {
     const r = st.inst[sel.i];
     const deg = Math.round(((r[5] >>> 16) & 0xfff) / 4096 * 360);
@@ -719,13 +665,7 @@ async function exportDialog() {
   try { saved = await (await fetch('/api/tbmap/' + store.entry)).json(); } catch (e) { saved = {}; }
   const levels = (store.cat.levels || []);
   const mapName = m => { const l = levels.find(x => +x.entry === 512 + m); return (l ? l.name : 'map ' + m); };
-  const toys = store.cat.toyNames || {};
-  const toyOpts = v => Object.keys(toys).map(t => `<option value="${t}"${+t === v ? ' selected' : ''}>${esc(toys[t])}</option>`).join('');
   const sb = saved.battles || [];
-  const crates = saved.crates || null;
-  // the TOYS row's first choice (0_BT_PARK_AREA.BIN): where a level's own crates start
-  const PARK = [[38, 112], [39, 113], [28, 104], [40, 114], [30, 106], [2, 3]];
-  const cr = crates || PARK;
   const d = document.createElement('dialog');
   d.className = 'xdlg';
   d.innerHTML = `<form method="dialog">
@@ -747,11 +687,8 @@ async function exportDialog() {
     <div class="xrow">its own song (MP3, played in place of the track above)${saved.hasSong ? ' <small>it has one</small>' : ''}</div>
     <input type="file" name="song" accept=".mp3,audio/mpeg">
     <label class="xchk"><input type="checkbox" name="song_clear"> remove the song it has</label>
-    <h4><label class="xchk"><input type="checkbox" name="crates_on"${crates ? ' checked' : ''}> Crates of its own</label>
-      <small>in place of the TOYS row's choice</small></h4>
-    <div class="xcrates">${[0, 1, 2, 3, 4, 5].map(i => `<div class="xrow">${i + 1}
-      <select name="cn_${i}"${crates ? '' : ' disabled'}>${toyOpts(cr[i][0])}</select>
-      mega <select name="cm_${i}"${crates ? '' : ' disabled'}>${toyOpts(cr[i][1])}</select></div>`).join('')}</div>
+    <h4>Crates</h4>
+    <div class="xrow">${store.ed.crates ? 'this map\'s own recipes' : 'picked in BATTLE SELECT (TOYS)'} <small>change it in the Recipes tab</small></div>
     <h4>Loading picture <small>any size, shown at 640 x 512</small></h4>
     <input type="file" name="loading" accept="image/png">
     <label class="xchk"><input type="checkbox" name="loading_clear"> remove the one it has</label>
@@ -759,8 +696,6 @@ async function exportDialog() {
     <menu><button value="cancel">Cancel</button><button value="ok" class="primary">${cfg.map && cfg.map.entry ? 'Save' : 'Export'}</button></menu>
   </form>`;
   document.body.appendChild(d);
-  const fe = d.querySelector('form').elements;
-  fe.crates_on.onchange = () => d.querySelectorAll('.xcrates select').forEach(x => { x.disabled = !fe.crates_on.checked; });
   d.showModal();
   const res = await new Promise(r => d.addEventListener('close', () => r(d.returnValue), { once: true }));
   const f = d.querySelector('form').elements;
@@ -774,7 +709,6 @@ async function exportDialog() {
   const opts = {
     entry: store.entry, name: f.name.value, author: f.author.value, description: f.description.value,
     id: saved.id || '', battles, music: f.music.value === '' ? null : +f.music.value,
-    crates: f.crates_on.checked ? [0, 1, 2, 3, 4, 5].map(i => [+f['cn_' + i].value, +f['cm_' + i].value]) : null,
     loadingClear: f.loading_clear.checked,
     songClear: f.song_clear.checked,
   };

@@ -36,6 +36,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tb_toys  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 EXPORT = os.path.join(CACHE, "export")
@@ -66,6 +67,19 @@ def saved_manifest(entry):
         return json.load(open(os.path.join(MODS, str(entry).zfill(4), "tbmap.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def own_crates(entry):
+    """the level's own crate recipes: 6 pairs [normal, mega], None when BATTLE SELECT's TOYS row picks them"""
+    pairs = saved_manifest(entry).get("crates")
+    return pairs if tb_toys.valid_pairs(pairs) else None
+
+
+def set_crates(entry, pairs):
+    """the level's own crate recipes into its tbmap.json (None: none of its own)"""
+    if pairs is not None and not tb_toys.valid_pairs(pairs):
+        raise ValueError("crates: 6 pairs [normal, mega] of toy numbers, 0 to 179")
+    settings(entry, {"crates": pairs})
 
 
 def package_id(path):
@@ -164,12 +178,14 @@ def has_song(entry):
 
 def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=False):
     """Format 2's settings of the level from the Export dialog: "battles", "crates" and "music" as given (empty or
-    None: the base map's, the key goes) into its tbmap.json, loading.png (PNG bytes; loading_clear: none) and
+    None: the base map's, the key goes; not given: left as it is) into its tbmap.json, loading.png (PNG bytes; loading_clear: none) and
     music.mp3 (MP3 bytes; song_clear: none)"""
     dst = edit_folder(entry)
     man = saved_manifest(entry)
     for key in ("battles", "crates", "music"):
-        v = s.get(key)
+        if key not in s:
+            continue
+        v = s[key]
         if v in (None, [], ""):
             man.pop(key, None)
         else:

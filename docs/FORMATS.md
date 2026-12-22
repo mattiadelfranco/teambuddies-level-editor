@@ -299,6 +299,33 @@ Recipes are **per mission**, not per world: `FUN_80083304` (ENG) is called with
 (PARK_AREA, JUNGLE_AREA, ALL_FLAME_WEAPONS…) are just labels on some of the
 indices — they do **not** group missions.
 
+In a **battle** the mission's set is not used: BATTLE SELECT's TOYS row picks one of the `N_BT_*.BIN` sets, which have
+the same layout. A map of the PC port can bring its own (`crates` in `tbmap.json`, docs/TBMAP_FORMAT.md): they replace
+all of them. The editor's **Recipes** tab edits that key; where an ISO can be built, saving also writes the mission's
+`M_CRATECONTENTS.BIN`.
+
+The six pairs are the six piles the game knows, the same for every team: 1 crate; 2 side by side; 2 stacked; 4 flat;
+4 as a wall (2 wide, 2 high); 8 as a cube. The first toy of a pair comes from a pile of red crates only; one blue
+(mega) crate in the pile is enough for the second.
+
+What comes out goes by the toy's class (`TOYS.BIN`): a weapon or a power-up lands on the ground; a buddy joins the team,
+or leaves health and ammo if it has 4 already; a vehicle appears, or leaves health and ammo if the map is full.
+
+The red toy of some piles is also what a battle's teams start with, by its index alone, with no check of its class:
+"2 stacked" (and "4 as a wall", in some battle types) as buddies, "1 crate" as their weapon. A toy of another class
+there gives whatever has that index among the buddies (or the weapons), so the editor offers only the right class.
+
+**At most 8 vehicles.** The function that lists the vehicles to load (European disc: GAME `0x800F6B44`) writes them in
+an array of 8 on the stack and never checks: from the ninth on it overwrites saved registers. In game (European disc) 8
+start and 9 or 10 stay on the "BATTLE" screen. A place goes to each recipe slot, normal and mega, whose toy is a vehicle
+or a turret (**the same one twice takes two**), to each of the map's two special toys (`LEVELS.BIN` `+0x7c`/`+0x7e`)
+that is one, and to each kind in the extra list that is not in the array yet.
+
+A toy's files: vehicle, DAT entry `1120 + index`; weapon, `1058 +` the first `u32` of its `WEAPONS.BIN` record (4 +
+100 × index); buddy, `1004 + index`, the super ones (36–43) with the plain one's. Each has its models (`.LOD`) and most
+an icon (`.ICO`, a 64 × 64 TIM). The power-ups' icons are files of entry 0, by the third field of `TOYS.BIN` (62 =
+`AMMO_CA.TIM` and on; the list is in `tools/tb_toys.py`). The editor reads them from the disc while it runs.
+
 ---
 
 ## LOD — 3D models (MDL.BND)
@@ -518,9 +545,8 @@ The game reads it in two ways:
   as a **vehicle index** (`FUN_800a7fbc`, `FUN_800a8780`), whatever the toy's class. So the list places vehicles and
   turrets, never trees or buildings: the 16 turret records give vehicles 30–45, and the others whatever index their
   first drop happens to have. The vehicle's model is DAT entry `1120 + index`. The pool holds 18 vehicles.
-- A battle loads the models of at most **8 different vehicles**: 2 always (indexes 10 and 28), those in the crates' toys
-  (2 in every BATTLE SELECT choice) and those of the extra list. With 9 it never starts (seen in game with vehicles,
-  turrets and a mix, European disc), so the list has room for 4 kinds.
+- A battle has room for **8 vehicles** in all, those the crates build included; with 9 it never starts. How they are
+  counted: "Crate recipes" below.
 
 | extra-list types | what appears |
 |---|---|

@@ -68,7 +68,7 @@ for [the PC port](https://github.com/mattiadelfranco/team-buddies-revival-pc) (i
 zip with `manifest.json` and the level's files. The port shows it in BATTLE SELECT in place of the level's own map,
 at any size, without rebuilding the ISO and without the engine patch. The editor's **📦 Export .tbmap** button does
 the same (`POST /api/export_tbmap`); with `TB_PORT_MAPS=<the game's maps folder>` set for the server, a copy goes
-straight there. Mission settings kept outside the level's files (zone config, crate recipes, team count) and the
+straight there. Mission settings kept outside the level's files (the story missions' crate recipes, team count) and the
 engine patch's turret teams do not travel in a package.
 
 ## For the PC port's launcher: prepare.py, package_release.py
