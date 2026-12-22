@@ -7,7 +7,9 @@ is a pad nobody can see, a picture without the record is a pad where nothing wor
 every pad gets its picture where it is missing, and a picture with no pad is painted over with the ground around it.
 
 What a pad looks like is read from the game's own level the map was made from (source()), so the tiles are the ones of
-its atlas. Two of the story's levels paint no pads (Ewe Fiend, Bossa Nova): there nothing is known and nothing done.
+its atlas. Two of the story's levels paint no pads and have no tiles for them (Ewe Fiend, Bossa Nova; their pads stand
+between tiles, some in the water or on each other): a custom map made from one gets the picture from another of the
+disc's levels put into free cells of its atlas (lend()), and its pads a place where one fits (place()).
 """
 import glob
 import json
@@ -195,36 +197,213 @@ def _one(folder, ext):
     return next(iter(glob.glob(os.path.join(folder, "*" + ext))), None)
 
 
-def source(bind, folder, entry):
+def made_from(folder):
+    """the game's level (entry - 512) a custom map in another's place was made from, or None"""
+    try:
+        with open(os.path.join(folder, "tbmap.json"), encoding="utf-8") as f:
+            return json.load(f).get("made_from")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+LENDER = "0518"               # Quarrelsome Quarry: 4 painted pads, one per colour
+LENT = (0, 4)                 # of its picture's 8 frames, the lamps off and on: the two cells the atlases have free
+
+
+def _tim(d):
+    """a level's 4bpp atlas: (CLUT rows, bytes per pixel row, offset of the pixels, columns of cells, rows)"""
+    clen, _, _, _, ch = struct.unpack_from("<IHHHH", d, 8)
+    iw, ih = struct.unpack_from("<2H", d, 8 + clen + 8)
+    return ch, iw * 2, 8 + clen + 12, iw // 16, ih // 64
+
+
+def _cell(d, c):
+    """the offsets of the 64 pixel rows (32 bytes) of an atlas cell"""
+    _, row, px, cols, _ = _tim(d)
+    return [px + (c // cols * 64 + y) * row + c % cols * 32 for y in range(64)]
+
+
+def lend(bind, folder, write=False):
+    """The PadArt of a level whose atlas has no pad picture, from LENDER's: its two cells and its colours looked for in
+    the folder's .TIM and, with write, put into free cells of it when they are not there. None: they are not there."""
+    src, tim, pnd = os.path.join(bind, LENDER), _one(folder, ".TIM"), _one(folder, ".PND")
+    if not (tim and pnd and all(_one(src, e) for e in (".PND", ".PLD", ".TIM"))):
+        return None
+    data = {}
+    for k, path in {"pnd": _one(src, ".PND"), "pld": _one(src, ".PLD"), "tim": _one(src, ".TIM"),
+                    "to": tim, "level": pnd}.items():
+        with open(path, "rb") as f:
+            data[k] = f.read()
+    art, st, d = PadArt(data["pnd"], data["pld"]), data["tim"], bytearray(data["to"])
+    cols = _tim(st)[3]
+    first = next(iter(art.pads.values()))["frames"][0]
+    cells = []                                       # LENDER's cells, and what they become in this atlas
+    for n in LENT:
+        u, v = struct.unpack_from("<HB", first, n * 12)
+        cells.append((v >> 6) * cols + (u >> 6))
+    pix = [[st[o:o + 32] for o in _cell(st, c)] for c in cells]
+    _, _, _, dcols, drows = _tim(d)
+    grid = range(dcols * drows)
+    at = [next((c for c in grid if [bytes(d[o:o + 32]) for o in _cell(d, c)] == p), None) for p in pix]
+    if at[1] is None and at[0] is not None and not write:
+        at[1] = at[0]
+    if None in at:
+        if not write:
+            return None
+        lv, off = data["level"], tiles_offset(data["level"])
+        n1 = max(struct.unpack_from("<h", lv, off + ANIM)[0], 0)
+        used = {(lv[o + 2] >> 6) * dcols + (struct.unpack_from("<H", lv, o)[0] >> 6)
+                for o in [off + i * REC for i in range(4096)] + [off + ANIM + 2 + i * 12 for i in range(n1)]}
+        free = [c for c in grid if c not in used and c not in at]
+        free.sort(key=lambda c: any(any(d[o:o + 32]) for o in _cell(d, c)))   # the empty ones first
+        for k, c in enumerate(at):
+            if c is None:
+                if not free and not k:
+                    return None                      # the atlas is full (cells imported by hand)
+                if not free:
+                    at[k] = at[0]                    # room for one cell only: the lamps stay off
+                    break
+                at[k] = free.pop(0)
+                for o, line in zip(_cell(d, at[k]), pix[k]):
+                    d[o:o + 32] = line
+
+    def clut(i):
+        """this atlas' row for LENDER's colours i (added at the end with write)"""
+        row = st[20 + i * 32:52 + i * 32]
+        n = _tim(d)[0]
+        hit = next((k for k in range(n) if bytes(d[20 + k * 32:52 + k * 32]) == row), None)
+        if hit is None and write and n < 250:
+            d[20 + n * 32:20 + n * 32] = row
+            struct.pack_into("<I", d, 8, struct.unpack_from("<I", d, 8)[0] + 32)
+            struct.pack_into("<H", d, 18, n + 1)
+            hit = n
+        return hit
+
+    def moved(rec, cell, colour):
+        u, v = struct.unpack_from("<HB", rec)
+        return struct.pack("<HB", cell % dcols * 64 + (u & 63), cell // dcols * 64 + (v & 63)) + rec[3:7] + bytes([colour]) + rec[8:]
+
+    for p in art.pads.values():
+        colour = clut(p["recs"][0][7])
+        if colour is None:
+            return None
+        p["recs"] = [moved(r, at[0], colour) for r in p["recs"]]
+        n = [len(f) // 12 for f in p["frames"]]
+        p["frames"] = [b"".join(moved(f[k * 12:k * 12 + 12], at[m // 4 <= k < m - m // 4], colour) for k in range(m))
+                       for f, m in zip(p["frames"], n)]
+    art.looks = [{p["recs"][k][:7] for p in art.pads.values()} for k in range(4)]
+    if bytes(d) != data["to"]:
+        with open(tim, "wb") as f:
+            f.write(d)
+    return art
+
+
+def place(folder):
+    """The pads of a custom map that stand between tiles go to the nearest place where a pad fits: level, dry ground
+    with nothing on it, 4 tiles or more from the other pads, that can be walked to from where the pad was (a small
+    platform: with less room around the pad), else anywhere. True: the PLD was written again."""
+    pnd, pld, pth = (_one(folder, e) for e in (".PND", ".PLD", ".PTH"))
+    if not (pnd and pld and pth):
+        return False
+    with open(pld, "rb") as a, open(pnd, "rb") as b, open(pth, "rb") as c:
+        p, d, walk = bytearray(a.read()), b.read(), c.read()[:128 * 128]
+    pads = pad_tiles(p)
+    if None not in pads:
+        return False
+    off = tiles_offset(d)
+    n_names, n_inst = struct.unpack_from("<2H", d, 4)
+    hm = struct.unpack_from("<4225h", d, off - 65 * 65 * 2)
+    things = [struct.unpack_from("<h2xh", d, 12 + n_names * 32 + i * 20 + 4) for i in range(n_inst)]
+    things = [(x / 8, 64 - z / 8) for x, z in things]
+    piece = {}                                       # half-tile -> which piece of ground units can walk on it is in
+    for i in range(128 * 128):
+        if i in piece or walk[i] & 16:
+            continue
+        todo, piece[i] = [i], i
+        while todo:
+            c = todo.pop()
+            for n, ok in ((c - 1, c % 128), (c + 1, c % 128 < 127), (c - 128, c >= 128), (c + 128, c < 127 * 128)):
+                if ok and n not in piece and not walk[n] & 16:
+                    piece[n] = i
+                    todo.append(n)
+    moving = set(_entries(d, off))                   # water, lava
+
+    def fits(x, z, room):
+        """the piece of ground a pad's square from (x, z) with room tiles around it would be on; None: it does not fit"""
+        span = range(-room, 2 + room)
+        block = [(x + i, z + j) for j in span for i in span]
+        hs = [hm[(z + j) * 65 + x + i] for j in range(-room, 3 + room) for i in range(-room, 3 + room)]
+        on = {piece.get((b * 2 + j) * 128 + a * 2 + i) for a, b in block for i in (0, 1) for j in (0, 1)}
+        if (max(hs) - min(hs) > 1 or len(on) != 1 or any(b * 64 + a in moving for a, b in block)
+                or any(max(abs(a - x - 1), abs(b - z - 1)) < 1.5 + room for a, b in things)):
+            return None
+        return on.pop()
+
+    spots = {room: {(x, z): n for z in range(1, 61) for x in range(1, 61) if (n := fits(x, z, room)) is not None}
+             for room in (1, 0)}
+    o = struct.unpack_from("<I", p, 8)[0] + 12
+    done = [(t % 64, t // 64) for t in pads if t is not None]
+    for i, t in enumerate(pads):
+        if t is not None:
+            continue
+        x, z = (v / 512 + 31 for v in struct.unpack_from("<2h", p, o + i * 8))
+        home = piece.get(int(z * 2 + 2) * 128 + int(x * 2 + 2))
+        s = None
+        for room, here in ((1, True), (0, True), (1, False), (0, False)):
+            near = [c for c, n in spots[room].items() if (n == home or not here)
+                    and all(max(abs(c[0] - a), abs(c[1] - b)) >= 4 for a, b in done)]
+            if near:
+                s = min(near, key=lambda c: (c[0] - x) ** 2 + (c[1] - z) ** 2)
+                break
+        if s is None:                                # no such place: on the tile grid at least
+            s = tuple(max(1, min(60, round(v))) for v in (x, z))
+        done.append(s)
+        struct.pack_into("<2h", p, o + i * 8, s[0] * 512 - 16128, s[1] * 512 - 16128)
+    with open(pld, "wb") as f:
+        f.write(p)
+    return True
+
+
+def source(bind, folder, entry, write=False):
     """(PadArt, the pads left bare on purpose) for the level in folder, an edit of entry: the game's level its files
     come from is the one it was made from (tbmap.json's made_from: a story level in another's place), else entry's own.
     A pad the game's own level leaves bare (a team that builds nothing there) stays so while it is not moved; in a
-    custom map made from a story level every pad is a player's."""
-    made = None
-    try:
-        with open(os.path.join(folder, "tbmap.json"), encoding="utf-8") as f:
-            made = json.load(f).get("made_from")
-    except (OSError, ValueError, AttributeError):
-        pass
+    custom map made from a story level every pad is a player's. write: the folder's atlas may be given the picture
+    (lend())."""
+    made = made_from(folder)
     src = os.path.join(bind, f"{512 + made:04d}" if isinstance(made, int) else entry)
     pnd, pld = _one(src, ".PND"), _one(src, ".PLD")
     if not (pnd and pld):
         return None, set()
     with open(pnd, "rb") as a, open(pld, "rb") as b:
         art = PadArt(a.read(), b.read())
-    return art, set() if src != os.path.join(bind, entry) else art.bare
+    if src == os.path.join(bind, entry):
+        return art, art.bare
+    return (art if art.pads else lend(bind, folder, write) or art), set()
 
 
 def settle_folder(bind, folder, entry):
-    """settle() on the files of a level's edit; True: its PND was written again"""
-    art, bare = source(bind, folder, entry)
+    """settle() on the files of a level's edit; True: they were changed"""
+    art, bare = source(bind, folder, entry, write=True)
+    placed = isinstance(made_from(folder), int) and place(folder)
     pnd, pld = _one(folder, ".PND"), _one(folder, ".PLD")
     if not (art and pnd and pld):
         return False
     with open(pnd, "rb") as a, open(pld, "rb") as b:
         d, pads = bytearray(a.read()), pad_tiles(b.read())
     if not settle(d, pads, art, bare):
-        return False
+        return placed
     with open(pnd, "wb") as f:
         f.write(d)
     return True
+
+
+def without_picture(bind, folder, entry):
+    """the numbers (from 1) of a custom map's pads nobody will see in the game: the atlas had no room for the picture"""
+    art, bare = source(bind, folder, entry)
+    pnd, pld = _one(folder, ".PND"), _one(folder, ".PLD")
+    if not (art and pnd and pld) or not isinstance(made_from(folder), int):
+        return []
+    with open(pnd, "rb") as a, open(pld, "rb") as b:
+        d, pads = a.read(), pad_tiles(b.read())
+    return [i + 1 for i, t in enumerate(pads) if t is None or not art.painted(d, t, tiles_offset(d))]

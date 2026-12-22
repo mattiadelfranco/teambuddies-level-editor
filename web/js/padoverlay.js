@@ -36,7 +36,6 @@ const inb = b => b.every(([x, z]) => x >= 0 && x < 64 && z >= 0 && z < 64);
 function ringFillerOff(tl, cx, cz) {
   const ctr = new Set(blockOf(cx, cz).map(([x, z]) => z * 64 + x));
   const seen = new Map();
-  let best = -1, bn = 0;
   const [x0, z0] = blockOf(cx, cz)[0];
   const ring = [];
   for (let j = -1; j < 5; j++) for (let k = -1; k < 5; k++) ring.push([x0 + k, z0 + j]);
@@ -45,11 +44,12 @@ function ringFillerOff(tl, cx, cz) {
     if (ctr.has(i) || x < 0 || x >= 64 || z < 0 || z >= 64) continue;
     let key = '';
     for (let k = 0; k < 28; k++) key += String.fromCharCode(tl[i * 28 + k]);
-    const n = (seen.get(key) || 0) + 1;
-    seen.set(key, n);
-    if (n > bn) { bn = n; best = i; }
+    const e = seen.get(key);
+    if (e) e.n++; else seen.set(key, { i, n: 1 });
   }
-  return best * 28;
+  let best = { i: 0, n: 0 };                      // of as many, the first met, as the server
+  for (const e of seen.values()) if (e.n > best.n) best = e;
+  return best.i * 28;
 }
 
 const QUAD = [0, 1, 64, 65];                      // the square's tiles, from its first one

@@ -256,6 +256,11 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     warnings = []
     if folder.startswith(BIND):
         warnings.append("the level has no edits: the package is the game's own level")
+    else:
+        unseen = tb_padart.without_picture(BIND, folder, entry)
+        if unseen:
+            warnings.append(f"pads {', '.join(map(str, unseen))} can't be seen in the game: the level's textures have no "
+                            "free cell for their picture (free one in the Palette)")
     if os.path.exists(os.path.join(DATA, "estratto/ENG.BIN.orig")):
         warnings.append("turret teams (engine patch) are not in the PC port: placed turrets take the nearest base's team")
     out_path = out_path or os.path.join(EXPORT, mod_id + ".tbmap")

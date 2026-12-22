@@ -139,6 +139,53 @@ class PadArtTest(unittest.TestCase):
             with open(os.path.join(custom, "X.PND"), "rb") as f:
                 self.assertWhole(bytearray(f.read()), PADS)
 
+    def test_level_without_pad_tiles_borrows_them(self):
+        """Ewe Fiend, Bossa Nova: no pad picture in the atlas, a pad between tiles; a custom map made from one gets both"""
+        def tim(cells):   # 4 x 4 cells, one CLUT; cells: number -> its byte
+            rows = b"".join(bytes([cells.get(r // 64 * 4 + c, 0)]) * 32 for r in range(256) for c in range(4))
+            return (struct.pack("<II", 0x10, 8) + struct.pack("<I4H", 12 + 32, 0, 0, 16, 1) + bytes([cells[0]] * 32)
+                    + struct.pack("<I4H", 12 + len(rows), 0, 0, 64, 256) + rows)
+
+        def frame(cell, k):   # as the game's: every quadrant the same cell, turned
+            return struct.pack("<HB", cell % 4 * 64 + 63 * (k & 1), cell // 4 * 64 + 63 * (k >> 1)) + bytes([k] * 4 + [0] * 5)
+
+        lender = make_pnd([])
+        rows, frames = [], b""
+        off = P.tiles_offset(lender)
+        for k, q in enumerate(P.QUAD):
+            o = off + (PADS[0] + q) * P.REC
+            lender[o:o + P.REC] = frame(5, k) + bytes(16)
+            rows.append(struct.pack("<HHIHHI", PADS[0] + q, 1, 4, 8, 0, k * 8))
+            frames += b"".join(frame(5 + n % 5, k) for n in range(8))
+        lender[off + P.ANIM:] = struct.pack("<h", 32) + frames + struct.pack("<H", 4) + b"".join(rows)
+        with tempfile.TemporaryDirectory() as tmp:
+            def folder(name, **files):
+                os.mkdir(os.path.join(tmp, name))
+                for n, b in files.items():
+                    with open(os.path.join(tmp, name, "tbmap.json" if n == "json" else "X." + n), "wb") as f:
+                        f.write(b)
+                return os.path.join(tmp, name)
+
+            def read(ext):
+                with open(os.path.join(custom, "X." + ext), "rb") as f:
+                    return f.read()
+            grass = make_pnd([], water=[20 * 64 + 20])
+            between = bytearray(make_pld([20 * 64 + 20]))
+            struct.pack_into("<2h", between, 80, 20 * 512 - 16384 + 512, 20 * 512 - 16384 + 512)
+            level = dict(PND=grass, PLD=bytes(between), TIM=tim({0: 7}), PTH=bytes(128 * 128))
+            folder(P.LENDER, PND=lender, PLD=make_pld(PADS[:1]), TIM=tim({0: 9, 5: 50, 9: 90}))
+            folder("0526", **level)
+            custom = folder("custom", json=b'{"base": 6, "made_from": 14}', **level)
+            self.assertTrue(P.settle_folder(tmp, custom, P.LENDER))
+            self.assertEqual(P.without_picture(tmp, custom, P.LENDER), [])
+            t = P.pad_tiles(read("PLD"))[0]
+            self.assertNotIn(20 * 64 + 20, [t + q for q in P.QUAD])   # not in the water
+            colours, *_ = P._tim(read("TIM"))
+            self.assertEqual(colours, 2)                              # its own and the pad's
+            before = read("PND"), read("PLD"), read("TIM")
+            self.assertFalse(P.settle_folder(tmp, custom, P.LENDER))
+            self.assertEqual(before, (read("PND"), read("PLD"), read("TIM")))
+
 
 if __name__ == "__main__":
     unittest.main()

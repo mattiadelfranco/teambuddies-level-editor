@@ -266,6 +266,9 @@ calibration predated the exact tile-array offset fix and is obsolete.
   frames of its own (the game recolours the frames for the team). Nothing in the
   files links it to the record: without it the pad works but nobody sees it.
   `tools/tb_padart.py` keeps the two together on every save, import and export.
+  EWEFIEND and BOSSANOVA have no cells for it in their atlas and pads between
+  tiles: a custom map made from them gets two cells and the colours from
+  QUARRELSOMEQUARRY's atlas, and its pads the nearest place where one fits.
   Crate-launch zones (s3) have no picture of their own in any vanilla level.
 - **Animation queue** (`tiles_start + 131072`):
   `s16 n_tex` + `n_tex * 12-byte` animated-texture records, then
