@@ -8,41 +8,46 @@ export const title = t => String(t).toLowerCase().replace(/(^|[ (])([a-z])/g, (_
 export const isTurret = type => !!store.cat.staticModels[type] && /^Turret/i.test(store.cat.statics[type] || '');
 
 // ---- the extra list: vehicles and turrets ----
+// The tank that follows the toys: a 1 in the record's last field makes the game put there the vehicle this battle's
+// crates build. Its type says what stays when they build none, and what a game that doesn't know the field shows.
+const TOYS_TANK_TYPE = 6;   // a baby tank
+export const TOYS_TANK = -1;   // its id in the catalog, where the others have their type
+export const followsToys = r => r[9] === 1;
+export const newRecord = (id, x, z, team) => [0, 0, x, 16, z, id === TOYS_TANK ? TOYS_TANK_TYPE : id, 0, 512, team,
+  id === TOYS_TANK ? 1 : 0];
+export const recordName = r => (followsToys(r) ? 'Tank from the toys' : placedName(r[5]));
+
 export function placedName(type) {
   if (isTurret(type)) return store.cat.statics[type];
   const v = store.cat.staticVehicles[type];
   return v ? title(v) : 'Nothing certain (' + (store.cat.statics[type] || 'type ' + type) + ')';
 }
 
-// what the catalog offers: every turret, and each vehicle once (many types place the same one)
-export function placeable() {
-  const types = Object.keys(store.cat.staticModels).map(Number).sort((a, b) => a - b);
-  const seen = new Set();
-  return {
-    turrets: types.filter(isTurret),
-    vehicles: types.filter(t => {
-      const m = store.cat.staticModels[t];
-      return !isTurret(t) && !seen.has(m) && seen.add(m);
-    }),
-  };
-}
+// what the catalog offers: every turret. The types that place one fixed vehicle are left out: in the game the tank
+// changes with the toys (TOYS_TANK); maps that have them keep them
+export const turrets = () => Object.keys(store.cat.staticModels).map(Number).filter(isTurret).sort((a, b) => a - b);
 
 // The game lists the vehicles a battle needs in an array of 8, with no check: with a ninth the battle never starts
 // (docs/FORMATS.md, "Crate recipes"). Each crate pile that builds a vehicle or a turret takes a place, even for the
-// same one twice; so do the map's two special toys; then each kind the map places that isn't there yet.
+// same one twice; so do the map's two special toys; then each kind the map places that isn't there yet. The tank that
+// follows the toys is one of the crates' own, so it takes none, unless the recipes build no vehicle.
 export const MAX_VEHICLES = 8;
 const TOYS_ROW = 2;   // the most a choice of BATTLE SELECT's TOYS row takes
-export const kindsPlaced = () => new Set((store.ed.extra || []).map(r => store.cat.staticModels[r[5]]).filter(Boolean));
-export function vehiclePlaces(pairs = store.ed.crates, more = 0) {   // more: a model to be placed too
-  const listed = [...(pairs || []).flat(), ...(store.cat.specialToys[store.mission()] || [])]
-    .map(id => store.cat.toys[id]).filter(t => t && t.vehicle).map(t => t.model);
-  const placed = kindsPlaced();
-  if (more) placed.add(more);
+const vehicleModels = ids => ids.map(id => store.cat.toys[id]).filter(t => t && t.vehicle).map(t => t.model);
+function turretModels() {
+  return new Set(turrets().map(t => store.cat.staticModels[t]));
+}
+export function vehiclePlaces(pairs = store.ed.crates, more = []) {   // more: records to be placed too
+  const built = vehicleModels((pairs || []).flat()), turret = turretModels();
+  const listed = [...built, ...vehicleModels(store.cat.specialToys[store.mission()] || [])];
+  const fromToys = !pairs || built.some(m => !turret.has(m));   // every choice of the TOYS row has a vehicle
+  const placed = new Set([...(store.ed.extra || []), ...more].filter(r => !(fromToys && followsToys(r)))
+    .map(r => store.cat.staticModels[r[5]]).filter(Boolean));
   return listed.length + (pairs ? 0 : TOYS_ROW) + [...placed].filter(m => !listed.includes(m)).length;
 }
-export function tooManyKinds(type) {   // with one of this type added: why not, else ''
-  const model = store.cat.staticModels[type];
-  return kindsPlaced().has(model) || vehiclePlaces(undefined, model) <= MAX_VEHICLES ? ''
+export function tooManyKinds(id) {   // with one of these added: why not, else ''
+  const n = vehiclePlaces(undefined, [newRecord(id, 0, 0, 0)]);
+  return n <= MAX_VEHICLES || n === vehiclePlaces() ? ''
     : `not placed: a battle takes ${MAX_VEHICLES} kinds of vehicle and turret, those the crates build included, and with more it never starts. Use one of the kinds already on the map${store.ed.crates ? ', or fewer vehicles in the Recipes tab' : ''}.`;
 }
 

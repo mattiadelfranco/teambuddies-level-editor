@@ -545,11 +545,14 @@ function refreshInspector() {
     $('if-rot').onchange = e => setRot(+e.target.value || 0);
     $('if-rotl').onclick = () => setRot(Math.round((st.extra[sel.i][7] & 0xfff) / 4096 * 360) - 90);
     $('if-rotr').onclick = () => setRot(Math.round((st.extra[sel.i][7] & 0xfff) / 4096 * 360) + 90);
-    if (!store.cat.staticModels[r[5]])
+    if (ST.followsToys(r))
+      note.textContent = 'The tank that the crates build with the toys picked for the battle: each choice brings its own. '
+        + `When the crates build no vehicle, and in versions of the game older than this feature, a ${ST.placedName(r[5])} is here.`;
+    else if (!store.cat.staticModels[r[5]])
       note.textContent = `⚠ “${store.cat.statics[r[5]] || 'type ' + r[5]}” places nothing certain: the game reads memory `
         + 'nobody set, so what appears can change from one battle to the next. Better deleted.';
     else if (!ST.isTurret(r[5]))
-      note.textContent = `The game places a vehicle here, whatever the entry's own name says (“${store.cat.statics[r[5]]}”, ${r[5]}).`;
+      note.textContent = `Always this vehicle, whatever toys are picked. For one that changes with them, use “Tank from the toys” in the Catalog.`;
     else if (f8 > 0) note.textContent = `TEAM ${f8} FORCED (via ENG patch).`;
     else if (isAuto(store.cat.statics[r[5]]))
       note.textContent = '⚠ AUTO turret without a team: in practice hostile to the player — set a team above.';

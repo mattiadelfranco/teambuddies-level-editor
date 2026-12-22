@@ -155,18 +155,20 @@ export function rebuild() {
   // what the extra list places: turrets and vehicles
   const gs = $('cat-statics');
   gs.innerHTML = '';
-  const { turrets, vehicles } = ST.placeable();
-  for (const [label, types, sub] of [['Turrets', turrets, 'turret'],
-    ['Vehicles already on the map when the battle starts — always these, whatever the toys in the crates. '
-      + `At most ${ST.MAX_VEHICLES} kinds of turret and vehicle, those from crates included, 18 in all.`, vehicles, 'vehicle']]) {
+  const hint = text => {
     const h = document.createElement('div');
     h.className = 'hint';
     h.style.gridColumn = '1/-1';
-    h.textContent = label;
+    h.textContent = text;
     gs.appendChild(h);
-    for (const k of types)
-      item(gs, ST.placedName(k), sub, 'tr', k, TH.globalThumb(String(cat.staticModels[k])), 185);
-  }
+  };
+  const add = (id, name, sub, type) =>
+    item(gs, name, sub, 'tr', id, TH.globalThumb(String(cat.staticModels[type])), 185);
+  const tank = ST.newRecord(ST.TOYS_TANK, 0, 0, 0);
+  hint('On the map when the battle starts: the tank that the crates build with the toys picked for that battle.');
+  add(ST.TOYS_TANK, ST.recordName(tank), 'vehicle, changes with the toys', tank[5]);
+  hint(`Turrets. At most ${ST.MAX_VEHICLES} kinds of turret and vehicle, those from crates included, 18 in all.`);
+  for (const k of ST.turrets()) add(k, ST.placedName(k), 'turret', k);
   rebuildImports();
   filter();
 }

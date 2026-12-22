@@ -5,7 +5,7 @@
 //   instances AND extra list: canvas (x, 512 - z)   [z mirrored, x not]
 //   s0 / s6 raw values:       world units -> canvas (raw_x/... via tile*8)
 import { store, tos16, snapOdd } from './store.js';
-import { placedName, defaultProfile } from './statics.js';
+import { recordName, newRecord, defaultProfile } from './statics.js';
 
 const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
 const w2raw = w => Math.round((w / 8 - 32) * 2 * 256) & 0xffff;
@@ -40,7 +40,7 @@ export function items() {
   }));
   if (st.extra) st.extra.forEach((r, i) => out.push({
     k: 'tr', i, x: r[2], z: 512 - r[4], rot: r[7],
-    lbl: placedName(r[5]), col: '#00d2d3',
+    lbl: recordName(r), col: '#00d2d3',
   }));
   st.inst.forEach((r, i) => out.push({
     k: 'in', i, x: r[1], z: 512 - r[3], alt: r[2], rot: r[5], m: r[0],
@@ -164,10 +164,8 @@ export function addObject(modelIdx, wx, wz) {
 
 export function addExtra(type, team = 0, wx, wz) {
   const st = store.ed;
-  st.extra.push([0, 0,
-    wx !== undefined ? Math.round(wx) & 0xffff : 256, 16,
-    wz !== undefined ? Math.round(512 - wz) & 0xffff : 256,
-    type, 0, 512, team, 0]);
+  st.extra.push(newRecord(type, wx !== undefined ? Math.round(wx) & 0xffff : 256,
+    wz !== undefined ? Math.round(512 - wz) & 0xffff : 256, team));
   store.sel = { k: 'tr', i: st.extra.length - 1 };
 }
 
@@ -220,8 +218,7 @@ export function addDefenses(type) {
     if (!bb || done.has(bb.i)) continue;
     done.add(bb.i);
     for (const [dx, dz] of [[28, -28], [-28, 28]]) {
-      st.extra.push([0, 0, Math.round(bb.x + dx) & 0xffff, 16,
-                     Math.round(512 - (bb.z + dz)) & 0xffff, type, 0, 512, s.i + 1, 0]);
+      st.extra.push(newRecord(type, Math.round(bb.x + dx) & 0xffff, Math.round(512 - (bb.z + dz)) & 0xffff, s.i + 1));
       n++;
     }
   }
