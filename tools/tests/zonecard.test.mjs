@@ -1,0 +1,63 @@
+// The crate zone card (web/js/zonecard.js): node --test tools/tests/zonecard.test.mjs
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { GAME_DEFAULT, PRESETS, change, clock, drops, parseClock, ruleText, scriptEffects, sentence } from '../../web/js/zonecard.js';
+
+const row = (init, start, end, rate, max) => [init, 0, start, 0, end, 0, rate, 0, max, 0];
+
+// a battle on the European disc: one crate every 250 ticks until 1500, each picked up as it fell
+test('a stop time limits the crates in all, those at the start included', () => {
+  assert.equal(drops(row(5, 0, 1500, 250, 20), 0, 4500).length, 6);
+  assert.equal(drops(row(10, 0, 1500, 250, 20), 0, 4500).length, 10);
+});
+test('the last crates come slower: 1, 3 and 5 of them by ticks 236, 736 and 1736 of that battle', () => {
+  const t = drops(row(0, 0, 1500, 250, 20), 0, 4500);
+  assert.deepEqual([236, 736, 1736].map(now => t.filter(x => x <= now).length), [1, 3, 5]);
+});
+test('without a stop time: at the start tick, then every rate + 1', () => {
+  assert.deepEqual(drops(row(0, 100, -1, 149, 4), 0, 500), [100, 250, 400]);
+  assert.deepEqual(drops(GAME_DEFAULT, 1, 130), [0, 61, 122]);
+});
+test('max caps the crates at the start; end 0 leaves only those; max 0 is none', () => {
+  assert.deepEqual(drops(row(10, 0, 0, 0, 6), 0, 4500), [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(drops(row(3, 0, -1, 149, 0), 0, 4500), []);
+});
+
+test('a rule takes the zone nearest each of its points, never the same one twice', () => {
+  const zones = [[10, 10], [12, 10], [50, 50]];
+  const rules = [{ mode: 0, zones: [[20, 107], [20, 107]] }, { mode: 1, zones: [[100, 27]] }, { mode: 0, zones: [] }];
+  assert.deepEqual(scriptEffects(zones, rules), [
+    { zone: 0, starts: true, rule: 0 }, { zone: 1, starts: true, rule: 0 }, { zone: 2, starts: false, rule: 1 }]);
+});
+
+test('a zone that a rule starts needs a time to stop at', () => {
+  assert.match(ruleText(GAME_DEFAULT, true), /would not fall at all/);
+  assert.doesNotMatch(ruleText(PRESETS.Normal, true), /would not/);
+});
+
+test('no field makes a row the game cannot run: an end with an interval of 0', () => {
+  const fields = [['on', true], ['on', false], ['stop', 'never'], ['stop', 'at'], ['stop', 'start'], ['start', '5:00'],
+    ['end', '0:00'], ['end', '9:00'], ['init', '50'], ['init', '0'], ['rate', '0'], ['max', '0'], ['max', '3']];
+  let rows = [...Object.values(PRESETS), GAME_DEFAULT, [0, 0, 0, 0, 0, -30, 0, 900, 0, 2]];
+  for (let step = 0; step < 3; step++) {
+    rows = rows.flatMap(r => fields.flatMap(([f, v]) => (f === 'on' ? [1] : [0, 1]).map(k => change(r, f, k, v))));
+    rows = [...new Map(rows.map(r => [r.join(), r])).values()];
+    for (const r of rows) for (const k of [0, 1]) {
+      assert.ok(r[4 + k] === 0 || r[6 + k] >= 3, r.join());
+      assert.ok(r[4 + k] <= 0 || r[4 + k] > r[2 + k], r.join());
+    }
+  }
+});
+test('a value that is not one is refused, and only the field changed changes', () => {
+  assert.equal(change(PRESETS.Lots, 'start', 0, 'soon'), null);
+  assert.equal(change(PRESETS.Lots, 'rate', 0, ''), null);
+  assert.deepEqual(change(PRESETS.Crazy, 'start', 1, '1:00'), [10, 0, 0, 1500, -30, -30, 90, 900, 6, 1]);
+});
+test('times', () => {
+  assert.deepEqual([parseClock('1:30'), parseClock('90'), parseClock('x')], [2250, 2250, null]);
+  assert.deepEqual([clock(2250), clock(150), clock(1499)], ['1:30', '0:06', '1:00']);
+});
+test('the sentence', () => {
+  assert.match(sentence(PRESETS.Crazy), /6 red crates<\/b> at the start.*From 2:24 also a .*blue crate/);
+  assert.equal(sentence([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 'No crates fall here.');
+});

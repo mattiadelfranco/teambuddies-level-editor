@@ -61,7 +61,7 @@ export function armQuick(kind) {
   document.querySelectorAll('.qbtn.on').forEach(e => e.classList.remove('on'));
   if (was) return;
   const label = kind === 'tunnel' ? 'a tunnel (its two ends, linked)'
-    : kind === 'kit' ? 'a team kit (pad + base + flag)' : 'a crate zone (3 crates at the start, then one every 150)';
+    : kind === 'kit' ? 'a team kit (pad + base + flag)' : 'a crate zone (3 crates at the start, then one every 6 s)';
   pending = { kind, id: 0, label };
   if (btn) btn.classList.add('on');
   $('placebar-txt').textContent = 'Placing ' + label + ' — click the map where it goes';

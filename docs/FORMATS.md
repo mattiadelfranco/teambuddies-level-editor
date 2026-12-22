@@ -98,7 +98,7 @@ against all 45 levels):
 | s0 | 0x00 | **team spawns + capture pads** | `u32 n` + n×8B `{x,z,w,h}` 8.8 | 45/45 (2–11) |
 | s1 | 0x04 | **finale spots** — when the battle ends the survivors gather around one and the camera looks at it; with several, one is drawn at random (`rand % n`, `FUN_800717a0`) | `u32 n` + n×8B `{x, -, z, -}` | 44/45 |
 | s2 | 0x08 | **hidden weapon crates** — `{s16 x, s16 pad, s16 z, s16 which}` (the `pad` word is overwritten with the terrain height before use). See below | `u32 n` + n×8B | 20/45 |
-| s3 | 0x0c | **crate-launch zones** — delivery goes to the zone nearest the requester | `u32 n` + per zone `u32 m` + m×u16 half-tile indices | 41/45 |
+| s3 | 0x0c | **crate zones** — where the crates fall; settings: see "Crate zones" below. A computer's buddy goes to the nearest zone that has crates | `u32 n` + per zone `u32 m` + m×u16 half-tile indices | 41/45 |
 | s4 | 0x10 | **litter of "That's Rubbish"** (`FUN_80072ed8`): marks the object found at each point with flag `0x10000` and counts it in `DAT_800be818`, or spawns resource `0x54` if the spot is empty. Only read when `d8ce == 1` (mission 1; 61 points) | `u32 n` + n×8B | 3/45 |
 | s5 | 0x14 | **unused** — empty in every level, no reader | — | 0/45 |
 | s6 | 0x18 | **placed units** — `u16 n` + `u16` highest side + 1 (at least 1), then 8B `{type, side|route, x, z}`. Placed in the story and in Capture only | see below | 34/45 |
@@ -160,6 +160,33 @@ no timer drops nothing.
 
 Header note: the first u32 is **not** constant across levels (six distinct
 values: 744…2040); the second is a per-level value, different in all 45.
+
+### Crate zones (s3 and LEVELS.BIN)
+
+s3 has each zone's cells; what falls there is one row of ten 32-bit integers per zone in LEVELS.BIN (third table, the
+level's `+0x74` count and `+0x78` first row), identical on the European and the American disc:
+`[init0, init1, start0, start1, end0, end1, rate0, rate1, max0, max1]`. Stream 0 is the **red** (normal) crate, stream 1
+the **blue** one, the "mega" crate of this document: the same size, and one blue crate in a stack turns the whole stack
+blue, which builds the recipe's second column. Times are game ticks: 25 a second on the European disc, 30 on the American.
+
+- `init0` and `init1` both drop red crates at the start, up to `max0`.
+- A stream drops one crate at tick `start`, then one every `rate` + 1 ticks, while fewer than `max` of its crates wait in
+  the zone and fewer than 40 are on the map; a drop that finds no room is lost, and the next is an interval later.
+- `end` < 0: never stops. `end` = 0: only the crates at the start. `end` > 0: stops at that tick, or before, when the
+  zone has dropped `(end - start) / rate` crates, **those at the start included**; when fewer than 5 of them are left
+  each drop makes the interval a fifth longer (`rate * 4915 >> 12`).
+- `end` other than 0 with `rate` 0 is a division by zero.
+- Each crate falls on a random cell of the zone.
+- A zone without a row (the rows go with the first zones, so only the last can lack one): both streams from the start,
+  `rate` 60 (the level's `+0x4c`, 60 in all 48), `max` 5, no end.
+- A mission script's rule (record type 1) can start (`mode` 0: its streams wait until the rule fires) or stop
+  (`mode` 1) crate zones. For each of its points `[x, z]` that is the zone whose centre is the nearest to tile
+  `(x / 2, (127 - z) / 2)` and that the rule does not have yet, so moving or deleting a zone can change it. Firing adds
+  the current tick to `start` and `end`: the times count from then, and an `end` of 0 or less is already past. A zone
+  that a rule starts needs an `end` > 0, as all of the disc's have.
+
+From the European disc's code; the start, the intervals, the totals, the default row and the blue stack were also seen
+in battles on that disc. The mission script part and the American disc were not tried in play.
 
 ### s2 — hidden weapon crates
 

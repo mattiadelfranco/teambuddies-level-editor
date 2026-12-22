@@ -30,7 +30,7 @@ export function items() {
   }));
   st.s3.forEach((p, i) => out.push({
     k: 'cz', i, x: p[0] * 8, z: p[1] * 8,
-    lbl: 'crate zone ' + (i + 1), col: '#ff9f1a',
+    lbl: 'crate drop zone ' + (i + 1), col: '#ff9f1a',
   }));
   // teleport zones (s10): rect stored in HALF-tiles -> canvas world = v*4
   st.s10.forEach((r, i) => {
@@ -545,7 +545,7 @@ export function addTeamAt(wx, wz) {
   return parts;
 }
 
-// a crate zone with the usual settings (3 crates at the start, then one every 150) at the pointer
+// a crate zone with the usual settings (3 crates at the start, then one every 6 s) at the pointer
 export function addZoneAt(wx, wz, preset) {
   const st = store.ed;
   if (!addZone()) return false;
