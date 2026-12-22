@@ -7,6 +7,7 @@ import { brush } from './terrain.js';
 import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
 import * as IM from './atlasimport.js';
+import * as ST from './statics.js';
 import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
 
@@ -218,10 +219,10 @@ export function initUI(onViewMode) {
   $('cat-defenses').onclick = () => {
     if (!store.ed.extra) return store.say('extra list not decodable for this level');
     let t = CAT.pending && CAT.pending.kind === 'tr' ? CAT.pending.id : 117;
-    if (!/^Turret/i.test(store.cat.statics[t] || '')) t = 117;   // Gatling (Auto)
+    if (!ST.isTurret(t)) t = 117;   // Gatling (Auto)
     let n = 0;
     store.apply(() => { n = It.addDefenses(t); });
-    store.say(n ? `added ${n} × "${store.cat.statics[t]}" around the bases (owner's team via ENG patch). Drag to refine.`
+    store.say(n ? `added ${n} × "${ST.placedName(t)}" around the bases (owner's team via ENG patch). Drag to refine.`
                 : 'no BSE_* base in this level');
   };
   $('cat-addteam').onclick = () => { setTool('select'); CAT.armQuick('kit'); };   // then a click on the map
@@ -264,7 +265,7 @@ export function initUI(onViewMode) {
 }
 
 // several selected: how many of each, and Duplicate / Delete on all of them
-const KIND = { s0: 'pads', cz: 'crate zones', tp: 'teleports', s6: 'units', tr: 'turrets/statics', in: 'objects' };
+const KIND = { s0: 'pads', cz: 'crate zones', tp: 'teleports', s6: 'units', tr: 'turrets/vehicles', in: 'objects' };
 function groupInspector() {
   const g = store.group, n = {};
   for (const s of g) n[s.k] = (n[s.k] || 0) + 1;
@@ -596,7 +597,12 @@ function refreshInspector() {
     $('if-rot').onchange = e => setRot(+e.target.value || 0);
     $('if-rotl').onclick = () => setRot(Math.round((st.extra[sel.i][7] & 0xfff) / 4096 * 360) - 90);
     $('if-rotr').onclick = () => setRot(Math.round((st.extra[sel.i][7] & 0xfff) / 4096 * 360) + 90);
-    if (f8 > 0) note.textContent = `TEAM ${f8} FORCED (via ENG patch).`;
+    if (!store.cat.staticModels[r[5]])
+      note.textContent = `⚠ “${store.cat.statics[r[5]] || 'type ' + r[5]}” places nothing certain: the game reads memory `
+        + 'nobody set, so what appears can change from one battle to the next. Better deleted.';
+    else if (!ST.isTurret(r[5]))
+      note.textContent = `The game places a vehicle here, whatever the entry's own name says (“${store.cat.statics[r[5]]}”, ${r[5]}).`;
+    else if (f8 > 0) note.textContent = `TEAM ${f8} FORCED (via ENG patch).`;
     else if (isAuto(store.cat.statics[r[5]]))
       note.textContent = '⚠ AUTO turret without a team: in practice hostile to the player — set a team above.';
     else {
@@ -613,7 +619,12 @@ function refreshInspector() {
       <div class="row"><label>Rotation</label>
       <input id="if-rot" type="number" value="${deg}" step="45" style="width:60px">°
       <button id="if-rotl">−90°</button><button id="if-rotr">+90°</button></div>
-      <div class="hint">e-param ${r[4]} · r1 0x${(r[5] >>> 0).toString(16)}</div>`;
+      <div class="row"><label>When hit</label><select id="if-prof" title="How much damage it takes before it breaks, and what it leaves on the ground then">${
+        ST.profileChoices(r[4], store.lvl.models[r[0]]).map(([g, list]) => `<optgroup label="${g}">${
+          list.map(i => `<option value="${i}"${i === r[4] ? ' selected' : ''}>${esc(ST.profileText(i) + ' · ' + store.cat.statics[i])}</option>`).join('')
+        }</optgroup>`).join('')}</select></div>
+      <div class="hint">${esc(ST.profileText(r[4]))} — the game's “${esc(store.cat.statics[r[4]] || '?')}” (${r[4]})</div>`;
+    $('if-prof').onchange = e => store.apply(s => { s.ed.inst[sel.i][4] = +e.target.value; });
     $('if-alt').onchange = e => store.apply(s => { s.ed.inst[sel.i][2] = +e.target.value | 0; });
     $('if-snap').onclick = () => store.apply(s => {
       s.ed.inst[sel.i][2] = Math.round(It.heightAt(it.x / 8, it.z / 8) * 8);

@@ -5,6 +5,7 @@
 //   instances AND extra list: canvas (x, 512 - z)   [z mirrored, x not]
 //   s0 / s6 raw values:       world units -> canvas (raw_x/... via tile*8)
 import { store, tos16, snapOdd } from './store.js';
+import { placedName, defaultProfile } from './statics.js';
 
 const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
 const w2raw = w => Math.round((w / 8 - 32) * 2 * 256) & 0xffff;
@@ -39,7 +40,7 @@ export function items() {
   }));
   if (st.extra) st.extra.forEach((r, i) => out.push({
     k: 'tr', i, x: r[2], z: 512 - r[4], rot: r[7],
-    lbl: cat.statics[r[5]] || 'static ' + r[5], col: '#00d2d3',
+    lbl: placedName(r[5]), col: '#00d2d3',
   }));
   st.inst.forEach((r, i) => out.push({
     k: 'in', i, x: r[1], z: 512 - r[3], alt: r[2], rot: r[5], m: r[0],
@@ -151,7 +152,7 @@ export function addUnit(type, team, wx, wz) {
 export function addObject(modelIdx, wx, wz) {
   const st = store.ed;
   const tpl = st.inst.find(r => r[0] === modelIdx);
-  const r = tpl ? tpl.slice() : [modelIdx, 0, 0, 0, 0, 0, 0];
+  const r = tpl ? tpl.slice() : [modelIdx, 0, 0, 0, defaultProfile(store.lvl.models[modelIdx]), 0, 0];
   r[1] = wx !== undefined ? Math.round(wx) : 256;
   r[3] = wz !== undefined ? Math.round(512 - wz) : 256;
   // snap the altitude to the terrain (vanilla objects sit exactly on it)

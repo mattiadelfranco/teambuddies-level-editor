@@ -140,6 +140,7 @@ select { max-width: 200px; }
   display: grid; grid-template-columns: 46px repeat(5, 1fr); gap: 2px;
   align-items: center; font-size: 11px;
 }
+#ins-fields #if-prof { flex: 1; min-width: 0; }
 #ins-fields .grid input { width: 100%; padding: 2px 4px; }
 #lv-rrows .rrow { display: flex; gap: 4px; align-items: center; margin: 2px 0; }
 #lv-rrows select { flex: 1; min-width: 0; }

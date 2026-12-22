@@ -1,10 +1,11 @@
 // Object catalog: searchable grid with graphical previews. Clicking an item
 // arms "place mode": the next click in the 2D or 3D viewport places it there
 // (Escape cancels). Thumbnails come from thumbs.js (WebGL renders of the real
-// models); units and model-less statics get letter tiles.
+// models); units without a model get letter tiles.
 import { store } from './store.js';
 import * as It from './items.js';
 import * as TH from './thumbs.js';
+import * as ST from './statics.js';
 import { api } from './api.js';
 import { addKit, addCrates } from './ctxmenu.js';
 
@@ -92,7 +93,7 @@ export function placeAt(wx, wz) {
         s.ed.addModels.push({ from: p.from, name: p.name });
         idx = l.models.length - 1;
       }
-      const tpl = p.tpl || [0, 0, 0, 0, 0, 0, 0];
+      const tpl = p.tpl || [0, 0, 0, 0, ST.defaultProfile(p.name), 0, 0];
       const r = [idx, Math.round(wx), 0, Math.round(512 - wz), tpl[4], tpl[5], tpl[6]];
       r[2] = Math.round(It.heightAt(wx / 8, wz / 8) * 8);
       s.ed.inst.push(r);
@@ -149,29 +150,19 @@ export function rebuild() {
   gm.innerHTML = '';
   l.models.forEach((n, i) =>
     item(gm, n || '#' + i, 'model', 'in', i, TH.levelModelThumb(l.entry, n), 120));
-  // turrets & statics
+  // what the extra list places: turrets and vehicles
   const gs = $('cat-statics');
   gs.innerHTML = '';
-  const keys = Object.keys(cat.statics).map(Number).sort((a, b) => a - b);
-  const groups = [
-    ['Turrets', k => /^Turret/i.test(cat.statics[k])],
-    ['Other statics — no preview: in game these borrow the LEVEL\'s own '
-     + 'furniture models (their resource slots are level-dependent). '
-     + 'Untested in vanilla.', k => !/^Turret/i.test(cat.statics[k])],
-  ];
-  for (const [glabel, filter] of groups) {
+  const { turrets, vehicles } = ST.placeable();
+  for (const [label, types, sub] of [['Turrets', turrets, 'turret'],
+    ['Vehicles — the game holds 18 at once, turrets and those from crates included', vehicles, 'vehicle']]) {
     const h = document.createElement('div');
     h.className = 'hint';
     h.style.gridColumn = '1/-1';
-    h.textContent = glabel;
+    h.textContent = label;
     gs.appendChild(h);
-    for (const k of keys.filter(filter)) {
-      const name = cat.statics[k] || '?';
-      if (!name || name === 'T') continue;
-      const dat = cat.staticModels && cat.staticModels[k];
-      const safe = cat.extraVanilla.includes(k) ? '' : ' (untested)';
-      item(gs, k + ' ' + name, safe, 'tr', k, dat ? TH.globalThumb(String(dat)) : null, 185);
-    }
+    for (const k of types)
+      item(gs, ST.placedName(k), sub, 'tr', k, TH.globalThumb(String(cat.staticModels[k])), 185);
   }
   rebuildImports();
   filter();
@@ -201,7 +192,7 @@ async function buildImportGrid(src) {
     grid.innerHTML = '';
     l.models.forEach((name, i) => {
       if (!name) return;
-      const tpl = l.inst.find(r => r[0] === i);   // e-param/rot defaults
+      const tpl = l.inst.find(r => r[0] === i);   // life, drops and rotation as there
       const div = document.createElement('div');
       div.className = 'cat-item';
       div.dataset.search = (name + ' import ' + src).toLowerCase();
