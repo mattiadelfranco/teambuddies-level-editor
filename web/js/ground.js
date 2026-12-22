@@ -18,16 +18,16 @@ const TOOLS = [
     { id: 'lower', tool: 'height', label: 'Lower', how: 'Drag on the map to lower it. Hold Alt to raise.', icon: 'M3 20h18M5 11c3 0 4 5 7 5s4-5 7-5M12 3v5M9.5 5.5L12 8l2.5-2.5' },
     { id: 'flatten', tool: 'height', label: 'Flatten', how: 'Drag: everything becomes as high as where you start.', icon: 'M3 14h18M3 19h18M12 3v7M9 7.5l3 2.5 3-2.5' },
     { id: 'smooth', tool: 'height', label: 'Smooth', how: 'Drag over steps and bumps to soften them.', icon: 'M3 16c4 0 5-8 9-8s5 8 9 8M3 20h18' },
-    { id: 'set', tool: 'height', label: 'Set height', how: 'Drag: everything gets the height written here.', icon: 'M3 20h18M7 20v-9h10v9M20 4v7M18.5 4h3M18.5 11h3' }]],
+    { id: 'set', tool: 'height', label: 'Height', name: 'Set a height', how: 'Drag: everything gets the height written here.', icon: 'M3 20h18M7 20v-9h10v9M20 4v7M18.5 4h3M18.5 11h3' }]],
   ['Paint', [
     { id: 'paint', tool: 'tiles', label: 'Brush', how: 'Drag on the map to paint with this tile. Alt + click takes a tile from the map.', icon: 'M20 4l-9 9M11 13c-3-1-5 1-5 3.5S4.5 20 3 20c4 1.5 9 .5 9-4z' },
-    { id: 'fill', tool: 'tiles', label: 'Fill area', how: 'Drag a rectangle: it fills with this tile.', icon: 'M4 4h16v16H4zM4 12l8-8M4 20L20 4M12 20l8-8' },
-    { id: 'pick', tool: 'tiles', label: 'Pick tile', how: 'Click the map: you paint with the tile that is there.', icon: 'M14 6l4 4M12 8l4 4-8 8H4v-4zM15 5l2-2 4 4-2 2' },
+    { id: 'fill', tool: 'tiles', label: 'Fill', name: 'Fill an area', how: 'Drag a rectangle: it fills with this tile.', icon: 'M4 4h16v16H4zM4 12l8-8M4 20L20 4M12 20l8-8' },
+    { id: 'pick', tool: 'tiles', label: 'Pick', name: 'Pick a tile from the map', how: 'Click the map: you paint with the tile that is there.', icon: 'M14 6l4 4M12 8l4 4-8 8H4v-4zM15 5l2-2 4 4-2 2' },
     { id: 'shade', tool: 'tiles', label: 'Darken', how: 'Drag on the map to make it darker. Hold Alt for lighter.', icon: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18M12 8h7M12 12h9M12 16h7' }]],
   ['Copy', [
-    { id: 'copy', tool: 'tiles', label: 'Copy area', how: 'Drag a rectangle around the part to copy, ground shape included.', icon: 'M9 9h11v11H9zM5 15H4V4h11v1' },
+    { id: 'copy', tool: 'tiles', label: 'Copy', name: 'Copy an area', how: 'Drag a rectangle around the part to copy, ground shape included.', icon: 'M9 9h11v11H9zM5 15H4V4h11v1' },
     { id: 'paste', tool: 'tiles', label: 'Paste', how: 'Click where the copy goes, as many times as you like.', icon: 'M8 5H5v15h14V5h-3M9 3h6v4H9zM9 12h6M9 16h6' },
-    { id: 'clone', tool: 'tiles', label: 'Copy brush', how: '', icon: 'M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM16 12a4 4 0 1 0 0 8 4 4 0 0 0 0-8M8 15v4h2M16 9V5h-2' }]],
+    { id: 'clone', tool: 'tiles', label: 'Copy brush', name: 'Copy as you paint', how: '', icon: 'M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM16 12a4 4 0 1 0 0 8 4 4 0 0 0 0-8M8 15v4h2M16 9V5h-2' }]],
 ];
 const ALL = TOOLS.flatMap(([, list]) => list);
 const inHand = () => (store.tool === 'height' ? brush.mode : store.tool === 'tiles' ? TL.T.mode : 'move');
@@ -61,7 +61,7 @@ export function take(id) {
 // the right-click menu while the bar is there: what can be done at that place, then the tools (null: no bar)
 export function menu(wx, wz) {
   if (!shown) return null;
-  const now = inHand(), stamp = now === 'paint' || now === 'fill', out = [], tool = id => ({ label: ALL.find(t => t.id === id).label, run: () => take(id) });
+  const now = inHand(), stamp = now === 'paint' || now === 'fill', out = [], tool = id => ({ label: ALL.find(t => t.id === id).name || ALL.find(t => t.id === id).label, run: () => take(id) });
   if (now !== 'move') out.push({ label: now === 'paste' ? 'Stop pasting' : 'Put the tool down', run: () => take('move') });
   if (stamp) out.push({ label: 'Turn the tile', run: rotStamp }, { label: 'Flip the tile', run: mirStamp });
   if (out.length) out.push('-');
@@ -81,7 +81,7 @@ export function render() {
   $('groundbar').hidden = !shown;
   $('gb-tools').querySelectorAll('button').forEach(b => {
     b.setAttribute('aria-pressed', b.dataset.gt === now);
-    if (b.dataset.gt === 'paste') { b.disabled = !TL.T.clip; b.title = TL.T.clip ? '' : 'Copy an area first'; }
+    if (b.dataset.gt === 'paste') { b.disabled = !TL.T.clip; b.title = TL.T.clip ? 'Paste' : 'Copy an area first'; }
   });
   const has = ALL.find(x => x.id === now);
   $('gb-opts').hidden = t !== 'height' && t !== 'tiles';
@@ -187,8 +187,8 @@ const modes = (box, attr, set) => {
 };
 
 export function wire() {
-  $('gb-tools').innerHTML = TOOLS.map(([name, list]) => `<div class="gb-set" role="group"${name ? ` aria-label="${name}"` : ''}>${name ? `<span>${name}</span>` : ''}<div>${
-    list.map(t => `<button data-gt="${t.id}" title="${t.tip || ''}"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="${t.icon}"/></svg>${t.label}</button>`).join('')}</div></div>`).join('');
+  $('gb-tools').innerHTML = TOOLS.map(([name, list]) => `<div class="gb-set" role="group"${name ? ` aria-label="${name}"` : ''}>${
+    list.map(t => `<button data-gt="${t.id}" title="${t.tip || t.name || t.label}"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="${t.icon}"/></svg>${t.label}</button>`).join('')}</div>`).join('');
   $('gb-tools').onclick = e => {      // the tool in hand, clicked again, is put down
     const b = e.target.closest('[data-gt]');
     if (b) take(b.dataset.gt === inHand() ? 'move' : b.dataset.gt);
