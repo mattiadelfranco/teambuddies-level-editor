@@ -26,6 +26,7 @@ import tb_level
 import tb_fastiso
 import tb_mission
 import tb_tbmap
+import tb_teams
 import tb_walls
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -476,6 +477,57 @@ def api_mission(entry, mode=None):
             "limits": {"rule": tb_mission.RULE_LIMITS, "sensor": tb_mission.SENSOR_LIMITS,
                        "ending": tb_mission.ENDING_LIMITS},
             "relations": tb_mission.get_relations(ms, n), "model": tb_mission.to_model(ms)}
+
+
+def api_teams(entry):
+    """What the Teams list needs besides the pads: room (the most teams of a battle on this map), set (the teams the map
+    was set to until now), starts, and sides (tb_teams.get_sides; None too when it has no battle to be allied in)."""
+    n = int(entry) - 512
+    man = tb_tbmap.saved_manifest(entry)
+    folder, files = tb_tbmap.level_files(entry)
+    pads = tb_tbmap.pad_count(os.path.join(folder, files[3]))
+    room = min(tb_teams.MAX_TEAMS, tb_teams.slots(n)) if PORT_MAPS else tb_teams.MAX_TEAMS
+    counts = [b.get("players", 4) for b in tb_teams.battles(man, n)] if PORT_MAPS else [_mission_teams(n)]
+    played = [b for b in mission_battles(entry) if b["mode"] in tb_mission.BATTLES]
+    count = min(pads, room)
+    sides = [tb_teams.get_sides(tb_mission.load(b["slot"], b["path"]), count) for b in played] if count > 1 else []
+    return {"room": room, "set": max((c for c in counts if c <= tb_teams.MAX_TEAMS), default=None),
+            "starts": man.get("starts") if man.get("starts") in tb_teams.STARTS else "shuffled",
+            "battles": [b["name"] for b in played],
+            "sides": None if not sides else sides[0] if all(s == sides[0] for s in sides) else "custom"}
+
+
+def team_scripts(entry, teams, made):
+    """The scripts of every battle of the level for the teams as they are now, on top of make_scripts()' (made): the
+    goals of the teams that changed places, and the sides. teams: {order, sides} as the page sends them, "sides" only
+    when they are to be written."""
+    done = {b["mode"]: (b, ms) for b, ms in made}
+    for b in mission_battles(entry):
+        if b["mode"] not in tb_mission.BATTLES:
+            continue
+        ms = done[b["mode"]][1] if b["mode"] in done else tb_mission.load(b["slot"], b["path"])
+        new = tb_teams.renumber_goals(ms, [int(v) for v in teams["order"]])
+        if "sides" in teams:
+            new = tb_teams.set_sides(new, teams["sides"], len(teams["order"]))
+        if tb_mission.serialize(new) != tb_mission.serialize(ms):
+            done[b["mode"]] = (b, new)
+    return list(done.values())
+
+
+def save_teams(entry, teams):
+    """where the teams start, in the level's manifest (how many they are goes in when it is exported: tb_tbmap.py)"""
+    path = os.path.join(MODS, entry, "tbmap.json")
+    man = tb_tbmap.saved_manifest(entry)
+    if teams.get("starts") == "fixed":
+        man["starts"] = "fixed"
+    else:
+        man.pop("starts", None)
+    if teams.get("sides"):   # the bases the port adds for players 5 and 6 are on no side: a side would win over them
+        for b in man.get("battles", []):
+            if b["type"] == "deathmatch":
+                b["players"] = min(b.get("players", 4), tb_teams.MAX_TEAMS)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(man, f, indent=2, ensure_ascii=False)
 
 
 def make_scripts(entry, scripts):
@@ -1432,6 +1484,14 @@ class H(BaseHTTPRequestHandler):
                 return self._json(api_mission(entry, int(mode) if mode.isdigit() else None))
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
+        if self.path.startswith("/api/teams/"):
+            entry = self.path.split("/")[-1]
+            if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
+                return self._json({"err": "unknown level"}, 404)
+            try:
+                return self._json(api_teams(entry))
+            except Exception as e:
+                return self._json({"err": str(e)}, 500)
         if self.path == "/api/catalogs":
             return self._json(tb_level.catalogs())
         if self.path.startswith("/api/level/"):
@@ -1520,8 +1580,11 @@ class H(BaseHTTPRequestHandler):
                 os.makedirs(MODS, exist_ok=True)
                 zcfg = body["edits"].pop("zoneCfg", None)
                 rec = body["edits"].pop("recipes", None)
-                tc = body["edits"].pop("teamCount", None)
+                tc = body["edits"].pop("teamCount", None)   # the old page's (build_editor.py)
+                teams = body["edits"].pop("teams", None)
                 scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
+                if teams is not None:
+                    scripts = team_scripts(body["entry"], teams, scripts)
                 res = apply_edits(body["entry"], body["edits"])
                 if zcfg is not None:
                     res["zoneCfg"] = apply_zonecfg(int(body["entry"]) - 512, zcfg)
@@ -1529,6 +1592,11 @@ class H(BaseHTTPRequestHandler):
                     res["recipes"] = apply_recipes(rec["set"], rec["pairs"])
                 if tc is not None:
                     res["teams"] = apply_teams(int(body["entry"]) - 512, tc)
+                if teams is not None:
+                    save_teams(body["entry"], teams)
+                    if not PORT_MAPS:   # the ISO's own count: a .tbmap has it in its battles
+                        apply_teams(int(body["entry"]) - 512, len(teams["order"]))
+                    res["teams"] = len(teams["order"])
                 if scripts:
                     res["mission"] = save_scripts(body["entry"], scripts)
                 # il PNG del terreno si rigenera da solo alla prossima richiesta

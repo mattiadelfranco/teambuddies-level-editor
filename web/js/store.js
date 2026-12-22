@@ -1,6 +1,7 @@
 // Single source of truth for the editor. Every mutation goes through
 // store.apply(fn) so both views stay in sync (and undo can hook in later).
 import { api, b64i16, b64u8 } from './api.js';
+import * as TEAMS from './teams.js';
 
 function u8b64(a) {
   let s = '';
@@ -34,7 +35,7 @@ export const store = {
   entry: null,          // current level entry ("0512")
   lvl: null,            // parsed level data from /api/level
   hm: null,             // Int16Array 65x65
-  ed: null,             // editable state (s0/s3/s6/extra/inst/zcfg/tcount)
+  ed: null,             // editable state (s0/s3/s6/extra/inst/zcfg/teams)
   edits: {},            // per-entry editable states (kept across level switches)
   rec: { set: 0, pairs: null, touched: false },
   sel: null,            // {k, i}
@@ -60,7 +61,7 @@ export const store = {
       s0: ed.s0.map(r => r.slice()), s3: ed.s3.map(r => r.slice()),
       s10: ed.s10.map(r => r.slice()),
       zcfg: ed.zcfg.map(c => (c ? c.slice() : null)),
-      zcfgTouched: ed.zcfgTouched, tcount: ed.tcount, tcountTouched: ed.tcountTouched,
+      zcfgTouched: ed.zcfgTouched, teams: { ...ed.teams },
       s6: JSON.parse(JSON.stringify(ed.s6)),
       extra: ed.extra ? ed.extra.map(r => r.slice()) : null,
       inst: ed.inst.map(r => r.slice()),
@@ -79,7 +80,7 @@ export const store = {
     ed.s0 = s.s0.map(r => r.slice()); ed.s3 = s.s3.map(r => r.slice());
     ed.s10 = s.s10.map(r => r.slice());
     ed.zcfg = s.zcfg.map(c => (c ? c.slice() : null));
-    ed.zcfgTouched = s.zcfgTouched; ed.tcount = s.tcount; ed.tcountTouched = s.tcountTouched;
+    ed.zcfgTouched = s.zcfgTouched; ed.teams = { ...s.teams };
     ed.s6 = JSON.parse(JSON.stringify(s.s6));
     ed.extra = s.extra ? s.extra.map(r => r.slice()) : null;
     ed.inst = s.inst.map(r => r.slice());
@@ -161,9 +162,11 @@ export const store = {
   },
 
   async load(entry) {
-    this.lvl = await api.level(entry);
+    const known = this.edits[entry];
+    const [lvl, teams] = await Promise.all([api.level(entry), known ? null : api.teams(entry)]);
+    this.lvl = lvl;
     this.entry = entry;
-    if (!this.edits[entry]) {
+    if (!known) {
       const l = this.lvl, mis = this.mission();
       const zc = this.cat.zcfg[mis] || [];
       this.edits[entry] = {
@@ -172,8 +175,6 @@ export const store = {
         s10: (l.s10 || []).map(r => r.slice()),  // teleport zones (raw, half-tiles)
         zcfg: l.s3.map((_, i) => (zc[i] ? zc[i].slice() : null)),
         zcfgTouched: false,
-        tcount: this.cat.mteams[mis] !== undefined ? this.cat.mteams[mis] : null,
-        tcountTouched: false,
         s6: JSON.parse(JSON.stringify(l.s6)),
         extra: l.extra ? l.extra.map(r => r.slice()) : null,
         inst: l.inst.map(r => r.slice()),
@@ -189,6 +190,7 @@ export const store = {
       };
     }
     this.ed = this.edits[entry];
+    if (!known) TEAMS.start(this.ed, teams);
     this.msn = null;
     this.loadMission();
     // unsaved imports survive a level round-trip: re-extend the model list
@@ -234,7 +236,8 @@ export const store = {
   async save() {
     const ed = this.ed;
     const edits = {
-      s0: ed.s0.map(p => p.map(v => tos16(v) / 256)),
+      s0: ed.s0.map(p => p.slice(0, 4).map(v => tos16(v) / 256)),
+      teams: TEAMS.edits(ed),
       s6: {
         extra: ed.s6.extra,
         records: ed.s6.records.map(r => [r[0], r[1], r[2], tos16(r[3]) / 256, tos16(r[4]) / 256]),
@@ -245,7 +248,6 @@ export const store = {
     if (ed.s10.length || (this.lvl.s10 || []).length) edits.s10 = ed.s10;
     if (ed.zcfgTouched) edits.zoneCfg = ed.zcfg;
     if (this.rec.touched) edits.recipes = { set: this.rec.set, pairs: this.rec.pairs };
-    if (ed.tcountTouched) edits.teamCount = ed.tcount;
     if (ed.extra) edits.extra = ed.extra;
     if (ed.hmTouched) edits.hm = u8b64(new Uint8Array(ed.hm.buffer.slice(0)));
     if (ed.tilesTouched) edits.tiles = u8b64(ed.tiles);
@@ -259,6 +261,7 @@ export const store = {
       ed.hmTouched = false;
       ed.tilesTouched = false;
       ed.pthTouched = false;
+      TEAMS.saved(ed);
       if (r.mission) {
         ed.scripts = {};
         await this.loadMission(this.msn && this.msn.mode);

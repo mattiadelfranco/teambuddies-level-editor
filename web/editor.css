@@ -197,3 +197,36 @@ dialog.xdlg::backdrop { background: rgba(0, 0, 0, .55); }
 .ctxmenu hr { border: 0; border-top: 1px solid #3a3f4a; margin: 3px 2px; }
 .qbtn { margin-left: 6px; }
 .qbtn.on { background: #3b6fe0; color: #fff; }
+
+/* ---- Teams (Level tab, teamlist.js) ---- */
+#lv-teamlist h4 { margin: 12px 0 5px; font-size: 12px; color: #aab3c2; }
+.tm-head { display: flex; align-items: baseline; justify-content: space-between; }
+.tm-head h3 { margin-bottom: 2px; }
+.tm-link { background: none; border: 0; color: #6cb6ff; padding: 2px 4px; font-size: 12px; }
+.tm-link:hover:not(:disabled) { text-decoration: underline; background: none; }
+.tm-link:disabled { color: #5b616d; }
+.tm-row { border: 1px solid #2a2e36; background: #202430; border-radius: 6px; padding: 6px 6px 7px; margin-top: 5px; cursor: pointer; }
+.tm-row:hover { border-color: #3f4654; }
+.tm-row.sel { border-color: #6cb6ff; }
+.tm-row.off { opacity: .55; }
+.tm-row.over, .tm-drop.over { outline: 2px solid #6cb6ff; }
+.tm-line { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tm-grip { color: #6b7280; cursor: grab; }
+.tm-gap { flex: 1; }
+.tm-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: #111; font-weight: 700; font-size: 12px; }
+.tm-n[draggable] { cursor: grab; }
+.tm-p1 { color: #ffd257; font-weight: 600; font-size: 12px; }
+.tm-p1.dim { opacity: .5; }
+.tm-more { background: none; border: 0; padding: 0 5px; font-size: 16px; line-height: 18px; color: #9aa4b0; }
+.tm-parts { display: flex; gap: 9px; margin: 4px 0 0 20px; font-size: 11px; }
+.tm-ok { color: #8fc7a0; }
+.tm-no { color: #ffb454; font-weight: 600; }
+.tm-fix { margin: 3px 0 0 20px; font-size: 11px; color: #ffcf94; }
+.tm-side { background: none; border: 1px solid; border-radius: 9px; padding: 0 7px; font-size: 11px; font-weight: 700; line-height: 16px; }
+.tm-side.s0 { color: #e6a5ff; } .tm-side.s1 { color: #7fe3e0; } .tm-side.s2 { color: #ffc48a; } .tm-side.s3 { color: #b8e986; }
+.tm-seg { display: flex; background: #14161a; border: 1px solid #2f343e; border-radius: 6px; padding: 2px; }
+.tm-seg button { flex: 1; background: none; border: 0; border-radius: 4px; padding: 4px 6px; color: #a5abb6; font-size: 12px; }
+.tm-seg button[aria-pressed=true] { background: #3b6fe0; color: #fff; }
+.tm-drop { display: flex; align-items: center; gap: 7px; border: 1px dashed #3a404c; border-radius: 6px; padding: 6px 8px; margin-top: 5px; }
+.tm-info { margin: 8px 0; padding: 6px 9px; font-size: 11px; color: #b9bfca; background: #171a20; border-left: 3px solid #6cb6ff; }
+.tm-info.warn, #lv-teamlist > .tm-info:first-child { border-color: #ffb454; }

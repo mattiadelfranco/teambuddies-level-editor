@@ -187,6 +187,7 @@
     </section>
 
     <section id="tab-level" class="tab">
+      <div id="lv-teamlist"></div>
       <h3>Play area <span class="hint">make the map smaller</span></h3>
       <div class="hint">Drag a rectangle on the 2D map: the part you keep. Around it the ground drops into a pit (or
         rises into a wall), what stands there is taken away and the pads, bases and crate zones come inside. The map stays 64 x 64 tiles
@@ -201,13 +202,6 @@
         <label class="xchk"><input type="checkbox" id="pa-centre"> move it to the middle</label>
       </div>
       <div class="row"><button id="pa-apply" class="danger" disabled>✂ Cut away the rest</button></div>
-      <h3>Mission</h3>
-      <div class="row">
-        <label>Teams</label>
-        <select id="lv-teams"></select>
-      </div>
-      <div class="hint">Team count of THIS mission slot (config 0956+0003).
-        The s0 pad count is the cap: add as many pads. &gt;4 is experimental.</div>
       <h3>Crate recipes <span id="lv-rsetlbl" class="hint"></span></h3>
       <div class="row"><select id="lv-rset"></select></div>
       <div id="lv-ruse" class="hint"></div>
@@ -215,12 +209,13 @@
       <div id="lv-rrows"></div>
       <div class="hint">Col 1 = normal crate, col 2 = mega version. Sets are
         SHARED between the levels listed above.</div>
-      <h3>Alliances <span class="hint">(mission script)</span></h3>
-      <div id="lv-almx"></div>
-      <div class="hint">Row = how that team treats the column team: E = enemy,
-        A = ally, – = neutral. A team with no explicit relations defaults to
-        "enemy of everyone" (engine rule). In a mission T1 = you. Relations are one-way:
-        set both directions for a true alliance.</div>
+      <div id="lv-allies">
+        <h3>Alliances <span class="hint">(story mission)</span></h3>
+        <div id="lv-almx"></div>
+        <div class="hint">Row = how that team treats the column team: E = enemy,
+          A = ally, – = neutral. A team with no explicit relations is the enemy of everyone. T1 = you. Relations are one-way:
+          set both directions for a true alliance.</div>
+      </div>
       <h3>Mission script <span class="hint">the rules of the battle</span></h3>
       <div class="hint">Who wins, who loses and what happens meanwhile. Point at an
         <span class="ms-spot">orange name</span> to see it on the 2D map; click it, then the map, to move it. A rule takes

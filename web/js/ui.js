@@ -10,6 +10,8 @@ import * as IM from './atlasimport.js';
 import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
 import * as MS from './script.js';
+import * as TEAMS from './teamlist.js';
+import { count as teamCount, sidesNow } from './teams.js';
 
 const $ = id => document.getElementById(id);
 const isAuto = name => /auto/i.test(name || '');
@@ -237,12 +239,7 @@ export function initUI(onViewMode) {
 
 
   // level tab
-  $('lv-teams').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8]
-    .map(n => `<option value="${n}">${n}${n > 4 ? ' ⚠' : ''}</option>`).join('');
-  $('lv-teams').onchange = e => store.apply(s => {
-    s.ed.tcount = +e.target.value; s.ed.tcountTouched = true;
-    s.log = `mission set to ${e.target.value} teams on next save (needs as many s0 pads, ideally as many crate zones).`;
-  });
+  TEAMS.wire();
   $('lv-rset').innerHTML = Object.keys(store.cat.recipes)
     .map(n => `<option value="${n}">${n}${store.cat.recipes[n].name ? ' — ' + store.cat.recipes[n].name : ''}</option>`).join('');
   $('lv-rset').onchange = e => {
@@ -258,6 +255,7 @@ export function initUI(onViewMode) {
     if (what === 'recipes' || what === 'level') renderRecipes();
     if (what === 'view' || what === 'layers' || what === 'level') syncViewControls();
     if (what === 'stamp' || what === 'atlas' || what === 'palette') drawPalette();
+    TEAMS.render();
     refreshInspector();
     $('dirty').textContent = store.dirty ? '● unsaved changes' : '';
     $('st-sel').textContent = store.sel ? selLabel() : '';
@@ -312,9 +310,6 @@ function onLevel() {
   CAT.rebuild();
   $('cat-note').textContent = store.ed.extra ? '' :
     '⚠ extra list not decodable for this level: turret editing disabled, data left untouched.';
-  const tc = store.ed.tcount;
-  $('lv-teams').disabled = tc === null;
-  if (tc !== null) $('lv-teams').value = String(tc);
   // PLD sections toggles
   const div = $('ly-secs');
   div.innerHTML = '';
@@ -381,6 +376,7 @@ function renderMission() {
     R.innerHTML = `<div class="hint">${store.msn ? 'This level has no battle, so no script.' : 'loading mission script…'}</div>`;
     return;
   }
+  $('lv-allies').style.display = store.msn.mode >= 1 && store.msn.mode <= 4 ? 'none' : '';   // a battle's: in Teams
   renderAlliances(A);
   const msn = store.msn, m = store.script();
   B.innerHTML = msn.battles.length < 2 ? `<span class="hint">${MS.BATTLE_NAMES[msn.battles[0].name]}</span>`
@@ -391,7 +387,7 @@ function renderMission() {
 
   const d = MS.describe(m, {
     units: store.cat.s6Names, battle: msn.mode >= 1 && msn.mode <= 4, mode: msn.mode, mission: store.mission(),
-    teams: store.ed.tcount || msn.teams, nearest: nearestObject,
+    teams: teamCount(), nearest: nearestObject,
   });
   const note = n => (n.length ? ` <span class="hint">(${n.join('; ')})</span>` : '');
   const card = (html, cls = '') => `<div class="ms-card ${cls}">${html}</div>`;
@@ -725,14 +721,14 @@ function refreshInspector() {
     else note.style.color = '';
     note.textContent = `Pad ${sel.i + 1}: spawn + stacking logic. The painted 2x2 pad art follows the `
       + 'marker live (the ground around it stays put); animations + terrain flattening apply on save. '
-      + 'Teams claim the nearest base, in pad order.';
+      + 'Its team takes the nearest free house and flag pole: see Teams in the Level tab.';
   } else {
     F.innerHTML = '';
   }
 
   $('ins-dup').onclick = () => store.apply(() => It.duplicateSelection());
   $('ins-del').onclick = () => {
-    if (sel.k === 's0' && !confirm(`Delete pad ${sel.i + 1}? Teams are bound to record ORDER — prefer deleting the last one.`)) return;
+    if (sel.k === 's0' && !confirm(`Delete pad ${sel.i + 1}? Its team goes, and the teams after it move up one number. (Level tab, Teams: Delete team takes its house and flag too.)`)) return;
     let err;
     store.apply(() => { err = It.deleteSelection(); });
     if (err) store.say(err);
@@ -765,7 +761,7 @@ async function exportDialog() {
   const mapName = m => { const l = levels.find(x => +x.entry === 512 + m); return (l ? l.name : 'map ' + m); };
   const toys = store.cat.toyNames || {};
   const toyOpts = v => Object.keys(toys).map(t => `<option value="${t}"${+t === v ? ' selected' : ''}>${esc(toys[t])}</option>`).join('');
-  const sb = saved.battles || [];
+  const sb = saved.battles || [], teams = teamCount();
   const crates = saved.crates || null;
   // the TOYS row's first choice (0_BT_PARK_AREA.BIN): where a level's own crates start
   const PARK = [[38, 112], [39, 113], [28, 104], [40, 114], [30, 106], [2, 3]];
@@ -780,8 +776,11 @@ async function exportDialog() {
     <h4>Battles <small>none ticked: the base map's (${esc(mapName(base))})</small></h4>
     ${BT.map(t => {
       const b = sb.find(x => x.type === t.key);
+      const six = !(t.key === 'deathmatch' && sidesNow());   // the added bases are on no side
       return `<div class="xrow"><label class="xchk"><input type="checkbox" name="bt_${t.key}"${b ? ' checked' : ''}> ${t.label}</label>
-        players <select name="pl_${t.key}">${[2, 3, 4, 5, 6].map(n => `<option${(b ? b.players || 4 : 4) === n ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        up to <select name="pl_${t.key}" title="As many as the teams on the map. With four, the game can add bases for 5 and 6 players online.">${
+          [...new Set([Math.max(2, teams), ...(six && teams === 4 ? [5, 6] : []), ...(six && b && b.players > 4 ? [b.players] : [])])].map(n =>
+            `<option value="${n}"${b && b.players === n ? ' selected' : ''}>${n}${n > 4 ? ' (online)' : ''}</option>`).join('')}</select> players
         rules of <select name="ru_${t.key}"><option value="">the base map's</option>${t.maps.map(m =>
           `<option value="${m}"${b && b.rules === m ? ' selected' : ''}>${esc(mapName(m))}</option>`).join('')}</select></div>`;
     }).join('')}

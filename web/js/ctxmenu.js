@@ -2,12 +2,13 @@
 // them; on empty ground, the selection's own entries.
 import { store, ZONE_PRESETS } from './store.js';
 import * as It from './items.js';
+import { room, FULL } from './teams.js';
 
 let el = null;
 
 export function closeMenu() { if (el) { el.remove(); el = null; } }
 
-function show(x, y, entries) {
+export function openMenu(x, y, entries) {
   closeMenu();
   el = document.createElement('div');
   el.className = 'ctxmenu';
@@ -34,8 +35,8 @@ const say = err => { if (err) store.say(err); };
 function del() {
   const list = It.selection();
   if (list.some(s => s.k === 's0') && !confirm(list.length > 1
-    ? `Delete ${list.length} items, pads among them? Teams are bound to pad order.`
-    : 'Delete this pad? Teams are bound to pad order — prefer deleting the last one.')) return;
+    ? `Delete ${list.length} items, pads among them? Each pad is a team.`
+    : 'Delete this pad? Its team goes, and the teams after it move up one number. (Level tab, Teams: Delete team takes its house and flag too.)')) return;
   let err;
   store.apply(() => { err = It.deleteSelection(); });
   say(err);
@@ -53,10 +54,11 @@ const STANDARD = 'standard (3 at start, every 150)';
 
 // quick placing at a ground point (canvas world): the team kit and a crate zone ready to play (also B / C)
 export function addKit(wx, wz) {
+  if (!room()) { store.say(FULL()); return; }
   let parts;
   store.apply(() => { parts = It.addTeamAt(wx, wz); });
   store.say(`new team ${store.ed.s0.length}: pad` + (parts.length ? ' + ' + parts.join(' + ') : '')
-    + ' here, selected together: drag one to move the kit. The mission must expect that many teams (Level tab).');
+    + ' here, selected together: drag one to move the kit. The teams are listed in the Level tab.');
 }
 export function addCrates(wx, wz) {
   let ok;
@@ -87,11 +89,11 @@ export function openFor(x, y, it, w) {
   if (n) entries.push({ label: 'Deselect', run: () => store.apply(() => It.clearSelection(), 'select') });
   if (!it && w) {
     if (entries.length) entries.push('-');
-    entries.push({ label: '➕ Team kit here (pad + base + flag)   B', run: () => addKit(w[0], w[1]) });
+    entries.push({ label: '➕ Team kit here (pad + base + flag + crates)   B', run: () => addKit(w[0], w[1]) });
     entries.push({ label: '📦 Crate zone here   C', run: () => addCrates(w[0], w[1]) });
   }
   if (!entries.length) return false;
   if (entries[entries.length - 1] === '-') entries.pop();
-  show(x, y, entries);
+  openMenu(x, y, entries);
   return true;
 }

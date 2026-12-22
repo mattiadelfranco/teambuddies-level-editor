@@ -175,6 +175,7 @@ Pictures change only what is drawn, never the game's memory.
     {"type": "deathmatch", "players": 6},
     {"type": "capture", "players": 4, "rules": 38}
   ],
+  "starts": "fixed",
   "music": 5,
   "crates": [[38, 112], [39, 113], [28, 104], [40, 114], [30, 106], [2, 3]]
 }
@@ -183,6 +184,7 @@ Pictures change only what is drawn, never the game's memory.
 | Key / file | Meaning |
 | --- | --- |
 | `battles` | The battles BATTLE SELECT offers on the level: 1 to 4, one per `type` (`deathmatch`, `bombball`, `domination`, `capture`). `players`: the most players, 2 to 6 (default 4). `rules`: the game's map (0 to 45) whose battle of that type gives the rules (its mission script: teams, alliances, win conditions, spawns); default the base map's, else the first of the game's maps with that type. With `battles`, `modes` is not used. |
+| `starts` | Which base each team starts at. `"fixed"`: team 1 at the first pad, team 2 at the second and so on, in every battle, online too. `"shuffled"` or missing: drawn for Death Match and Domination, and for every battle online. The editor's Teams list writes it. Older builds of the port ignore it and draw. |
 | `music` | The battle music: one of the game's 8 tracks, 0 to 7 (the channels of `TEAMBUDG.XA`; Battle Hill plays 0, Space City 7). |
 | `crates` | The 6 crates' toys: 6 pairs `[normal, mega]`, toy numbers 0 to 179 (`TOYS.BIN`'s order; the level editor's toy list names them). They replace every choice of BATTLE SELECT's TOYS row on this level. |
 | `zones` | The crate zones' own settings: one row per zone (PLD block 3's order) of 10 integers `[init0, init1, start0, start1, end0, end1, rate0, rate1, max0, max1]` (normal and mega crates, game ticks); the level editor writes them from its crate zone settings. See the port's docs/TBMAP_FORMAT.md. |

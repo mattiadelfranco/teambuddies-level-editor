@@ -622,6 +622,26 @@ statically (turrets get a data-driven rest-pose approximation).
 Turret models have **no PAD**: their assembly comes from elsewhere
 (VEHICLES.BIN records or code).
 
+## Teams
+
+How many teams a level has is the number of its pads (PLD s0), in order: team n is pad n. The editor's Teams list
+(Level tab) works the rest out from them (`tools/tb_teams.py`, `web/js/teams.js`). Read from the European code:
+
+- **Teams in play** = the least of the players and computer teams chosen, the map's slots in DAT 956 and its pads (ENG
+  `8007075C`). DAT 956 gives the first units; the map has 4 slots, but maps 0, 34, 37 and 45 have 2. It is not part of a
+  `.tbmap`, so a map made from one of those four has room for 2 teams.
+- **Most players** of a battle: its record in DAT 3, or `battles[].players` in a `.tbmap`. The export writes the number
+  of pads there; 5 and 6 (online, where the port adds the bases) are left as they are.
+- **House and flag pole**: each pad in its turn takes the nearest one no other has taken (GAME `800E3214`), however far.
+- **Who starts where**: team n at pad n in the story, Capture and Bomb Ball. In Death Match and Domination the game draws
+  the order, and online the port draws it for every battle. `"starts": "fixed"` in a `.tbmap` turns both draws off.
+- **Alliances** (type 8 records of the mission script) go by team number, one way, and are read in every battle type.
+  Allies can't hurt each other. The disc's Death Match scripts end when *one* team has anybody left, which two allies
+  never reach: with sides, each side gets an ending (type 5) of its own, true when none of the other teams is left. Of
+  its teams, those with somebody left win. Points (type 14) stay per team.
+- **Goals** of Capture and Bomb Ball (sensor mode 6) name their team by number: they are renumbered when teams change
+  places on the list.
+
 ## Mission script
 
 A battle's or mission's rules: who wins, who loses, what happens meanwhile. DAT entry 558 + slot (resource id
