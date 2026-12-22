@@ -220,6 +220,8 @@ export function initUI(onViewMode) {
     if (!store.ed.extra) return store.say('extra list not decodable for this level');
     let t = CAT.pending && CAT.pending.kind === 'tr' ? CAT.pending.id : 117;
     if (!ST.isTurret(t)) t = 117;   // Gatling (Auto)
+    const why = ST.tooManyKinds(t);
+    if (why) return store.say(why);
     let n = 0;
     store.apply(() => { n = It.addDefenses(t); });
     store.say(n ? `added ${n} × "${ST.placedName(t)}" around the bases (owner's team via ENG patch). Drag to refine.`
@@ -610,6 +612,9 @@ function refreshInspector() {
       note.textContent = ow ? `→ nearest claimed base: TEAM ${ow.team + 1} (verify in game)`
                             : '→ no base: ownership undefined';
     }
+    const kinds = ST.kindsPlaced().size;
+    if (kinds > ST.MAX_KINDS)
+      note.textContent += ` ⚠ This map has ${kinds} kinds of turret and vehicle: with more than ${ST.MAX_KINDS} the battle may not start.`;
   } else if (sel.k === 'in') {
     const r = st.inst[sel.i];
     const deg = Math.round(((r[5] >>> 16) & 0xfff) / 4096 * 360);

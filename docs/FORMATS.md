@@ -518,6 +518,9 @@ The game reads it in two ways:
   as a **vehicle index** (`FUN_800a7fbc`, `FUN_800a8780`), whatever the toy's class. So the list places vehicles and
   turrets, never trees or buildings: the 16 turret records give vehicles 30–45, and the others whatever index their
   first drop happens to have. The vehicle's model is DAT entry `1120 + index`. The pool holds 18 vehicles.
+- A battle loads the models of at most **8 different vehicles**: 2 always (indexes 10 and 28), those in the crates' toys
+  (2 in every BATTLE SELECT choice) and those of the extra list. With 9 it never starts (seen in game with vehicles,
+  turrets and a mix, European disc), so the list has room for 4 kinds.
 
 | extra-list types | what appears |
 |---|---|
