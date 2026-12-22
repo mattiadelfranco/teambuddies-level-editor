@@ -110,6 +110,74 @@ def _ground(d, off, t):
     return Counter(around).most_common(1)[0][0]
 
 
+def ground_under(d, off, t, atlas):
+    """What a pad moved or taken away leaves on its 4 tiles (first one t): of the tiles around it, the one that meets
+    the ground beside them with the least visible seams (atlas: the level's .TIM; None: the most common one)."""
+    x, z = t % 64, t // 64
+    if not atlas:
+        return _ground(d, off, t)
+    rows, stride, px, cols, lines = _tim(atlas)
+
+    def rec(a, b):
+        return bytes(d[off + (b * 64 + a) * REC:off + (b * 64 + a + 1) * REC])
+
+    seen = {}
+
+    def sides(r):
+        """the tile's 4 sides (north, south, west, east), 16 pixels each as (r, g, b); None: not a cell of the atlas"""
+        if r not in seen:
+            u, v = struct.unpack_from("<HB", r)
+            ue, ve, us, vs = struct.unpack_from("<4b", r, 3)      # to the east and the other corner, as render_ground.py
+            cell, seen[r] = (v >> 6) * cols + (u >> 6), None
+            if u >> 6 < cols and v >> 6 < lines and r[7] < rows:
+                lines_at = _cell(atlas, cell)
+
+                def pixel(i, j):
+                    a = (u & 63) + (i * ue + (63 - j) * us) // 63
+                    b = (v & 63) + (i * ve + (63 - j) * vs) // 63
+                    a, b = min(max(a, 0), 63), min(max(b, 0), 63)
+                    c = struct.unpack_from("<H", atlas, 20 + r[7] * 32 + (atlas[lines_at[b] + a // 2] >> a % 2 * 4 & 15) * 2)[0]
+                    return c & 31, c >> 5 & 31, c >> 10 & 31
+                run = range(2, 64, 4)
+                seen[r] = ([pixel(k, 0) for k in run], [pixel(k, 63) for k in run],
+                           [pixel(0, k) for k in run], [pixel(63, k) for k in run])
+        return seen[r]
+
+    def seam(a, b):
+        return sum(abs(m - n) for p, q in zip(a, b) for m, n in zip(p, q))
+
+    near = {}                                        # the tiles around the 4, the nearest first, with how many there are
+    for ring in (1, 2):
+        for b in range(max(z - ring, 0), min(z + 2 + ring, 64)):
+            for a in range(max(x - ring, 0), min(x + 2 + ring, 64)):
+                if max(x - a, a - x - 1, z - b, b - z - 1) == ring:
+                    r = rec(a, b)
+                    near[r] = near.get(r, 0) + 1
+    beside = []                                      # (side of the new tile, side of the ground it meets)
+    for k in (0, 1):
+        for a, b, mine, its in ((x + k, z - 1, 0, 1), (x + k, z + 2, 1, 0), (x - 1, z + k, 2, 3), (x + 2, z + k, 3, 2)):
+            if 0 <= a < 64 and 0 <= b < 64 and sides(rec(a, b)):
+                beside.append((mine, sides(rec(a, b))[its]))
+    best = None
+    for r, n in near.items():
+        s = sides(r)
+        if s:
+            # its own repeat counts more: plain ground rather than a piece of a frame around the pad
+            cost = sum(seam(s[m], o) for m, o in beside) + 5 * (seam(s[0], s[1]) + seam(s[2], s[3]))
+            if best is None or (cost, -n) < best[0]:
+                best = (cost, -n), r
+    return best[1] if best else _ground(d, off, t)
+
+
+def atlas_of(folder):
+    """the bytes of a level's ground atlas (.TIM), None: it has none"""
+    tim = _one(folder, ".TIM")
+    if not tim:
+        return None
+    with open(tim, "rb") as f:
+        return f.read()
+
+
 def settle(d, pads, art, bare_ok=(), was=()):
     """Pads and pictures together in a PND (bytearray, changed in place): pads = pad_tiles() of its PLD; bare_ok: pads
     (first tiles) left without a picture on purpose; was: the pads before an edit, whose picture may be there in part

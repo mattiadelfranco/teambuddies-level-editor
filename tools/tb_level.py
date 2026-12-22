@@ -195,6 +195,10 @@ def parse_level(entry):
     art, bare = tb_padart.source(BIND, folder, entry)
     lvl["padArt"] = {"recs": {i: _b64(b"".join(p["recs"])) for i, p in art.pads.items()},
                      "bare": sorted(bare)} if art and art.pads else None
+    # and what each pad leaves on its tiles when it is moved or taken away
+    atlas, off = tb_padart.atlas_of(folder), tb_padart.tiles_offset(d)
+    lvl["padUnder"] = {t: _b64(tb_padart.ground_under(d, off, t, atlas))
+                       for t in tb_padart.pad_tiles(open(plds[0], "rb").read()) if t is not None}
 
     # ---- PTH (AI walkability): the 128x128 half-tile grid starts at OFFSET 0
     # (no header!); the trailing 32B (112B on 0543) are an unknown footer.

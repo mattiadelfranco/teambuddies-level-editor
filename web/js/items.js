@@ -52,7 +52,7 @@ export function items() {
 export function moveItem(it, wx, wz) {
   const st = store.ed;
   if (it.k === 's0') {   // the marker is the pad's centre, the record its corner (items)
-    wx = Math.max(16, Math.min(496, wx));   // its painted 4x4 block stays on the map (else the art is left out)
+    wx = Math.max(16, Math.min(496, wx));   // its painted square and the ground around it stay on the map (else the art is left out)
     wz = Math.max(16, Math.min(496, wz));
     st.s0[it.i][0] = snapOdd(w2raw(wx - 4));
     st.s0[it.i][1] = snapOdd(w2raw(wz - 4));
@@ -109,16 +109,16 @@ export function owner(it) {
 }
 
 
-// Animated tiles (water, pad arrows) under a pad's 4x4 footprint. Dropping a
+// Animated tiles (water, pad arrows) under a pad's 2x2 tiles. Dropping a
 // pad on water is a trap: the save repaints those tiles and drops their water
 // animation, so the pool stops being drawn while the terrain keeps behaving
 // like liquid — invisible zones that kill you.
 export function padWaterWarning(wx, wz) {
   const l = store.lvl;
   if (!l || !l.animTiles || !l.animWater) return '';
-  const cx = Math.floor(wx / 8 - 0.5) - 1, cz = Math.floor(wz / 8 - 0.5) - 1;
+  const cx = Math.floor(wx / 8 - 0.5), cz = Math.floor(wz / 8 - 0.5);
   const hits = [];
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
     const t = (cz + j) * 64 + (cx + i);
     if (l.animWater.includes(t)) hits.push([cx + i, cz + j]);
   }
@@ -259,7 +259,7 @@ export function duplicateSel() {
     st.zcfgTouched = true;
     store.sel = { k: 'cz', i: st.s3.length - 1 };
   } else if (sel.k === 's0') {
-    // beside it, its painted 4x4 block clear of the first one's and all on the map (moveItem)
+    // beside it, clear of the first one and all on the map (moveItem)
     const it = items().find(o => o.k === 's0' && o.i === sel.i), i = st.s0.length;
     st.s0.push(st.s0[sel.i].slice());
     moveItem({ k: 's0', i }, it.x + (it.x + 32 <= 496 ? 32 : -32), it.z);

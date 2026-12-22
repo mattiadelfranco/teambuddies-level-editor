@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import editor_server as E  # noqa: E402
 import tb_padart as P  # noqa: E402
 
 GRASS = bytes([1] * 7 + [0] * 21)
@@ -111,6 +112,33 @@ class PadArtTest(unittest.TestCase):
         now = [20 * 64 + 20] + PADS[1:]
         P.settle(d, now, self.art, was=PADS)
         self.assertWhole(d, now)
+
+    def test_only_the_4_tiles_go(self):
+        """a pad moved, copied or taken away: the ground around it (here a frame) stays, there and at the new place"""
+        x, z = PADS[0] % 64, PADS[0] // 64
+        around = [b * 64 + a for b in range(z - 1, z + 3) for a in range(x - 1, x + 3)
+                  if (b * 64 + a) - PADS[0] not in P.QUAD]
+        off_hm = P.tiles_offset(self.game) - 65 * 65 * 2
+        old, new = (x + 0.5, z + 0.5), (30.5, 30.5)
+        t = 30 * 64 + 30
+        for what in ("move", "copy", "delete"):
+            d = bytearray(self.game)
+            for i in around:
+                self.paint(d, i, look(9, i % 5))
+            before, off = bytes(d), P.tiles_offset(d)
+            if what == "move":
+                E._repaint_pads(d, off_hm, off, [(old, new)])
+            elif what == "copy":
+                d = E._clone_pad(d, off_hm, off, old, new)
+            else:
+                d = E._erase_pad(d, off, old)
+            changed = {i for i in range(4096) if self.tile(d, i) != self.tile(before, i)}
+            here, there = {PADS[0] + q for q in P.QUAD}, {t + q for q in P.QUAD}
+            self.assertEqual(changed, {"move": here | there, "copy": there, "delete": here}[what], what)
+            if what != "copy":
+                self.assertEqual({self.tile(d, i) for i in here}, {GRASS})
+            if what != "delete":
+                self.assertTrue(self.art.painted(d, t, off))
 
     def test_level_that_paints_no_pads_is_left_alone(self):
         bare = make_pnd([])

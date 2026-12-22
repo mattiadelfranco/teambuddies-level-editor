@@ -52,7 +52,7 @@ def _tiles_layout(d):
     return off_extra, extra_cnt, off_hm, off_tiles
 
 
-def _repaint_pads(d, off_hm, off_tiles, moves):
+def _repaint_pads(d, off_hm, off_tiles, moves, atlas=None):
     """Sposta l'ARTE dipinta delle pedane [(old_c, new_c), ...] (centri tile
     x.5) e spiana il terreno sotto le nuove posizioni. L'arte è il SOLO centro
     2x2 (quadrato colorato + frecce, clut della squadra): l'anello del blocco
@@ -70,7 +70,7 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
 
     moves = [m for m in moves
              if all(0 <= x < 64 and 0 <= z < 64
-                    for x, z in _pad_block(m[0]) + _pad_block(m[1]))]
+                    for x, z in _pad_center(m[0]) + _pad_center(m[1]))]
     if not moves:
         return
     # what was animated where the pads go (water, another pad's arrows...) would cover their art: its entries go
@@ -78,7 +78,7 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
                   - set().union(*[set(_pad_center(m[0])) for m in moves]))
     # snapshot pre-edit: arte del centro 2x2 + tappo dall'anello di ogni pedana
     snap = [(oc, nc, [rd(x, z) for x, z in _pad_center(oc)],
-             _ring_filler(d, off_tiles, oc)) for oc, nc in moves]
+             _under(d, off_tiles, oc, atlas)) for oc, nc in moves]
     # tappo su tutti i vecchi centri, POI arte sui nuovi centri
     for oc, _, _, filler in snap:
         for x, z in _pad_center(oc):
@@ -108,37 +108,26 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
 
 
 def _level_ground(d, off_hm, c):
-    """Spiana i vertici sotto il blocco 4x4 della pedana centrata in c."""
-    vx, vz = _pad_block(c)[0]
-    at = [(zz * 65 + xx) * 2 + off_hm for zz in range(vz, vz + 5) for xx in range(vx, vx + 5)
+    """Spiana i vertici sotto i 2x2 tile della pedana centrata in c."""
+    vx, vz = _pad_center(c)[0]
+    at = [(zz * 65 + xx) * 2 + off_hm for zz in range(vz, vz + 3) for xx in range(vx, vx + 3)
           if 0 <= zz < 65 and 0 <= xx < 65]
     med = sorted(struct.unpack_from("<h", d, o)[0] for o in at)[len(at) // 2]
     for o in at:
         struct.pack_into("<h", d, o, med)
 
 
-def _pad_block(c):
-    """Impronta 4x4 della pedana centrata in c (centri tile x.5)."""
-    x, z = int(c[0] - 0.5) - 1, int(c[1] - 0.5) - 1
-    return [(x + i, z + j) for j in range(4) for i in range(4)]
-
-
 def _pad_center(c):
-    """L'arte dipinta della pedana: tutto il blocco 4x4 (il quadrato colorato al centro E l'anello di frecce che
-    puntano verso di lui: in gioco la pedana e' 4x4 tile, vedi Battle Hill e Quarry). Copiarne solo il centro 2x2
-    lasciava le pedane nuove o spostate senza frecce, quasi invisibili."""
-    return _pad_block(c)
+    """L'arte dipinta della pedana centrata in c (centri tile x.5): i soli 2x2 tile del quadrato colorato, frecce
+    comprese (ogni tile ne ha 2x2 quarti). Quello che c'e' attorno, anche una cornice, e' terreno: resta dov'e'."""
+    x, z = int(c[0] - 0.5), int(c[1] - 0.5)
+    return [(x + i, z + j) for j in range(2) for i in range(2)]
 
 
-def _ring_filler(d, off_tiles, c):
-    """Tile piu' comune dell'anello attorno al blocco 4x4 (il terreno locale che circonda la pedana): il tappo giusto
-    per il posto lasciato da una pedana spostata o eliminata."""
-    from collections import Counter
-    x0, z0 = _pad_block(c)[0]
-    per = [bytes(d[off_tiles + (z * 64 + x) * 28:off_tiles + (z * 64 + x) * 28 + 28])
-           for z in range(z0 - 1, z0 + 5) for x in range(x0 - 1, x0 + 5)
-           if not (x0 <= x < x0 + 4 and z0 <= z < z0 + 4) and 0 <= x < 64 and 0 <= z < 64]
-    return Counter(per).most_common(1)[0][0]
+def _under(d, off_tiles, c, atlas):
+    """Il terreno per il posto lasciato da una pedana spostata o eliminata (tb_padart.ground_under)."""
+    x, z = _pad_center(c)[0]
+    return tb_padart.ground_under(d, off_tiles, z * 64 + x, atlas)
 
 
 def _drop_anim_at(d, off_tiles, tiles):
@@ -162,10 +151,9 @@ def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
     l'anello di terreno NON viene trapiantato), spiana il terreno sotto la
     destinazione e clona le voci animazione del centro 2x2 in coda alla
     lista desc. Ritorna il bytearray (il PND cresce)."""
-    src_b, dst_b = _pad_block(src_c), _pad_block(dst_c)
-    if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in src_b + dst_b):
-        return d
     src_ctr, dst_ctr = _pad_center(src_c), _pad_center(dst_c)
+    if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in src_ctr + dst_ctr):
+        return d
     _drop_anim_at(d, off_tiles, set(dst_ctr) - set(src_ctr))   # what was animated there (water...) would cover the art
     for (sx, sz), (dx, dz) in zip(src_ctr, dst_ctr):
         so = off_tiles + (sz * 64 + sx) * 28
@@ -213,15 +201,14 @@ def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
     return d
 
 
-def _erase_pad(d, off_tiles, c):
+def _erase_pad(d, off_tiles, c, atlas=None):
     """Pedana ELIMINATA: tappo di terreno locale sull'arte centro 2x2 (l'anello
-    resta: è già il terreno del posto) e rimozione delle voci animazione del
-    blocco. Ritorna il bytearray (il PND si accorcia)."""
-    b = _pad_block(c)
+    resta: è già il terreno del posto) e rimozione delle sue voci animazione. Ritorna il bytearray (il PND si accorcia)."""
+    b = _pad_center(c)
     if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in b):
         return d
-    filler = _ring_filler(d, off_tiles, c)
-    for x, z in _pad_center(c):
+    filler = _under(d, off_tiles, c, atlas)
+    for x, z in b:
         o = off_tiles + (z * 64 + x) * 28
         d[o:o + 28] = filler
     al = tb_padart.anim_desc(d, off_tiles)
@@ -788,9 +775,10 @@ def apply_edits(entry, edits):
                     _level_ground(d, off_hm, new_c)
         gone = [i for i in range(len(recs), ocnt) if painted(was[i])]
         src = next((i for i in range(min(ocnt, len(recs))) if painted(was[i]) or painted(now[i])), None)
-        _repaint_pads(d, off_hm, off_tiles, moves)
+        atlas = tb_padart.atlas_of(dst)
+        _repaint_pads(d, off_hm, off_tiles, moves, atlas)
         for i in gone:
-            d = _erase_pad(d, off_tiles, ocenter(i))
+            d = _erase_pad(d, off_tiles, ocenter(i), atlas)
         for r in recs[ocnt:]:
             new_c = (32 + r[0] / 2, 32 + r[1] / 2)
             if src is None:
