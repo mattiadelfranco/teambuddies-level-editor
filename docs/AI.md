@@ -21,8 +21,8 @@ The ticks (turrets to climb on, automatic turrets, vehicles, launch pads, power-
 `DATA/ai-specials.json`. The AI is asked for the ticked ones and to leave out the others unless the player's words ask for
 them; a random map follows them to the letter. What the PC port must be able to do:
 
-- automatic turrets belong to the team of the nearest base. Before the game's fix (PROTO 32) the player's own base has no
-  team when they are given out, so one near it fires at the player;
+- automatic turrets belong to the team of the nearest base. The game leaves team 1's base out of that, so before PROTO 32
+  one beside it is another team's and fires at the player;
 - vehicles by name and named items need the PC port that places them (PROTO 32); an older one shows a baby tank;
 - the crates' own tank, turrets to climb on, launch pads and power-ups work from 0.15.0.
 

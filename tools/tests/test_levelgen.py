@@ -138,6 +138,13 @@ class LevelsTest(unittest.TestCase):
     def test_bomb_ball(self):
         self.made("desert", "bombball", 4)
 
+    def test_launch_pads_are_free(self):
+        """space's launch pads are pieces of the game's with a turret on them: none may stay in a buddy's way"""
+        k = make.kit_for(BIND, "space", jumps=True)
+        c = make.make(k, 17, 4, 4, special=("jumps",))[0].canvas
+        self.assertTrue(c.tunnels)
+        self.assertEqual(c.turrets, [])
+
     def test_same_seed_same_level(self):
         k = make.kit_for(BIND, "park")
         a, b = (make.make(k, 2, 4, 2)[0].canvas for _ in range(2))

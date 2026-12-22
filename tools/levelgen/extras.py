@@ -155,7 +155,7 @@ def vehicles(b):
 def launch_pads(kit):
     """the pieces that are one launch pad, the plainest first"""
     out = [p for p in kit.pieces if len(p.piece.jumps) == 1 and p.piece.jumps[0][4] and max(p.size) <= 6 and p.area >= 8 and p.top < 16]
-    return sorted(out, key=lambda p: (bool(p.piece.props), abs(p.area - 9)))
+    return sorted(out, key=lambda p: (bool(p.piece.turrets), bool(p.piece.props), abs(p.area - 9)))
 
 
 def jumps(b):
@@ -200,7 +200,7 @@ def jumps(b):
 
 def _pad(b, pads, at):
     """a launch pad and its copies near a place, on its own ground: a small bed of it is made when there is none"""
-    c, n = b.canvas, len(b.canvas.jumps)
+    c, n, guns = b.canvas, len(b.canvas.jumps), len(b.canvas.turrets)
     around = sorted((a * a + q * q, a, q) for a in range(-4, 5) for q in range(-4, 5))
     for bed in (False, True):
         for p in pads[:12]:
@@ -209,6 +209,7 @@ def _pad(b, pads, at):
                 continue
             for _, a, q in around:
                 if b.place(p, round(at[1] - h / 2) + a, round(at[0] - w / 2) + q, (0, False), 0 if bed else 1):
+                    del c.turrets[guns:]                     # space's pads have a turret of the game's on them
                     return c.jumps[n:]
     return []
 
