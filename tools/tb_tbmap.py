@@ -39,6 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tb_padart  # noqa: E402
 import tb_pld  # noqa: E402
 import tb_toys  # noqa: E402
+import tb_teams  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 EXPORT = os.path.join(CACHE, "export")
@@ -61,6 +62,13 @@ def level_files(entry):
             raise ValueError(f"level {entry}: {len(hit)} files ending in {suffix}")
         out.append(hit[0])
     return folder, out
+
+
+def pad_count(pld):
+    """the pads (block 0) of a .PLD file"""
+    with open(pld, "rb") as f:
+        d = f.read()
+    return struct.unpack_from("<I", d, struct.unpack_from("<I", d, 8)[0] + 8)[0]
 
 
 def saved_manifest(entry):
@@ -249,7 +257,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         manifest["modes"] = modes
     # format 2 (the port's docs/TBMAP_FORMAT.md): battles, crates and music from the level's tbmap.json (edited by
     # hand or kept from an imported package); rules/, units/ and loading.png from the level's folder
-    for key in ("battles", "crates", "music"):
+    for key in ("battles", "crates", "music", "starts"):
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2
@@ -263,6 +271,12 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         manifest["format"] = 2
     if isinstance(saved.get("made_from"), int):   # the game's level it was made from (a story level: not its base)
         manifest["made_from"] = saved["made_from"]
+    if not folder.startswith(BIND):   # as many players as the level has pads
+        pads = pad_count(os.path.join(folder, files[3]))
+        had = manifest.get("battles")
+        tb_teams.set_count(manifest, n, min(pads, tb_teams.slots(n)))
+        if manifest.get("battles") != had:
+            manifest["format"] = 2
     if "battles" in manifest:
         manifest.pop("modes", None)
     extra = []

@@ -6,6 +6,7 @@
 //   s0 / s6 raw values:       world units -> canvas (raw_x/... via tile*8)
 import { store, tos16, snapOdd } from './store.js';
 import { recordName, newRecord, defaultProfile } from './statics.js';
+import { COLORS, addPart, cratesNear, joinSide, parts as teamParts, wantsCrates } from './teams.js';
 
 const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
 // PLD section of each kind of marker (mappanel.js shows and hides them by it); 'in' and 'tr' are not in the PLD
@@ -26,7 +27,7 @@ export function items() {
     // the record's x, z are the CORNER of the pad's one-tile square (GAME 800E2F24: [x, x + 512) x [z, z + 512), its
     // centre x + 256; the file's w, h are replaced by 512): the marker sits at the centre, half a tile on
     k: 's0', i, x: t2w(p[0]) + 4, z: t2w(p[1]) + 4,
-    lbl: 'pad/spawn ' + (i + 1), col: '#ff4757',
+    lbl: `team ${i + 1}'s pad`, col: COLORS[i % 4],
   }));
   st.s3.forEach((p, i) => out.push({
     k: 'cz', i, x: p[0] * 8, z: p[1] * 8,
@@ -445,7 +446,7 @@ export function isSelected(it) {
   return selection().some(s => s.k === it.k && s.i === it.i);
 }
 
-function setSelection(list) {
+export function setSelection(list) {
   store.group = list.length > 1 ? list.map(s => ({ k: s.k, i: s.i })) : [];
   store.sel = list.length ? { k: list[0].k, i: list[0].i } : null;
 }
@@ -539,6 +540,11 @@ export function addTeamAt(wx, wz) {
   for (const s of made) {
     const it = items().find(o => o.k === s.k && o.i === s.i);
     moveItem(it, Math.max(8, Math.min(504, it.x + dx)), Math.max(8, Math.min(504, it.z + dz)));
+  }
+  joinSide();
+  if (wantsCrates() && !cratesNear(teamParts()[pad.i]) && !addPart(pad.i, 'crates')) {
+    made.push({ k: 'cz', i: st.s3.length - 1 });
+    parts.push('crate zone');
   }
   store.group = made.length > 1 ? made : [];
   store.sel = made[0];

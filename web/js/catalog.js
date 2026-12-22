@@ -8,6 +8,7 @@ import * as TH from './thumbs.js';
 import * as ST from './statics.js';
 import { api } from './api.js';
 import { addKit, addCrates } from './ctxmenu.js';
+import { copyTeam } from './teams.js';
 
 const $ = id => document.getElementById(id);
 
@@ -61,7 +62,7 @@ export function armQuick(kind) {
   document.querySelectorAll('.qbtn.on').forEach(e => e.classList.remove('on'));
   if (was) return;
   const label = kind === 'tunnel' ? 'a tunnel (its two ends, linked)'
-    : kind === 'kit' ? 'a team kit (pad + base + flag)' : 'a crate zone (3 crates at the start, then one every 6 s)';
+    : kind === 'kit' ? 'a team kit (pad + base + flag + crates)' : 'a crate zone (3 crates at the start, then one every 6 s)';
   pending = { kind, id: 0, label };
   if (btn) btn.classList.add('on');
   $('placebar-txt').textContent = 'Placing ' + label + ' — click the map where it goes';
@@ -78,6 +79,15 @@ export function armPoint(kind, name, route = -1) {
     ? 'Click the map for each point of the route, in the order it is walked' : `Placing: ${name} — click the map`;
   $('placebar').style.display = 'flex';
   store.say('▸ click the map; right-click, Esc or ✕ when done.');
+}
+
+// a copy of a team (its number from 0), put where the map is clicked
+export function armCopy(i) {
+  cancel();
+  pending = { kind: 'team', id: i, label: 'a copy of team ' + (i + 1) };
+  $('placebar-txt').textContent = `Placing ${pending.label} — click the map where its pad goes`;
+  $('placebar').style.display = 'flex';
+  store.say('▸ click the map where it goes — right-click, Esc or ✕ stops.');
 }
 
 // called by the views on a click while place mode is armed; world = canvas 512
@@ -99,6 +109,13 @@ export function placeAt(wx, wz) {
   if (p.kind === 'kit' || p.kind === 'zone') {   // once: then it is selected, to drag or set up
     cancel();
     if (p.kind === 'kit') addKit(wx, wz); else addCrates(wx, wz);
+    return true;
+  }
+  if (p.kind === 'team') {
+    cancel();
+    let err;
+    store.apply(() => { err = copyTeam(p.id, wx, wz); });
+    store.say(err || `team ${store.ed.s0.length} is a copy of team ${p.id + 1}, selected together: drag one part to move them all.`);
     return true;
   }
   if (p.kind === 's6') {

@@ -23,6 +23,7 @@ export const api = {
   toyIcons: () => cached('/api/toyicons'),
   level: entry => j('/api/level/' + entry),
   mission: (entry, mode) => j('/api/mission/' + entry + (mode === undefined ? '' : '?battle=' + mode)),
+  teams: entry => j('/api/teams/' + entry),
   models3d: entry => cached('/api/3d/' + entry),
   global3d: dat => cached('/api/global3d/' + dat),
   groundUrl: entry => '/ground3d/' + entry + '.png?v=' + Date.now(),

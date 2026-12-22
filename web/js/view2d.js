@@ -298,8 +298,9 @@ function drawMarkers(m) {
     if (it.k !== 's0') continue;
     const [px, py] = apply(m, it.x, it.z);
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
-    ctx.strokeText(String(it.i + 1), px + 10, py + 5);
-    ctx.fillText(String(it.i + 1), px + 10, py + 5);
+    const text = it.i + 1 + (it.i === 0 && store.ed.teams.starts === 'fixed' ? ' ★ player 1' : '');
+    ctx.strokeText(text, px + 10, py + 5);
+    ctx.fillText(text, px + 10, py + 5);
   }
   ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
 }
