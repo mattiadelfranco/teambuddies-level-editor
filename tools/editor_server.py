@@ -28,6 +28,7 @@ import tb_mission
 import tb_padart
 import tb_pld
 import tb_tbmap
+import tb_toys
 import tb_walls
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -343,6 +344,21 @@ def apply_recipes(set_idx, pairs):
     blob = struct.pack("<I", 6) + b"".join(struct.pack("<2H", int(a), int(b)) for a, b in pairs)
     open(p, "wb").write(blob)
     return {"ok": True, "set": int(set_idx)}
+
+
+def apply_crates(entry, pairs):
+    """The level's own crate recipes (None: none). A battle of the PC port takes them from the level's tbmap.json; the
+    ISO's story mission has its recipes in the set of the same number, so there that set follows them."""
+    tb_tbmap.set_crates(entry, pairs)
+    mission = int(entry) - 512
+    if PORT_MAPS or not 0 <= mission <= 40:
+        return
+    if pairs is None:
+        name = f"{mission}_CRATECONTENTS.BIN"
+        if os.path.exists(os.path.join(MODS, "0953", name)):
+            shutil.copyfile(os.path.join(BIND, "0953", name), os.path.join(MODS, "0953", name))
+    else:
+        apply_recipes(mission, pairs)
 
 
 RAW = os.path.join(DATA, "dat_estratto/raw")
@@ -1436,6 +1452,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"err": str(e)}, 500)
         if self.path == "/api/catalogs":
             return self._json(tb_level.catalogs())
+        if self.path == "/api/toyicons":
+            return self._json(tb_toys.icons(BIND))
         if self.path.startswith("/api/level/"):
             entry = self.path.split("/")[-1].split("?")[0]
             if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
@@ -1444,7 +1462,10 @@ class H(BaseHTTPRequestHandler):
                 edit, is_mod = tb_level.level_folder(entry)
                 if is_mod:   # an edit saved before pads and their picture were kept together: put right when opened
                     tb_padart.settle_folder(BIND, edit, entry)
-                return self._json(tb_level.parse_level(entry))
+                lvl = tb_level.parse_level(entry)
+                if lvl:
+                    lvl["crates"] = tb_tbmap.own_crates(entry)
+                return self._json(lvl)
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
         if self.path.startswith("/api/atlas/"):
@@ -1526,6 +1547,10 @@ class H(BaseHTTPRequestHandler):
                 zcfg = body["edits"].pop("zoneCfg", None)
                 pups = body["edits"].pop("powerups", None)
                 rec = body["edits"].pop("recipes", None)
+                own = "crates" in body["edits"]
+                crates = body["edits"].pop("crates", None)
+                if crates is not None and not tb_toys.valid_pairs(crates):   # before anything is written
+                    raise ValueError("crates: 6 pairs [normal, mega] of toy numbers, 0 to 179")
                 tc = body["edits"].pop("teamCount", None)
                 scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
                 res = apply_edits(body["entry"], body["edits"])
@@ -1535,6 +1560,8 @@ class H(BaseHTTPRequestHandler):
                     res["powerups"] = apply_powerups(int(body["entry"]) - 512, pups)
                 if rec is not None:
                     res["recipes"] = apply_recipes(rec["set"], rec["pairs"])
+                if own:
+                    apply_crates(body["entry"], crates)
                 if tc is not None:
                     res["teams"] = apply_teams(int(body["entry"]) - 512, tc)
                 if scripts:

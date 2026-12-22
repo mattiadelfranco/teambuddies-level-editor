@@ -20,6 +20,7 @@ const withSession = o => Object.assign({ session: cfg.session }, o);
 export const api = {
   levels: () => j('/api/levels'),
   catalogs: () => j('/api/catalogs'),
+  toyIcons: () => cached('/api/toyicons'),
   level: entry => j('/api/level/' + entry),
   mission: (entry, mode) => j('/api/mission/' + entry + (mode === undefined ? '' : '?battle=' + mode)),
   models3d: entry => cached('/api/3d/' + entry),

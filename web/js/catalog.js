@@ -182,7 +182,7 @@ export function rebuild() {
   const { turrets, vehicles } = ST.placeable();
   for (const [label, types, sub] of [['Turrets', turrets, 'turret'],
     ['Vehicles already on the map when the battle starts — always these, whatever the toys in the crates. '
-      + `At most ${ST.MAX_KINDS} kinds of turret and vehicle in a map, 18 in all.`, vehicles, 'vehicle']]) {
+      + `At most ${ST.MAX_VEHICLES} kinds of turret and vehicle, those from crates included, 18 in all.`, vehicles, 'vehicle']]) {
     const h = document.createElement('div');
     h.className = 'hint';
     h.style.gridColumn = '1/-1';

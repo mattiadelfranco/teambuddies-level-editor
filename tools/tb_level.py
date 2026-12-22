@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tb_padart  # noqa: E402
 import tb_pld  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
+import tb_toys  # noqa: E402
 from tb_statics import VEHICLE_ENTRY, parse_statics, parse_toys, placed_vehicles, vehicle_toys  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 RAW = os.path.join(DATA, "dat_estratto/raw")
@@ -466,7 +467,7 @@ def catalogs():
     tab = 4 + nrec * 0x80
     n1, n2 = struct.unpack_from("<II", lv, tab)
     t3 = tab + 12 + n1 * 28 + n2 * 4
-    zcfg, mset, f68 = {}, {}, {}
+    zcfg, mset, f68, special = {}, {}, {}, {}
     out["powerups"], out["mapWeapons"] = {}, {}   # timed power-ups' timers; the 2 weapons of its own (hidden crates)
     for m in range(nrec):
         r = 4 + m * 0x80
@@ -483,7 +484,9 @@ def catalogs():
         out["powerups"][m] = tb_pld.timers(lv, m)
         out["mapWeapons"][m] = [None if v == 0xffff else v for v in struct.unpack_from("<2H", lv, r + 0x7c)]
         f68[m] = struct.unpack_from("<I", lv, r + 0x68)[0]
+        special[m] = [t for t in struct.unpack_from("<2H", lv, r + 0x7c) if t != 0xffff]   # the map's own two toys
     out["zcfg"], out["mset"], out["levelsField68"] = zcfg, mset, f68
+    out["specialToys"] = special
 
     # crate recipe sets (BIND 0953, modded files override)
     c53m = os.path.join(MODS, "0953")
@@ -503,6 +506,8 @@ def catalogs():
                       "pairs": [list(struct.unpack_from("<2H", d2, 4 + k * 4))
                                 for k in range(min(cn, 6))]}
     out["recipes"] = recipes
+    # what a crate recipe can hold, and the sets BATTLE SELECT's TOYS row offers (tb_toys.py)
+    out["toys"], out["toySets"] = tb_toys.catalog(BIND), tb_toys.battle_sets(BIND)
 
     # per-mission team count (entry 0956, modded if present)
     p56 = os.path.join(MODS, "0956.bin")

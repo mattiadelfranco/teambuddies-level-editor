@@ -86,7 +86,7 @@ export function hiddenWeapon(which) {
     return own === null || own === undefined ? null : `${toy(own)} (this map's own)`;
   }
   const [r, mega] = RECIPE[which] || [0, 0];
-  const pair = store.rec.pairs && store.rec.pairs[r];
+  const pair = store.ed.crates && store.ed.crates[r];   // without its own recipes, whoever starts the battle picks them
   return `${mega ? 'mega ' : ''}crate ${r + 1}` + (pair ? `: ${toy(pair[mega])}` : '');
 }
 export const HIDDEN_CHOICES = RECIPE.length;

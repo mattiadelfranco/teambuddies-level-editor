@@ -1,9 +1,9 @@
-// WebGL thumbnail renderer for catalog previews. Own tiny GL context (96px),
+// WebGL thumbnail renderer for catalog previews. Own small GL context (192px),
 // consumes the same mesh JSON as view3d (api.models3d / api.global3d) and
 // returns dataURL images, cached by key.
 import { api } from './api.js';
 
-const SIZE = 96;
+const SIZE = 192;
 let gl = null, pr = null, loc = null, cv = null;
 const done = new Map();          // key -> dataURL
 const texCache = new Map();      // dataURI -> WebGLTexture

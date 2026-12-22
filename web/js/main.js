@@ -141,7 +141,7 @@ async function boot() {
     $('save').textContent = '💾 Save map';
     $('save').title = 'Save the map: it is in the game at once (Maps, BATTLE SELECT)';
     $('export').textContent = '⚙ Map settings';
-    $('export').title = 'Name, battles, music, crates and loading picture of this custom map';
+    $('export').title = 'Name, battles, music and loading picture of this custom map';
     await store.load(cfg.map.entry);
     return;
   }

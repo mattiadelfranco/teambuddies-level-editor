@@ -3,7 +3,7 @@
 import { store } from './store.js';
 
 // the toys' names as the game spells them, in small letters: "BABY ICE TANK FLAME" -> "Baby Ice Tank Flame"
-const title = t => String(t).toLowerCase().replace(/(^|[ (])([a-z])/g, (_, a, b) => a + b.toUpperCase());
+export const title = t => String(t).toLowerCase().replace(/(^|[ (])([a-z])/g, (_, a, b) => a + b.toUpperCase());
 
 export const isTurret = type => !!store.cat.staticModels[type] && /^Turret/i.test(store.cat.statics[type] || '');
 
@@ -27,15 +27,23 @@ export function placeable() {
   };
 }
 
-// With too many different vehicle models, turrets among them, a battle never starts: 2 are always there and 2 come with
-// the toys picked in BATTLE SELECT. The exact limit isn't known; 4 kinds on the map worked on every map tried, 5 not
-// always. How many of each is free.
-export const MAX_KINDS = 4;
+// The game lists the vehicles a battle needs in an array of 8, with no check: with a ninth the battle never starts
+// (docs/FORMATS.md, "Crate recipes"). Each crate pile that builds a vehicle or a turret takes a place, even for the
+// same one twice; so do the map's two special toys; then each kind the map places that isn't there yet.
+export const MAX_VEHICLES = 8;
+const TOYS_ROW = 2;   // the most a choice of BATTLE SELECT's TOYS row takes
 export const kindsPlaced = () => new Set((store.ed.extra || []).map(r => store.cat.staticModels[r[5]]).filter(Boolean));
+export function vehiclePlaces(pairs = store.ed.crates, more = 0) {   // more: a model to be placed too
+  const listed = [...(pairs || []).flat(), ...(store.cat.specialToys[store.mission()] || [])]
+    .map(id => store.cat.toys[id]).filter(t => t && t.vehicle).map(t => t.model);
+  const placed = kindsPlaced();
+  if (more) placed.add(more);
+  return listed.length + (pairs ? 0 : TOYS_ROW) + [...placed].filter(m => !listed.includes(m)).length;
+}
 export function tooManyKinds(type) {   // with one of this type added: why not, else ''
-  const kinds = kindsPlaced();
-  return kinds.has(store.cat.staticModels[type]) || kinds.size < MAX_KINDS ? ''
-    : `not placed: this map already has ${kinds.size} kinds of turret or vehicle, and with more than ${MAX_KINDS} the battle may not start. Use one of those kinds again.`;
+  const model = store.cat.staticModels[type];
+  return kindsPlaced().has(model) || vehiclePlaces(undefined, model) <= MAX_VEHICLES ? ''
+    : `not placed: a battle takes ${MAX_VEHICLES} kinds of vehicle and turret, those the crates build included, and with more it never starts. Use one of the kinds already on the map${store.ed.crates ? ', or fewer vehicles in the Recipes tab' : ''}.`;
 }
 
 // ---- objects: life and drops ----

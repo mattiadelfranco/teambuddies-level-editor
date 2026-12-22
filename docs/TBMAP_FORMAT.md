@@ -184,7 +184,7 @@ Pictures change only what is drawn, never the game's memory.
 | --- | --- |
 | `battles` | The battles BATTLE SELECT offers on the level: 1 to 4, one per `type` (`deathmatch`, `bombball`, `domination`, `capture`). `players`: the most players, 2 to 6 (default 4). `rules`: the game's map (0 to 45) whose battle of that type gives the rules (its mission script: teams, alliances, win conditions, spawns); default the base map's, else the first of the game's maps with that type. With `battles`, `modes` is not used. |
 | `music` | The battle music: one of the game's 8 tracks, 0 to 7 (the channels of `TEAMBUDG.XA`; Battle Hill plays 0, Space City 7). |
-| `crates` | The 6 crates' toys: 6 pairs `[normal, mega]`, toy numbers 0 to 179 (`TOYS.BIN`'s order; the level editor's toy list names them). They replace every choice of BATTLE SELECT's TOYS row on this level. |
+| `crates` | The 6 crates' toys: 6 pairs `[normal, mega]`, toy numbers 0 to 179 (`TOYS.BIN`'s order; the level editor's Recipes tab edits them, with their pictures). They replace every choice of BATTLE SELECT's TOYS row on this level. |
 | `zones` | The crate zones' own settings: one row per zone (PLD block 3's order) of 10 integers `[init0, init1, start0, start1, end0, end1, rate0, rate1, max0, max1]` (normal and mega crates, game ticks); the level editor writes them from its crate zone settings. See the port's docs/TBMAP_FORMAT.md. |
 | `powerups` | The timed power-ups, one per point of PLD block 12, in its order, when the edit changed them: `{"once": bool, "every": s, "start": s, "end": s, "items": [toy numbers]}`, the values of a LEVELS.BIN timer (docs/FORMATS.md, "s12"). The level editor writes and reads them; a build of the port that does not know them leaves the base map's timers. |
 | `rules/<type>.bin` | A battle type's own mission script (`deathmatch.bin`, `bombball.bin`, `domination.bin`, `capture.bin`; the level editor's `tb_mission.py` reads and writes them), in place of the one `battles` (or the base map) gives that type. 56 bytes to 256 KB. |
@@ -240,7 +240,7 @@ of the game changes. Online every player has the same package (its hash), so the
   brought in with `--import` (the launcher's Edit) keeps its id, name and author, so the export replaces it.
 - **By hand**: `python tools/tbmap_pack.py <folder> <file.tbmap>` (the port's tool) packs a folder holding `manifest.json`, `level/` or
   `level.bind`, and `textures/`, `rules/`, `units/`, `loading.png`; `--show <file.tbmap>` lists what one holds.
-- Format 2 in the level editor: `battles`, `crates` and `music` in the level's `mods/<entry>/tbmap.json`, and its
+- Format 2 in the level editor: `battles` and `music` (Export dialog) and `crates` (Recipes tab) in the level's `mods/<entry>/tbmap.json`, and its
   `rules/`, `units/`, `loading.png` and `music.mp3` next to it; Export puts them in the package, `--import` puts them
   back. The Export dialog takes the MP3 (at most 24 MB) and stores it in the package as it is.
 
