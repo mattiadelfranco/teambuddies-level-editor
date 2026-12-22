@@ -369,7 +369,7 @@ function nearestObject(x, z) {
   let label = best.lbl;
   if (/^BSE/i.test(label)) {
     const o = It.owner(best);
-    // a Death Match and Domination deal the bases out anew at each battle (ENG 8006eb4c): there a base has only a number
+    // a Death Match and Domination deal the bases out anew at each battle (ENG 80071078): there a base has only a number
     const dealt = store.msn && (store.msn.mode === 1 || store.msn.mode === 3);
     label = !o || o.base.i !== best.i ? 'a base without a team' : dealt ? 'base ' + (o.team + 1) : `Team ${o.team + 1}'s base`;
   }

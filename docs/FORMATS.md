@@ -694,7 +694,7 @@ listed objects, and always the listed props, must be **destroyed** first.
 A rule takes the object **nearest** its place, however far (ENG `800ABD20`), so moving or deleting an object in the
 editor can change a rule. Type 11 wants the object **at** its place; the code does not check that there is one.
 
-In a Death Match and in Domination the teams get the bases in an order drawn for each battle (ENG `8006EB4C`), so a
+In a Death Match and in Domination the teams get the bases in an order drawn for each battle (ENG `80071078`), so a
 place says nothing about whose base it is.
 
 **Ending**: s8 n conditions, s8 n teams (-1 all), s8 n unlocks, u8 message when lost, u8 kept but its reader is *open*,
