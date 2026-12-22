@@ -188,3 +188,24 @@ dialog.xdlg::backdrop { background: rgba(0, 0, 0, .55); }
 .ctxmenu hr { border: 0; border-top: 1px solid #3a3f4a; margin: 3px 2px; }
 .qbtn { margin-left: 6px; }
 .qbtn.on { background: #3b6fe0; color: #fff; }
+
+/* ---- a crate zone's settings (zonecard.js) ---- */
+.zc h4 { margin: 8px 0 4px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.zc h4 .hint { font-weight: 400; margin: 0; }
+.zc h4 .xchk { margin-left: auto; font-weight: 400; font-size: 12px; }
+.zc-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.zc-chip { border: 1px solid #3a3f4a; border-radius: 12px; padding: 2px 9px; background: none; font-size: 12px; }
+.zc-chip.on { background: #2a3347; border-color: #3b82f6; }
+.zc-sum { background: #101216; border-left: 3px solid #ff9f1a; border-radius: 4px; padding: 7px 9px; margin: 8px 0; }
+.zc-red { color: #ff6b6b; }
+.zc-blue { color: #7f95ff; }
+.zc-warn { color: #ffd166; font-size: 12px; margin: 6px 0; }
+.zc-warn a { color: inherit; }
+.zc-box { border: 1px solid #2a2e36; border-radius: 6px; padding: 2px 9px 6px; margin: 8px 0; }
+.zc-box.red { border-left: 3px solid #e81818; }
+.zc-box.blue { border-left: 3px solid #2a4bff; }
+.zc-box .row label { width: 128px; }
+.zc-box input[type=number], .zc-box input[type=text] { width: 58px; }
+.zc-box select { width: 118px; }
+.zc-box select + input { margin-left: 134px; }
+.zc-time { width: 100%; display: block; }

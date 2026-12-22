@@ -277,9 +277,12 @@ def decode_record(r):
     t = r["type"]
     f = []
     note = ""
+    rule = {}
     if t == 1:
         b = 4
         f = [{"label": "modo", "off": 4, "val": _i32(d, 4)}]
+        rule = {"mode": _i32(d, 4),            # 0 starts, 1 stops the crate zones nearest these [x, z]
+                "zones": [[_i32(d, 0x1c + k * 8), _i32(d, 0x20 + k * 8)] for k in range(d[8])]}
         names = [("zone casse", b + 4), ("rettangoli pattuglia", b + 6),
                  ("gruppo d2", b + 7), ("indici oggetti", b + 8),
                  ("punti obiettivo", b + 9), ("gruppo cf", b + 10),
@@ -377,7 +380,7 @@ def decode_record(r):
         if fld["off"] in locks.get(t, ()):
             fld["lock"] = 1
     return {"type": t, "name": TYPE_NAMES.get(t, f"tipo {t}"),
-            "size": len(d), "fields": f, "note": note}
+            "size": len(d), "fields": f, "note": note, **rule}
 
 
 # ------------------------------------------------------------------ file IO --
