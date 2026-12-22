@@ -14,18 +14,12 @@ import tb_mission  # noqa: E402
 from tb_paths import DATA  # noqa: E402
 
 RAW = os.path.join(DATA, "dat_estratto/raw")
-MAX_TEAMS = 4    # what a battle on one PC has; online with 5 and 6 players the PC port adds the bases itself
+MAX_TEAMS = 6    # in a custom map: the PC port plays 5 and 6 teams too, on one PC and online (its runtime/six.cpp)
+GAME_TEAMS = 4   # what the game itself knows: its scripts' own lists, its goals, a level on the console's disc
 STARTS = ("fixed", "shuffled")
 
 
 # ------------------------------------------------------------- how many --
-def slots(mission):
-    """the teams the game has first units for on a map (DAT 956, as on the disc: a .tbmap does not carry it)"""
-    with open(os.path.join(RAW, "0956.bin"), "rb") as f:
-        f.seek(8 + mission * 8)
-        return struct.unpack("<I", f.read(4))[0]
-
-
 def disc_battles(mission):
     """[(type's name, most players)] of BATTLE SELECT's records of a map (DAT 3, as on the disc)"""
     with open(os.path.join(RAW, "0003.bin"), "rb") as f:
@@ -44,13 +38,22 @@ def battles(manifest, mission):
 
 
 def set_count(manifest, mission, count):
-    """The manifest's battles for as many teams as the map has. 5 and 6 players are the maker's own choice (online,
-    where the port adds the bases) and stay. The base map's battles are written out only when they say otherwise."""
+    """The manifest's battles for as many teams as the map has. More than that, 5 or 6, is the maker's own choice (the
+    port adds the bases) and stays. The base map's battles are written out only when they say otherwise."""
     count = max(2, min(MAX_TEAMS, count))
     now = battles(manifest, mission)
-    new = [dict(b, players=b.get("players", 4) if b.get("players", 4) > MAX_TEAMS else count) for b in now]
+    new = [dict(b, players=b.get("players", 4) if b.get("players", 4) > max(GAME_TEAMS, count) else count) for b in now]
     if new and new != now:
         manifest["battles"] = new
+    return manifest
+
+
+def bases_gone(manifest, before, count):
+    """The map had this many bases and now has fewer: a battle for all of them is for those that are left, and not one
+    for which the port should add the bases again."""
+    for b in manifest.get("battles", []):
+        if count < before and b.get("players", 4) == before:
+            b["players"] = max(2, count)
     return manifest
 
 
@@ -89,13 +92,16 @@ def last_standing(m):
     sensors = [r for r in m["records"] if r["t"] == 3]
     out = []
     for i, r in enumerate(m["records"]):
-        if r["t"] != 5 or len(r["conds"]) != 1:
+        if r["t"] != 5 or not r["conds"]:
             continue
-        c = conds[r["conds"][0]]
-        teams = _own_teams(sensors[c["a"]]) if c["op"] == 0 and 0 <= c["a"] < len(sensors) else None
-        if teams is None:
+        cs = [conds[c] for c in r["conds"]]
+        counted = [_own_teams(sensors[c["a"]]) if c["op"] == 0 and 0 <= c["a"] < len(sensors) else None for c in cs]
+        if None in counted:
             continue
-        if (r["teams"] is None and c["value"] == 1) or (r["teams"] and c["value"] == 0 and not teams & set(r["teams"])):
+        if r["teams"] is None:
+            if len(cs) == 1 and cs[0]["value"] == 1:
+                out.append(i)
+        elif r["teams"] and all(c["value"] == 0 for c in cs) and not set().union(*counted) & set(r["teams"]):
             out.append(i)
     return out
 
@@ -133,14 +139,15 @@ def _remove_ending(m, i):
     return ending
 
 
-def _add_ending(m, like, teams, counted, value):
-    """teams (None: whoever it is) win when exactly value of the counted teams have anybody left"""
+def _add_ending(m, like, teams, *counted, value):
+    """teams (None: whoever it is) win when exactly value of each of the counted lists of teams have anybody left"""
     n = {t: sum(r["t"] == t for r in m["records"]) for t in (3, 4)}
-    m["records"] += [
-        {"t": 3, "id": n[3], "mode": 0, "scope": 0, "enabled": -1, "strength": 0, "owner": -1, "units": [],
-         "teams": [[t, 0] for t in counted], "props": [], "items": [], "zones": []},
-        {"t": 4, "a": n[3], "op": 0, "value": value, "b": -1},
-        dict(like, conds=[n[4]], teams=teams)]
+    for k, few in enumerate(counted):
+        m["records"] += [
+            {"t": 3, "id": n[3] + k, "mode": 0, "scope": 0, "enabled": -1, "strength": 0, "owner": -1, "units": [],
+             "teams": [[t, 0] for t in few], "props": [], "items": [], "zones": []},
+            {"t": 4, "a": n[3] + k, "op": 0, "value": value, "b": -1}]
+    m["records"].append(dict(like, conds=[n[4] + k for k in range(len(counted))], teams=teams))
 
 
 def set_sides(ms, sides, count):
@@ -164,11 +171,13 @@ def set_sides(ms, sides, count):
         for i in reversed(ends):
             _remove_ending(m, i)
         if sides is None:
-            _add_ending(m, like, None, range(MAX_TEAMS), 1)
+            _add_ending(m, like, None, range(GAME_TEAMS), value=1)   # with 5 or 6 teams the port counts them itself
         else:
             for s in sorted(set(sides)):
+                rest = [t for t in range(count) if sides[t] != s]
+                few = tb_mission.SENSOR_LIMITS["teams"] if count <= GAME_TEAMS else 3   # 3: never "teams 1 to 4", all of them
                 _add_ending(m, like, [t for t in range(count) if sides[t] == s],
-                            [t for t in range(count) if sides[t] != s], 0)
+                            *(rest[k:k + few] for k in range(0, len(rest), few)), value=0)
     ms = tb_mission.from_model(m, ms)
     tb_mission.set_relations(ms, relations(sides if sides is not None else list(range(count))))
     return tb_mission.from_model(tb_mission.to_model(ms), ms)   # its counters, with the records added
@@ -177,10 +186,10 @@ def set_sides(ms, sides, count):
 # --------------------------------------------------------------- order --
 def new_numbers(order):
     """order: for each team now, the number it had (-1: a new one) -> what each number 0 to 3 becomes. The numbers of
-    teams that are gone take the ones left over, so a script's goals never end up with two owners in one."""
-    to = {old: new for new, old in enumerate(order) if 0 <= old < MAX_TEAMS and new < MAX_TEAMS}
-    free = [n for n in range(MAX_TEAMS) if n not in to.values()]
-    for old in range(MAX_TEAMS):
+    teams that are gone take the ones left over, so a script's goals never end up with two owners in one. Teams 5 and 6 have none."""
+    to = {old: new for new, old in enumerate(order) if 0 <= old < GAME_TEAMS and new < GAME_TEAMS}
+    free = [n for n in range(GAME_TEAMS) if n not in to.values()]
+    for old in range(GAME_TEAMS):
         if old not in to:
             to[old] = free.pop(0)
     return to

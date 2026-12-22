@@ -274,7 +274,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     if not folder.startswith(BIND):   # as many players as the level has pads
         pads = pad_count(os.path.join(folder, files[3]))
         had = manifest.get("battles")
-        tb_teams.set_count(manifest, n, min(pads, tb_teams.slots(n)))
+        tb_teams.set_count(manifest, n, pads)
         if manifest.get("battles") != had:
             manifest["format"] = 2
     if "battles" in manifest:

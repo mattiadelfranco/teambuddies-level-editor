@@ -27,7 +27,7 @@ export function items() {
     // the record's x, z are the CORNER of the pad's one-tile square (GAME 800E2F24: [x, x + 512) x [z, z + 512), its
     // centre x + 256; the file's w, h are replaced by 512): the marker sits at the centre, half a tile on
     k: 's0', i, x: t2w(p[0]) + 4, z: t2w(p[1]) + 4,
-    lbl: `team ${i + 1}'s pad`, col: COLORS[i % 4],
+    lbl: `team ${i + 1}'s pad`, col: COLORS[i % COLORS.length],
   }));
   st.s3.forEach((p, i) => out.push({
     k: 'cz', i, x: p[0] * 8, z: p[1] * 8,

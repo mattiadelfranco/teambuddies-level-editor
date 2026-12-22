@@ -49,7 +49,7 @@ export function render() {
 
 const seg = (name, opts, now) => `<div class="tm-seg">${opts.map(([v, label]) =>
   `<button data-do="${name}" data-v="${v}" aria-pressed="${v === now}">${label}</button>`).join('')}</div>`;
-const chip = (i, drag) => `<span class="tm-n" style="background:${T.COLORS[i % 4]}"${drag ? ` draggable="true" data-chip="${i}"` : ''}>${i + 1}</span>`;
+const chip = (i, drag) => `<span class="tm-n" style="background:${T.COLORS[i % T.COLORS.length]}"${drag ? ` draggable="true" data-chip="${i}"` : ''}>${i + 1}</span>`;
 
 function row(p, i, off) {
   const t = store.ed.teams, battle = t.battles.length > 0;
@@ -78,12 +78,12 @@ function allies(n, t) {
     sides. They stay as they are until you choose here.</div>`;
   if (t.allies !== 'sides') return h;
   const side = [...Array(n).keys()].map(i => store.ed.s0[i][T.SIDE] || 0);
-  const shown = Math.min(n, 4, Math.max(rows, Math.max(...side) + 1));
+  const shown = Math.min(n, Math.max(rows, Math.max(...side) + 1));
   for (let s = 0; s < shown; s++) {
     const in_ = side.map((v, i) => (v === s ? chip(i, true) : '')).join('');
     h += `<div class="tm-drop" data-side="${s}"><span class="tm-side s${s}">${T.SIDE_NAMES[s]}</span>${in_ || '<span class="hint">drag a team here</span>'}</div>`;
   }
-  if (shown < Math.min(n, 4)) h += '<button class="tm-link" data-do="addside">+ Side</button>';
+  if (shown < n) h += '<button class="tm-link" data-do="addside">+ Side</button>';
   const has = b => t.battles.includes(b), points = t.battles.some(b => b !== 'deathmatch');
   h += '<div class="tm-info">' + [
     has('deathmatch') ? '<b>Death Match:</b> a side wins when none of its enemies is left. A team with nobody left when its side wins does not count as a winner.' : '',
@@ -123,7 +123,7 @@ export function wire() {
     else if (b.dataset.do === 'starts') act(() => { t.starts = v; });
     else if (b.dataset.do === 'allies' && v !== t.allies) act(() => { T.setAllies(v); if (v === 'sides') t.starts = 'fixed'; });
     else if (b.dataset.do === 'side') act(() => {
-      const n = Math.min(T.count(), 4), most = Math.max(rows, ...store.ed.s0.map(p => (p[T.SIDE] || 0) + 1));
+      const n = T.count(), most = Math.max(rows, ...store.ed.s0.map(p => (p[T.SIDE] || 0) + 1));
       return T.setSide(i, ((store.ed.s0[i][T.SIDE] || 0) + 1) % Math.min(n, most));
     });
     else if (b.dataset.do === 'addside') { rows = Math.max(rows, ...store.ed.s0.map(p => (p[T.SIDE] || 0) + 1)) + 1; render(); }

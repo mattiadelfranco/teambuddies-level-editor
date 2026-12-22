@@ -824,9 +824,9 @@ async function exportDialog() {
       const b = sb.find(x => x.type === t.key);
       const six = !(t.key === 'deathmatch' && sidesNow());   // the added bases are on no side
       return `<div class="xrow"><label class="xchk"><input type="checkbox" name="bt_${t.key}"${b ? ' checked' : ''}> ${t.label}</label>
-        up to <select name="pl_${t.key}" title="As many as the teams on the map. With four, the game can add bases for 5 and 6 players online.">${
-          [...new Set([Math.max(2, teams), ...(six && teams === 4 ? [5, 6] : []), ...(six && b && b.players > 4 ? [b.players] : [])])].map(n =>
-            `<option value="${n}"${b && b.players === n ? ' selected' : ''}>${n}${n > 4 ? ' (online)' : ''}</option>`).join('')}</select> players
+        up to <select name="pl_${t.key}" title="As many as the teams on the map. With four or five, the game can add the bases that are missing for 5 and 6.">${
+          [...new Set([Math.max(2, teams), ...(six && teams >= 4 ? [5, 6].filter(n => n > teams) : []), ...(six && b && b.players > Math.max(4, teams) ? [b.players] : [])])].map(n =>
+            `<option value="${n}"${b && b.players === n ? ' selected' : ''}>${n}${n > teams && n > 4 ? ' (added bases)' : ''}</option>`).join('')}</select> players
         rules of <select name="ru_${t.key}"><option value="">the base map's</option>${t.maps.map(m =>
           `<option value="${m}"${b && b.rules === m ? ' selected' : ''}>${esc(mapName(m))}</option>`).join('')}</select></div>`;
     }).join('')}

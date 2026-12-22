@@ -329,6 +329,7 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 .tm-fix { margin: 3px 0 0 20px; font-size: 11px; color: #ffcf94; }
 .tm-side { background: none; border: 1px solid; border-radius: 9px; padding: 0 7px; font-size: 11px; font-weight: 700; line-height: 16px; }
 .tm-side.s0 { color: #e6a5ff; } .tm-side.s1 { color: #7fe3e0; } .tm-side.s2 { color: #ffc48a; } .tm-side.s3 { color: #b8e986; }
+.tm-side.s4 { color: #9db8ff; } .tm-side.s5 { color: #ffa3a3; }
 .tm-seg { display: flex; background: #14161a; border: 1px solid #2f343e; border-radius: 6px; padding: 2px; }
 .tm-seg button { flex: 1; background: none; border: 0; border-radius: 4px; padding: 4px 6px; color: #a5abb6; font-size: 12px; }
 .tm-seg button[aria-pressed=true] { background: #3b6fe0; color: #fff; }

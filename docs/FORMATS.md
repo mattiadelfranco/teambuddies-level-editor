@@ -743,17 +743,20 @@ How many teams a level has is the number of its pads (PLD s0), in order: team n 
 (Level tab) works the rest out from them (`tools/tb_teams.py`, `web/js/teams.js`). Read from the European code:
 
 - **Teams in play** = the least of the players and computer teams chosen, the map's slots in DAT 956 and its pads (ENG
-  `8007075C`). DAT 956 gives the first units; the map has 4 slots, but maps 0, 34, 37 and 45 have 2. It is not part of a
-  `.tbmap`, so a map made from one of those four has room for 2 teams.
+  `8007075C`), at most 4. DAT 956 gives the first units; the map has 4 slots, but maps 0, 34, 37 and 45 have 2. It is not
+  part of a `.tbmap`: the PC port gives every team of a custom map first units, and plays up to 6 teams, on one PC and
+  online (its `runtime/six.cpp`, from protocol 32; an older one plays the first 4, or 2 on a map made from those four).
 - **Most players** of a battle: its record in DAT 3, or `battles[].players` in a `.tbmap`. The export writes the number
-  of pads there; 5 and 6 (online, where the port adds the bases) are left as they are.
+  of pads there; 5 or 6 on a map with fewer (the port adds the bases) is left as it is.
 - **House and flag pole**: each pad in its turn takes the nearest one no other has taken (GAME `800E3214`), however far.
 - **Who starts where**: team n at pad n in the story, Capture and Bomb Ball. In Death Match and Domination the game draws
   the order, and online the port draws it for every battle. `"starts": "fixed"` in a `.tbmap` turns both draws off.
 - **Alliances** (type 8 records of the mission script) go by team number, one way, and are read in every battle type.
   Allies can't hurt each other. The disc's Death Match scripts end when *one* team has anybody left, which two allies
   never reach: with sides, each side gets an ending (type 5) of its own, true when none of the other teams is left. Of
-  its teams, those with somebody left win. Points (type 14) stay per team.
+  its teams, those with somebody left win. A sensor lists at most 4 teams: against more, the ending has two conditions, a
+  sensor each. Everyone on their own with 5 or 6 teams, the port itself waits for the last one. Points (type 14) stay per
+  team.
 - **Goals** of Capture and Bomb Ball (sensor mode 6) name their team by number: they are renumbered when teams change
   places on the list.
 
@@ -837,7 +840,7 @@ u8 not read, u8 message when won (255 the usual), u8 not read, s32 n missions; t
 missions to have done for the unlocks.
 
 The engine's records have room for, per rule: 2 of each list, 6 conditions, 4 animations, rules and strengths; per
-sensor: 4 unit types, teams and zones, 2 props and items; per ending: 10 conditions, 4 teams, 4 unlocks, 7 missions.
+sensor: 4 unit types, teams and zones, 2 props and items; per ending: 10 conditions, 4 teams (8 when it unlocks nothing: they go on into the unlocks' place), 4 unlocks, 7 missions.
 More would write over what follows.
 The loader has room for 4 start actions (ENG `8006FDA8`).
 

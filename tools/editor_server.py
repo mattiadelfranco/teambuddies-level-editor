@@ -434,6 +434,17 @@ def _mission_teams(mission):
     return struct.unpack_from("<I", d, 8 + mission * 8)[0]
 
 
+def _bases(entry):
+    folder, files = tb_tbmap.level_files(entry)
+    return tb_tbmap.pad_count(os.path.join(folder, files[3]))
+
+
+def _script_teams(entry):
+    """the teams a level's scripts can be about: the mission's, or a custom map's bases when they are more"""
+    n = _mission_teams(int(entry) - 512)
+    return max(n, min(_bases(entry), tb_teams.MAX_TEAMS), 2) if PORT_MAPS else max(n, 2)
+
+
 def mission_battles(entry):
     """The battles whose rules a level's page shows: [{mode, name, slot, path}]. The launcher's custom map: the ones it
     is played in, each with its own script (rules/<type>.bin, which travels in the .tbmap) or, until it is changed,
@@ -471,7 +482,7 @@ def api_mission(entry, mode=None):
         return {"entry": entry, "battles": []}
     b = next((b for b in battles if b["mode"] == mode), battles[0])
     ms = tb_mission.load(b["slot"], b["path"])
-    n = max(_mission_teams(int(entry) - 512), 2)
+    n = _script_teams(entry)
     return {"entry": entry, "mode": b["mode"], "dat": tb_mission.ENTRY_BASE + b["slot"], "teams": n,
             "battles": [{"mode": x["mode"], "name": x["name"]} for x in battles],
             "limits": {"rule": tb_mission.RULE_LIMITS, "sensor": tb_mission.SENSOR_LIMITS,
@@ -484,14 +495,13 @@ def api_teams(entry):
     was set to until now), starts, and sides (tb_teams.get_sides; None too when it has no battle to be allied in)."""
     n = int(entry) - 512
     man = tb_tbmap.saved_manifest(entry)
-    folder, files = tb_tbmap.level_files(entry)
-    pads = tb_tbmap.pad_count(os.path.join(folder, files[3]))
-    room = min(tb_teams.MAX_TEAMS, tb_teams.slots(n)) if PORT_MAPS else tb_teams.MAX_TEAMS
+    pads = _bases(entry)
+    room = tb_teams.MAX_TEAMS if PORT_MAPS else tb_teams.GAME_TEAMS
     counts = [b.get("players", 4) for b in tb_teams.battles(man, n)] if PORT_MAPS else [_mission_teams(n)]
     played = [b for b in mission_battles(entry) if b["mode"] in tb_mission.BATTLES]
     count = min(pads, room)
     sides = [tb_teams.get_sides(tb_mission.load(b["slot"], b["path"]), count) for b in played] if count > 1 else []
-    return {"room": room, "set": max((c for c in counts if c <= tb_teams.MAX_TEAMS), default=None),
+    return {"room": room, "set": max((c for c in counts if c <= tb_teams.GAME_TEAMS), default=None),
             "starts": man.get("starts") if man.get("starts") in tb_teams.STARTS else "shuffled",
             "battles": [b["name"] for b in played],
             "sides": None if not sides else sides[0] if all(s == sides[0] for s in sides) else "custom"}
@@ -514,18 +524,20 @@ def team_scripts(entry, teams, made):
     return list(done.values())
 
 
-def save_teams(entry, teams):
-    """where the teams start, in the level's manifest (how many they are goes in when it is exported: tb_tbmap.py)"""
+def save_teams(entry, teams, before):
+    """before: the bases it had. Where the teams start, in the level's manifest (how many they are goes in when it is exported: tb_tbmap.py)"""
     path = os.path.join(MODS, entry, "tbmap.json")
     man = tb_tbmap.saved_manifest(entry)
     if teams.get("starts") == "fixed":
         man["starts"] = "fixed"
     else:
         man.pop("starts", None)
-    if teams.get("sides"):   # the bases the port adds for players 5 and 6 are on no side: a side would win over them
+    count = len(teams["order"])
+    tb_teams.bases_gone(man, before, count)
+    if teams.get("sides"):   # the bases the port adds up to six are on no side: a side would win over them
         for b in man.get("battles", []):
             if b["type"] == "deathmatch":
-                b["players"] = min(b.get("players", 4), tb_teams.MAX_TEAMS)
+                b["players"] = min(b.get("players", 4), count)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(man, f, indent=2, ensure_ascii=False)
 
@@ -544,7 +556,7 @@ def make_scripts(entry, scripts):
         if model:
             ms = tb_mission.from_model(model, ms)
         if change.get("relations"):
-            n = max(_mission_teams(int(entry) - 512), 2)
+            n = _script_teams(entry)
             rel = {int(t): {"nemici": [int(v) for v in c.get("nemici", []) if 0 <= int(v) < n],
                             "alleati": [int(v) for v in c.get("alleati", []) if 0 <= int(v) < n]}
                    for t, c in change["relations"].items() if 0 <= int(t) < n}
@@ -1616,6 +1628,7 @@ class H(BaseHTTPRequestHandler):
                 scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
                 if teams is not None:
                     scripts = team_scripts(body["entry"], teams, scripts)
+                before = _bases(body["entry"]) if teams is not None else 0
                 res = apply_edits(body["entry"], body["edits"])
                 if zcfg is not None:
                     res["zoneCfg"] = apply_zonecfg(int(body["entry"]) - 512, zcfg)
@@ -1628,7 +1641,7 @@ class H(BaseHTTPRequestHandler):
                 if tc is not None:
                     res["teams"] = apply_teams(int(body["entry"]) - 512, tc)
                 if teams is not None:
-                    save_teams(body["entry"], teams)
+                    save_teams(body["entry"], teams, before)
                     if not PORT_MAPS:   # the ISO's own count: a .tbmap has it in its battles
                         apply_teams(int(body["entry"]) - 512, len(teams["order"]))
                     res["teams"] = len(teams["order"])
