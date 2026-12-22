@@ -160,6 +160,12 @@ select { max-width: 200px; }
 .ms-win { color: #6fd08c; } .ms-lose { color: #ff8b7d; } .ms-bonus { color: #f9ca24; } .ms-when { color: #8fb8ff; }
 .ms-n { color: #8b93a1; font-size: 11px; }
 .ms-warn { color: #ffa502; font-size: 12px; }
+.ms-tools { float: right; margin-left: 6px; }
+.ms-tools button { padding: 0 5px; font-size: 12px; line-height: 1.5; background: none; border: 0; color: #8b93a1; }
+.ms-tools button:hover { color: #fff; }
+.ms-add { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 4px 0; font-size: 12px; color: #aab3c2; }
+.ms-add select { width: auto; max-width: 100%; }
+.ms-ask { color: #ffc061; }
 .msrec { margin: 3px 0; border: 1px solid #2a3038; border-radius: 6px; padding: 2px 6px; }
 .msrec summary { cursor: pointer; font-size: 12px; padding: 3px 0; }
 .msflds { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; padding: 4px 0; }

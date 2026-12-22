@@ -1,0 +1,244 @@
+// Goals and rules added to, copied in and taken out of a mission script (store.script()'s model). A record names
+// another by its place among the records of its own type (docs/FORMATS.md, "Mission script"), so new ones go at the
+// end and taking one out renumbers what names the later ones. No page here: ui.js asks for the places on the map.
+import { ofType, isAction, toObject, toCell, toZone } from './script.js';
+
+const EMPTY_RULE = () => ({
+  t: 1, mode: -1, ownerPoints: 0, otherPoints: 0, unread: [0, 0], zones: [], unitsRandom: [], unitsAt: [], conds: [],
+  objs: [], props: [], crates: [], anims: [], rearm: [], strengths: [], spawnProps: [],
+});
+const EMPTY_SENSOR = () => ({
+  t: 3, id: 0, mode: 0, scope: 0, enabled: -1, strength: 0, owner: -1, units: [], teams: [], props: [], items: [], zones: [],
+});
+const EMPTY_ENDING = () => ({
+  t: 5, conds: [], teams: [0], unlocks: [], missions: [], loseMsg: 255, winMsg: 255, screen: 255, unread: [255, 255],
+});
+const MAX_START = 4;     // the loader's room for start actions (ENG 8006fda8)
+// about twice the longest lists of the game's own scripts: the engine's memory for more was not tried
+const MAX_RECORDS = { 1: 36, 3: 34, 4: 100, 5: 12, 6: 12 };
+const NAMES = { 1: 'rules', 3: 'zones, clocks and counters', 4: 'conditions', 5: 'goals', 6: 'goals' };
+const EVERY_TEAM = [[0, 0], [1, 0], [2, 0], [3, 0]];
+const side = mode => (mode === 4 ? 4 : 8);     // a new zone's, half-tiles: Domination's zones are 4
+
+const clone = v => JSON.parse(JSON.stringify(v));
+
+// ---- records ----
+export function add(m, rec) {
+  const n = ofType(m, rec.t).length;
+  if (n >= (MAX_RECORDS[rec.t] || 100)) throw new Error(`no room for more ${NAMES[rec.t] || 'records'} in this script`);
+  if (rec.t === 3) rec.id = n;
+  m.records.push(rec);
+  return n;
+}
+export const sensor = (m, o) => add(m, { ...EMPTY_SENSOR(), ...o });
+export const cond = (m, a, op, value = -1) => add(m, { t: 4, a, op, value, b: -1 });
+const rule = (m, o) => add(m, { ...EMPTY_RULE(), ...o });
+export const ending = (m, o) => add(m, { ...EMPTY_ENDING(), ...o });
+const counter = m => sensor(m, {});
+const clock = m => sensor(m, { mode: 5 });
+const zoneAt = (m, mode, p, o = {}) => sensor(m, { mode, scope: 1, teams: clone(EVERY_TEAM), zones: [[...toZone(p.x, p.z, side(mode), side(mode)), side(mode), side(mode)]], ...o });
+function atStart(m, c) {
+  if (m.start.length >= MAX_START) throw new Error(`this script already does ${MAX_START} things at the start, the most there is room for`);
+  m.start.push(c);
+}
+
+// every place that names a record of type t: fn(number) gives the new number, or null to drop the mention
+function renumber(m, t, fn) {
+  const list = (o, k) => { o[k] = o[k].map(fn).filter(n => n !== null); };
+  const one = (o, k) => { if (o[k] >= 0) { const n = fn(o[k]); o[k] = n === null ? -1 : n; } };
+  if (t === 4) list(m, 'start');
+  if (t === 3) one(m, 'hudSensor');
+  for (const r of m.records) {
+    if (t === 4 && r.conds) list(r, 'conds');
+    if (t === 1 && r.t === 1) list(r, 'rearm');
+    if (t === 10 && r.t === 1) list(r, 'anims');
+    if (t === 3 && r.t === 4) { one(r, 'a'); one(r, 'b'); }
+    if (t === 3 && r.t === 1) r.strengths = r.strengths.map(([s, v]) => [fn(s), v]).filter(([s]) => s !== null);
+  }
+}
+function drop(m, t, n) {
+  m.records.splice(ofType(m, t)[n].ri, 1);
+  renumber(m, t, k => (k === n ? null : k > n ? k - 1 : k));
+  if (t === 3) ofType(m, 3).forEach(({ r }, i) => { r.id = i; });
+}
+
+const readers = (m, c) => m.records.filter(r => r.conds && r.conds.includes(c)).length + (m.start.includes(c) ? 1 : 0);
+
+// GAME 800efa10: a rule that gives points looks for the zone in its own conditions, else in another rule that has one
+// and shares its clock; with none it reads through a null pointer
+export function lacksZone(m, r) {
+  if (!r.ownerPoints && !r.otherPoints) return false;
+  const conds = ofType(m, 4), sensors = ofType(m, 3);
+  const own = x => x.conds.map(c => conds[c].r);
+  if (own(r).some(c => c.op === 13 || c.op === 0 && c.a >= 0 && sensors[c.a].r.zones.length)) return false;
+  const clocks = own(r).map(c => c.a).filter(a => a >= 0 && sensors[a].r.mode === 5);
+  return !ofType(m, 1).some(({ r: x }) => x !== r && own(x).some(c => c.op === 13) && own(x).some(c => clocks.includes(c.a)));
+}
+
+// a goal or rule goes, with the conditions, zones, clocks and counters that only it used
+export function removeRecord(m, ri) {
+  const rec = m.records[ri], n = ofType(m, rec.t).findIndex(x => x.ri === ri);
+  const mine = [...new Set(rec.conds)], fine = new Set(ofType(m, 1).filter(x => !lacksZone(m, x.r)).map(x => x.r));
+  drop(m, rec.t, n);
+  const sensors = new Set();
+  for (const c of mine.sort((a, b) => b - a)) {       // from the last: the others keep their numbers
+    if (readers(m, c)) continue;
+    const { r } = ofType(m, 4)[c];
+    for (const s of [r.a, r.b]) if (s >= 0) sensors.add(s);
+    drop(m, 4, c);
+  }
+  for (const s of [...sensors].sort((a, b) => b - a)) {
+    const { r } = ofType(m, 3)[s];
+    if ([2, 3, 6].includes(r.mode)) continue;      // it does something by itself
+    const users = ofType(m, 4).map((x, c) => ({ r: x.r, c })).filter(x => x.r.a === s || x.r.b === s);
+    const startOnly = c => isAction(ofType(m, 4)[c].r.op) && m.start.includes(c) && readers(m, c) === 1;
+    if (!users.every(x => startOnly(x.c)) || ofType(m, 1).some(x => x.r.strengths.some(q => q[0] === s))) continue;
+    for (const { c } of users.reverse()) drop(m, 4, c);
+    drop(m, 3, s);
+  }
+  const broken = ofType(m, 1).findIndex(x => fine.has(x.r) && lacksZone(m, x.r));
+  if (broken >= 0) throw new Error('another rule gives points for the zone that this one watches: remove that one first');
+}
+
+// a zone that hurts or freezes, which no rule or goal uses
+export function removeZone(m, ri) {
+  const s = ofType(m, 3).findIndex(x => x.ri === ri);
+  if (usedZone(m, s)) throw new Error('a rule or a goal uses this zone: remove that first');
+  drop(m, 3, s);
+}
+export const usedZone = (m, s) => m.hudSensor === s || ofType(m, 4).some(x => x.r.a === s || x.r.b === s)
+  || ofType(m, 1).some(x => x.r.strengths.some(q => q[0] === s));
+
+// a copy with values and places of its own; clocks and counters stay the same ones, and so does a zone others use
+export function copyRecord(m, ri) {
+  const from = m.records[ri], rec = clone(from), n = ofType(m, rec.t).findIndex(x => x.ri === ri);
+  const zones = {};
+  rec.conds = from.conds.map(c => {
+    const r = clone(ofType(m, 4)[c].r), s = r.a >= 0 ? ofType(m, 3)[r.a].r : null;
+    if (from.t === 1 && s && (s.mode === 1 || s.mode === 4)) {
+      const only = ofType(m, 4).every((x, k) => (x.r.a !== r.a && x.r.b !== r.a) || (from.conds.includes(k) && readers(m, k) === 1));
+      if (zones[r.a] === undefined) zones[r.a] = only ? add(m, clone(s)) : r.a;
+      r.a = zones[r.a];
+    }
+    return add(m, r);
+  });
+  const at = add(m, rec);
+  if (rec.t === 1) rec.rearm = rec.rearm.map(k => (k === n ? at : k));
+  return m.records.length - 1;
+}
+
+// ---- templates ----
+// {label, places: what to click on the map, in order ({say, object: an object of the map, many: until "Done"}),
+//  make(m, places, ctx)}; a place is {x, z} in the 2D view's world. ctx: {battle, teams, unit: a unit type}
+const OBJECT = { say: 'the object to destroy', object: true };
+const winners = ctx => [...Array(ctx.battle ? Math.min(4, Math.max(2, ctx.teams)) : 1).keys()];
+
+// the clock that runs from the start of the battle and that nothing stops or restarts
+function battleClock(m) {
+  const conds = ofType(m, 4).map((x, c) => ({ r: x.r, c }));
+  const found = ofType(m, 3).findIndex(({ r }, s) => {
+    const acts = conds.filter(x => x.r.a === s && isAction(x.r.op));
+    return r.mode === 5 && r.enabled && acts.length && acts.every(x => (x.r.op === 15 || x.r.op === 17) && m.start.includes(x.c) && readers(m, x.c) === 1);
+  });
+  if (found >= 0) return found;
+  const s = clock(m);
+  atStart(m, cond(m, s, 17));
+  return s;
+}
+
+export const GOALS = {
+  destroy: {
+    label: 'Win: destroy objects', places: [{ ...OBJECT, say: 'an object to destroy', many: true }],
+    make(m, places) {
+      const c = counter(m), plus = cond(m, c, 4, 1);
+      for (const p of places) rule(m, { objs: [toObject(p.x, p.z)], conds: [plus] });
+      ending(m, { conds: [cond(m, c, 0, places.length)] });
+      if (m.hudSensor < 0) { m.hudSensor = c; m.hudTotal = places.length; }
+    },
+  },
+  protect: {
+    label: 'Lose: an object is destroyed', places: [{ ...OBJECT, say: 'the object to protect' }],
+    make(m, [p]) {
+      const c = counter(m);
+      rule(m, { objs: [toObject(p.x, p.z)], conds: [cond(m, c, 4, 1)] });
+      ending(m, { t: 6, conds: [cond(m, c, 0, 1)] });
+    },
+  },
+  survive: {
+    label: 'Win: stay alive for a time', places: [],
+    make(m) { ending(m, { conds: [cond(m, battleClock(m), 0, 180000)] }); },
+  },
+  hold: {
+    label: 'Win: hold a zone for a time', places: [{ say: 'the zone to hold' }],
+    // one clock, started again whenever the zone changes hands: each team's rule runs once, until another team's
+    // makes it ready again, so leaving the zone and coming back to one's own does not start it over
+    make(m, [p], ctx) {
+      const z = zoneAt(m, 4, p), k = clock(m), again = cond(m, k, 17), due = cond(m, k, 0, 60000);
+      const teams = [0, 1, 2, 3], first = ofType(m, 1).length;
+      const owned = teams.map(t => cond(m, z, 14, t));
+      for (const t of teams) rule(m, { conds: [owned[t], again], rearm: teams.filter(u => u !== t).map(u => first + u) });
+      for (const t of winners(ctx)) ending(m, { teams: [t], conds: [owned[t], due] });
+    },
+  },
+  points: {
+    label: 'Win: reach a score by holding a zone', places: [{ say: 'the zone that gives points' }],
+    make(m, [p], ctx) {
+      const z = zoneAt(m, 4, p), k = clock(m), again = cond(m, k, 17), due = cond(m, k, 2, 5000);
+      atStart(m, again);
+      for (const t of winners(ctx)) {
+        const c = counter(m);
+        rule(m, { conds: [due, cond(m, z, 14, t), cond(m, c, 4, 1), again], rearm: [ofType(m, 1).length] });
+        ending(m, { teams: [t], conds: [cond(m, c, 0, 20)] });
+        if (!ctx.battle && m.hudSensor < 0) { m.hudSensor = c; m.hudTotal = 20; }
+      }
+    },
+  },
+  eliminate: {
+    label: 'Win: eliminate a team', places: [],
+    make(m) { ending(m, { conds: [cond(m, sensor(m, { teams: [[1, 0]] }), 0, 0)] }); },
+  },
+};
+
+export const WHEN = {
+  destroyed: { label: 'an object is destroyed', places: [OBJECT], make: (m, [p], r) => { r.objs = [toObject(p.x, p.z)]; } },
+  enters: {
+    label: 'somebody enters a zone', places: [{ say: 'the zone to enter' }],
+    make: (m, [p], r) => { r.conds.push(cond(m, zoneAt(m, 1, p), 2, 0)); },
+  },
+  time: { label: 'a time has passed', places: [], make: (m, _, r) => { r.conds.push(cond(m, battleClock(m), 0, 60000)); } },
+};
+export const THEN = {
+  crate: {
+    label: 'drop a weapon crate', places: [{ say: 'where the crate falls' }],
+    make: (m, [p], r) => { r.crates = [[...toCell(p.x, p.z), 0, 0]]; },
+  },
+  units: {
+    label: 'send in units', places: [{ say: 'where the units arrive' }], units: true,
+    make: (m, [p], r, ctx) => { r.mode = 2; r.unitsAt = [[ctx.unit, 1, ...toObject(p.x, p.z)]]; },
+  },
+  crates: {
+    label: 'start a crate zone', places: [{ say: 'the crate zone that starts then' }],
+    make: (m, [p], r) => { r.mode = 0; r.zones = [toCell(p.x, p.z)]; },
+  },
+};
+export const ZONES = {
+  hurts: { label: 'A zone that hurts', places: [{ say: 'the zone that hurts' }], make: (m, [p]) => zoneAt(m, 2, p, { strength: -5 }) },
+  heals: { label: 'A zone that heals', places: [{ say: 'the zone that heals' }], make: (m, [p]) => zoneAt(m, 2, p, { strength: 5 }) },
+  freezes: { label: 'A zone that freezes', places: [{ say: 'the zone that freezes' }], make: (m, [p]) => zoneAt(m, 3, p, { strength: -80 }) },
+};
+export function ruleFrom(when, then) {
+  const n = WHEN[when].places.length;
+  return {
+    places: [...WHEN[when].places, ...THEN[then].places],
+    make(m, places, ctx) {
+      const r = EMPTY_RULE();
+      WHEN[when].make(m, places.slice(0, n), r, ctx);
+      THEN[then].make(m, places.slice(n), r, ctx);
+      add(m, r);
+    },
+  };
+}
+
+// The types a rule can send in: a new unit joins the group of the level's placed units of its type (GAME 800eeb08,
+// ENG 8006f5e4), which the game only sets up in missions and in Capture. Without one it would join Team 1.
+export const unitsToSend = (mode, placed) => (mode === 0 || mode === 2 ? [...new Set(placed)] : []);

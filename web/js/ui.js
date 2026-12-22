@@ -2,7 +2,7 @@
 import { api, cfg } from './api.js';
 import { store, ZONE_PRESETS } from './store.js';
 import * as It from './items.js';
-import { modelColor, setSpots, placeNext } from './view2d.js';
+import { modelColor, setSpots, placeNext, dropPlacing, stopPlacing } from './view2d.js';
 import { brush } from './terrain.js';
 import * as TL from './tiles.js';
 import * as CAT from './catalog.js';
@@ -12,6 +12,7 @@ import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
 import * as MS from './script.js';
 import * as PANEL from './mappanel.js';
+import * as SE from './script_edit.js';
 
 const $ = id => document.getElementById(id);
 const isAuto = name => /auto/i.test(name || '');
@@ -140,7 +141,7 @@ export function initUI(onViewMode) {
     }
     await store.load(e.target.value);
   };
-  wireMission();
+  wireMission(onViewMode);
   $('undo').onclick = () => store.undo();
   $('redo').onclick = () => store.redo();
   $('save').onclick = () => store.save().catch(e => store.say('SAVE ERROR: ' + e.message));
@@ -358,6 +359,7 @@ function nearestObject(x, z) {
 function renderMission() {
   const A = $('lv-almx'), R = $('lv-msrec'), B = $('lv-msbattle');
   setSpots(null);
+  if (asking && asking.script !== scriptKey()) stopPlacing();     // another level or battle: its places mean nothing here
   if (!store.msn || !store.msn.model) {
     A.innerHTML = R.innerHTML = B.innerHTML = '';
     R.innerHTML = `<div class="hint">${store.msn ? 'This level has no battle, so no script.' : 'loading mission script…'}</div>`;
@@ -373,23 +375,87 @@ function renderMission() {
 
   const d = MS.describe(m, {
     units: store.cat.s6Names, battle: msn.mode >= 1 && msn.mode <= 4, mode: msn.mode, mission: store.mission(),
-    teams: store.ed.tcount || msn.teams, nearest: nearestObject,
+    teams: store.ed.tcount || msn.teams, nearest: nearestObject, send: unitsToSend(),
   });
   const note = n => (n.length ? ` <span class="hint">(${n.join('; ')})</span>` : '');
   const card = (html, cls = '') => `<div class="ms-card ${cls}">${html}</div>`;
-  const goals = d.goals.map(g => card(`<b class="ms-${g.kind}">${g.title}</b>${g.when.length ? ' when ' + g.when.join(' and ') : ''}${note(g.notes)}`));
-  const rules = d.rules.map(r => card(`<span class="ms-n">${r.n + 1}</span> <b class="ms-when">${r.when.length ? 'When' : 'At once'}</b> ${r.when.join(' and ')}`
+  const tools = (ri, copy = true) => `<span class="ms-tools">${copy ? `<button data-copy="${ri}" title="Copy">⧉</button>` : ''}`
+    + `<button data-remove="${ri}" title="Remove">✕</button></span>`;
+  const goals = d.goals.map(g => card(`${tools(g.ri)}<b class="ms-${g.kind}">${g.title}</b>${g.when.length ? ' when ' + g.when.join(' and ') : ''}${note(g.notes)}`));
+  const rules = d.rules.map(r => card(`${tools(r.ri)}<span class="ms-n">${r.n + 1}</span> <b class="ms-when">${r.when.length ? 'When' : 'At once'}</b> ${r.when.join(' and ')}`
     + `<br><b class="ms-when">Then</b> ${r.then.join(', ') || 'nothing'}${note(r.notes)}`));
   const dealt = msn.mode === 1 || msn.mode === 3
     ? '<div class="hint">In this type of battle the game deals the bases out to the teams anew each time: base 1 is not always Team 1\'s.</div>' : '';
-  R.innerHTML = dealt + '<h4>Goals</h4>' + (goals.join('') || '<div class="hint">None: the game uses its own.</div>')
-    + '<h4>What happens during the battle</h4>' + (rules.join('') || '<div class="hint">Nothing special.</div>')
+  R.innerHTML = dealt + '<h4>Goals</h4>' + (goals.join('') || '<div class="hint">None: the game uses its own.</div>') + addGoal()
+    + '<h4>What happens during the battle</h4>' + (rules.join('') || '<div class="hint">Nothing special.</div>') + addRule()
+    + '<h4>Zones that act by themselves</h4>' + d.effects.map(x => card(tools(x.ri, false) + x.text)).join('') + addZone()
     + '<h4>Setup</h4>' + d.setup.map(x => card(x)).join('')
     + `<details id="lv-msraw"${rawOpen ? ' open' : ''}><summary>Advanced: raw records (${m.records.length}, DAT ${msn.dat})</summary><div></div></details>`;
   const raw = $('lv-msraw');
   const fill = () => { raw.querySelector('div').innerHTML = rawOpen ? rawRecords(m) : ''; };
   fill();
   raw.ontoggle = () => { if (raw.open !== rawOpen) { rawOpen = raw.open; fill(); } };
+}
+
+// ---- goals and rules from templates (script_edit.js) ----
+const chosen = { goal: 'destroy', when: 'destroyed', then: 'crate', zone: 'hurts', unit: null };
+let asking = null;      // a template waiting for its places: {script, text, done: for a list of places, its "Done"}
+const scriptKey = () => store.entry + '/' + (store.msn && store.msn.mode);
+const unitsToSend = () => SE.unitsToSend(store.msn.mode, store.ed.s6.records.map(r => r[0]));
+
+const choices = (key, list, off = () => false) => `<select data-add="${key}">` + Object.entries(list).map(([k, v]) =>
+  `<option value="${k}"${String(chosen[key]) === k ? ' selected' : ''}${off(v) ? ' disabled' : ''}>${v.label}</option>`).join('') + '</select>';
+function addRow(kind, html) {
+  if (!asking) return `<div class="ms-add">${html} <button data-make="${kind}">Add</button></div>`;
+  if (asking.kind !== kind) return '';
+  return `<div class="ms-add ms-ask">▸ Click on the map: ${asking.text} ${asking.done ? '<button data-done>Done</button>' : ''}<button data-cancel>Cancel</button></div>`;
+}
+const addGoal = () => addRow('goal', choices('goal', SE.GOALS));
+const addZone = () => addRow('zone', choices('zone', SE.ZONES));
+function addRule() {
+  const units = unitsToSend();
+  if (!units.length && chosen.then === 'units') chosen.then = 'crate';
+  if (!units.includes(chosen.unit)) chosen.unit = units[0];
+  const names = Object.fromEntries(units.map(u => [u, { label: store.cat.s6Names[u] || 'unit type ' + u }]));
+  return addRow('rule', `When ${choices('when', SE.WHEN)} then ${choices('then', SE.THEN, t => t.units && !units.length)}`
+    + (chosen.then === 'units' ? choices('unit', names) : ''))
+    + (units.length || asking ? '' : '<div class="hint">Sending in units works only in missions and Capture, with a unit of that type already placed on the map: elsewhere the game would give them to Team 1.</div>');
+}
+
+// asks for a template's places one by one, then adds it to the script as one step to undo
+function addTemplate(kind) {
+  const t = kind === 'goal' ? SE.GOALS[chosen.goal] : kind === 'zone' ? SE.ZONES[chosen.zone] : SE.ruleFrom(chosen.when, chosen.then);
+  const places = [], script = scriptKey();
+  const finish = () => {
+    asking = null;
+    changeScript(m => t.make(m, places, { battle: store.msn.mode >= 1 && store.msn.mode <= 4, teams: store.ed.tcount || store.msn.teams, unit: chosen.unit }));
+  };
+  const cancel = () => { asking = null; store.say(''); renderMission(); };
+  const next = () => {
+    const step = t.places[Math.min(places.length, t.places.length - 1)];
+    if (!step || (places.length >= t.places.length && !step.many)) { finish(); return; }
+    asking = { kind, script, text: step.say + (step.many ? ` (${places.length} so far)` : ''),
+      done: step.many && places.length ? () => { asking = null; dropPlacing(); finish(); } : null };
+    renderMission();
+    placeNext((wx, wz) => {
+      const near = step.object && nearestObject(wx, wz);
+      if (step.object && (!near || near.far)) store.say('no object there: click on one');
+      else if (near && places.some(p => p.x === near.at.x && p.z === near.at.z)) store.say(near.label + ' is already in the list');
+      else {
+        places.push(near ? near.at : { x: wx, z: wz });
+        if (near) store.say(near.label);
+      }
+      next();
+    }, cancel);
+  };
+  next();
+}
+
+// a change that can be refused (no room, still in use): then nothing changes, and the page says why
+function changeScript(fn) {
+  const m = JSON.parse(JSON.stringify(store.script()));
+  try { fn(m); } catch (e) { store.say('⚠ ' + e.message); renderMission(); return; }
+  store.editScript('model', now => { for (const k of Object.keys(now)) delete now[k]; Object.assign(now, m); });
 }
 
 function rawRecords(m) {
@@ -433,7 +499,7 @@ function renderAlliances(M) {
 }
 
 // the script's fields and places: one set of listeners for whatever renderMission() shows
-function wireMission() {
+function wireMission(onViewMode) {
   const R = $('lv-msrec');
   R.addEventListener('change', e => {
     const { p, f } = e.target.dataset;
@@ -449,7 +515,23 @@ function wireMission() {
   R.addEventListener('mouseover', show);
   R.addEventListener('focusin', show);
   R.addEventListener('mouseleave', () => setSpots(null));
+  R.addEventListener('change', e => {
+    const { add } = e.target.dataset;
+    if (!add) return;
+    chosen[add] = add === 'unit' ? +e.target.value : e.target.value;
+    renderMission();
+  });
   R.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (b) {
+      const { make, copy, remove } = b.dataset;
+      if (make) { if (store.view.mode !== '2d') onViewMode('2d'); addTemplate(make); }
+      else if (copy) changeScript(m => SE.copyRecord(m, +copy));
+      else if (remove) changeScript(m => (m.records[remove].t === 3 ? SE.removeZone : SE.removeRecord)(m, +remove));
+      else if ('done' in b.dataset) asking.done();
+      else if ('cancel' in b.dataset) stopPlacing();
+      return;
+    }
     const s = e.target.closest('.ms-spot');
     if (!s || !s.dataset.move) return;
     if (store.view.mode !== '2d') { store.say('switch to the 2D view to move it'); return; }

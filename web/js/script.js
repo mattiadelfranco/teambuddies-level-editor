@@ -30,6 +30,7 @@ export const cellSpot = (x, z) => ({ x: x * 4, z: (127 - z) * 4 });
 export const zoneSpot = ([x, z, w, h]) => ({ x: x * 4, z: (127 - h - z) * 4, w: w * 4, h: h * 4 });
 export const toObject = (wx, wz) => [clamp(wx / 4), clamp(128 - wz / 4)];
 export const toCell = (wx, wz) => [clamp(wx / 4), clamp(127 - wz / 4)];
+export const toZone = (wx, wz, w, h) => [clamp(wx / 4 - w / 2), clamp(127 - h / 2 - wz / 4)];     // by its middle
 const clamp = v => Math.max(0, Math.min(127, Math.round(v)));
 
 // ---- times: the script has milliseconds, the page minutes:seconds. A clock that is to meet the time limit is tested
@@ -75,7 +76,7 @@ function setLimit(m, ms) {
 
 // ---- sentences ----
 // ctx: {units: {id: name}, battle: a battle's script (else the story's), teams, nearest(x, z) -> {label, far} of the
-// object at a spot of the world}
+// object at a spot of the world, send: the unit types a rule can send in here}
 export function describe(m, ctx) {
   const sensors = ofType(m, 3), conds = ofType(m, 4), rules = ofType(m, 1);
   const num = (path, v, w = 4) => `<input type="number" class="ms-v" style="width:${w}em" data-p="${path}" value="${v}">`;
@@ -132,25 +133,32 @@ export function describe(m, ctx) {
       return `${sensorName(r.a)} ${words} ${(r.op - 7) % 2 ? 'the times it was switched on' + (r.a === r.b ? '' : ` (${sensorName(r.b)})`) : sensorName(r.b)}`;
     }
     if (r.op === 13) return r.value ? `${esc(who(s.r))} takes ${zoneOf(s)}` : `${zoneOf(s)} is left empty`;
-    if (r.op === 14) return `${zoneOf(s)} belongs to ${pick(p, r.value, teamNames())}`;
+    if (r.op === 14) {      // one that several sentences share is only told: a change here would change them all
+      const shared = m.records.filter(x => x.conds && x.conds.includes(ci)).length > 1;
+      return `${zoneOf(s)} belongs to ${shared ? esc(teamNames()[r.value]) : pick(p, r.value, teamNames())}`;
+    }
     if (s.kind === 'clock') return `${sensorName(r.a)} ${r.op ? cmp : 'reaches'} ${time(p, r.value)}`;
     if (s.kind === 'count' && !s.r.units.length && !s.r.props.length) {
       const t = teamsOf(s.r);
       if (t.length === 1) {
-        if (r.op === 0 && r.value === 0) return `<b>${esc(teamName(t[0]))}</b> has nobody left`;
+        const alone = !s.r.teams[0][1] && conds.filter(x => x.r.a === r.a || x.r.b === r.a).length === 1;   // no other sentence changes with it
+        if (r.op === 0 && r.value === 0) return `${alone ? pick(`records.${sensors[r.a].ri}.teams.0.0`, t[0], teamNames(false)) : `<b>${esc(teamName(t[0]))}</b>`} has nobody left`;
         if ((r.op === 2 && r.value === 0) || (r.op === 0 && r.value === 1)) return `<b>${esc(teamName(t[0]))}</b> has somebody left`;
       }
       const of = everyone(s.r) ? '' : ` of ${esc(list(t.map(teamName)))}`;
       return `${['only', 'fewer than', 'more than'][r.op]} ${num(p, r.value, 3)} team${r.value === 1 ? '' : 's'}${of} ${r.value === 1 ? 'is' : 'are'} left alive`;
     }
     if (s.kind === 'zone') {
+      if (!s.r.units.length && r.op === 2 && r.value === 0) return `${esc(who(s.r))} is in ${zoneOf(s)}`;
       if (!s.r.units.length && r.op === 0 && r.value < 2)
         return r.value ? `${teamsOf(s.r).length > 1 && !everyone(s.r) ? 'one of ' : ''}${esc(who(s.r))} is in ${zoneOf(s)}` : `nobody of ${esc(who(s.r))} is in ${zoneOf(s)}`;
       return `${s.r.units.length ? 'the number of ' + esc(who(s.r)) : 'the number of teams (' + esc(who(s.r)) + ')'} in ${zoneOf(s)} ${cmp} ${num(p, r.value, 3)}`;
     }
-    return `${sensorName(r.a)} ${cmp} ${num(p, r.value)}`;
+    const still = s.kind === 'counter' && r.value && !changed.has(r.a) ? ` <span class="ms-warn">⚠ nothing changes ${sensorName(r.a)}</span>` : '';
+    return `${sensorName(r.a)} ${cmp} ${num(p, r.value)}${still}`;
   }
-  const teamNames = () => ({ '-1': 'nobody', ...Object.fromEntries([...Array(Math.max(ctx.teams, 2)).keys()].map(t => [t, teamName(t)])) });
+  const changed = new Set([...m.start, ...rules.flatMap(x => x.r.conds)].map(c => conds[c] && conds[c].r).filter(r => r && (r.op === 3 || r.op === 4)).map(r => r.a));
+  const teamNames = (none = true) => ({ ...(none ? { '-1': 'nobody' } : {}), ...Object.fromEntries([...Array(Math.max(ctx.teams, 2)).keys()].map(t => [t, teamName(t)])) });
 
   function action(ci) {
     const { r, ri } = conds[ci], p = `records.${ri}.value`, name = sensorName(r.a);
@@ -186,7 +194,8 @@ export function describe(m, ctx) {
     const zones = r.zones.map((z, k) => spot('the crate zone nearest here', [cellSpot(...z)], `${P}.zones.${k}`));
     if (r.mode === 0 && zones.length) then.push(`start the crates of ${list(zones)} <span class="hint">(none fall there before)</span>`);
     if (r.mode === 1 && zones.length) then.push(`stop the crates of ${list(zones)}`);
-    const some = (key, k) => `${num(`${P}.${key}.${k}.1`, r[key][k][1], 3)} ${pick(`${P}.${key}.${k}.0`, r[key][k][0], ctx.units)}`;
+    const sendable = ctx.send ? Object.fromEntries(ctx.send.map(u => [u, unit(u)])) : ctx.units;
+    const some = (key, k) => `${num(`${P}.${key}.${k}.1`, r[key][k][1], 3)} ${pick(`${P}.${key}.${k}.0`, r[key][k][0], sendable)}`;
     if (r.mode === 2) {
       r.unitsAt.forEach((_, k) => then.push(`send in ${some('unitsAt', k)} ${place('unitsAt', k)}`));
       r.unitsRandom.forEach((_, k) => then.push(`send in ${some('unitsRandom', k)} at a place of the game's choice`));
@@ -216,7 +225,8 @@ export function describe(m, ctx) {
   }
 
   function ending({ r, ri }) {
-    const teams = r.teams && r.teams.length ? r.teams.map(teamName) : null, who = teams ? esc(list(teams)) : 'Whoever is left';
+    const teams = r.teams && r.teams.length ? r.teams.map(teamName) : null;
+    const who = !teams ? 'Whoever is left' : teams.length > 1 ? esc(list(teams)) : pick(`records.${ri}.teams.0`, r.teams[0], teamNames(false));
     const when = r.conds.map(c => (conds[c] ? (isAction(conds[c].r.op) ? action(c) : condition(c)) : 'a condition that is not there'));
     const w = {
       5: ['win', teams ? who + (teams.length > 1 ? ' win' : ' wins') : 'Win'], 6: ['lose', teams ? who + (teams.length > 1 ? ' lose' : ' loses') : 'Everyone loses'],
@@ -229,6 +239,14 @@ export function describe(m, ctx) {
     return { ri, kind: w[0], title: w[1], when, notes };
   }
 
+  // the zones that act by themselves, without a rule
+  const effects = () => sensors.map(({ r, ri }, i) => {
+    const s = info[i], v = num(`records.${ri}.strength`, r.strength);
+    if (r.mode === 2) return { ri, text: `${zoneOf(s)} changes the health of ${esc(who(r))}: strength ${v} <span class="hint">(health a second: below 0 it hurts, above 0 it heals)</span>` };
+    if (r.mode === 3) return { ri, text: `${zoneOf(s)} has its own temperature for ${esc(who(r))}: ${v} <span class="hint">(-80 freezes)</span>` };
+    return null;
+  }).filter(Boolean);
+
   function setup() {
     const out = [];
     out.push(m.timeLimit > 0
@@ -239,9 +257,8 @@ export function describe(m, ctx) {
     if (info[m.hudSensor]) out.push(`On screen: ${sensorName(m.hudSensor)} out of ${num('hudTotal', m.hudTotal)}`);
     info.forEach((s, i) => {
       const P = `records.${sensors[i].ri}`;
+      if (s.r.zones.length) out.push(`${s.r.zones.map((z, k) => `${spot('zone ' + s.n + (k ? ` (part ${k + 1})` : ''), [zoneSpot(z)], `${P}.zones.${k}`)}: ${num(`${P}.zones.${k}.2`, z[2], 3)} by ${num(`${P}.zones.${k}.3`, z[3], 3)}`).join(', ')} <span class="hint">half tiles</span>`);
       if (!s.r.enabled) out.push(`Off until a rule switches it on: ${sensorName(i)}`);
-      if (s.r.mode === 2) out.push(`${zoneOf(s)} changes the health of ${esc(who(s.r))}: strength ${num(P + '.strength', s.r.strength)} <span class="hint">(health a second: below 0 it hurts, above 0 it heals)</span>`);
-      if (s.r.mode === 3) out.push(`${zoneOf(s)} has its own temperature for ${esc(who(s.r))}: ${num(P + '.strength', s.r.strength)} <span class="hint">(-80 freezes)</span>`);
       if (s.r.mode === 6) out.push(`${zoneOf(s)} is the goal of ${esc(teamName(s.r.owner))}`);
     });
     for (const { r, ri } of ofType(m, 2)) out.push(`Health of ${pick(`records.${ri}.unit`, r.unit, ctx.units)}: ${num(`records.${ri}.health`, r.health, 5)}`);
@@ -263,7 +280,7 @@ export function describe(m, ctx) {
 
   return {
     goals: m.records.map((r, ri) => ({ r, ri })).filter(x => isEnding(x.r.t)).map(ending),
-    rules: rules.map(rule), setup: setup(),
+    rules: rules.map(rule), effects: effects(), setup: setup(),
   };
 }
 
@@ -272,7 +289,7 @@ export function moveTo(m, path, wx, wz) {
   const [, , key] = path.split('.');
   const item = path.split('.').reduce((o, k) => o[k], m);
   const cell = key === 'crates' || key === 'zones' || key === 'props';
-  const [x, z] = cell ? toCell(wx, wz) : toObject(wx, wz);
+  const [x, z] = key === 'zones' && item.length === 4 ? toZone(wx, wz, item[2], item[3]) : cell ? toCell(wx, wz) : toObject(wx, wz);
   const at = key === 'unitsAt' || key === 'spawnProps' ? 2 : 0;
   item[at] = x; item[at + 1] = z;
 }
