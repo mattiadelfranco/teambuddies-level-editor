@@ -1,0 +1,96 @@
+"""The editor's server with a browser's connections: python3 -m unittest discover -s tools/tests (no disc needed)."""
+import glob
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# TB_TEST_SERVER: another editor_server.py to run these against (an older one, to see them fail)
+SERVER = os.environ.get("TB_TEST_SERVER") or os.path.join(ROOT, "tools", "editor_server.py")
+TOKEN = "t" * 32
+KEY = "k" * 32
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        self.data = tempfile.TemporaryDirectory()
+        self.addCleanup(self.data.cleanup)
+        self.port = free_port()
+        self.server = self.start()
+        self.assertIn("Editor:", self.server.stdout.readline())
+
+    def start(self):
+        env = dict(os.environ, TB_EDITOR_TOKEN=TOKEN, TB_EDITOR_KEYS=KEY, TB_EDITOR_DATA=self.data.name)
+        p = subprocess.Popen([sys.executable, SERVER, str(self.port)], env=env, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return p
+
+    def connect(self):
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        self.addCleanup(s.close)
+        return s
+
+    def get(self, path, cookie=True):
+        """(status, body) of one request on a connection of its own"""
+        s = self.connect()
+        s.sendall((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n"
+                   + (f"Cookie: tb_editor_{self.port}={TOKEN}\r\n" if cookie else "") + "\r\n").encode())
+        answer = b""
+        while True:
+            b = s.recv(65536)
+            if not b:
+                break
+            answer += b
+        head, _, body = answer.partition(b"\r\n\r\n")
+        return int(head.split()[1]), body
+
+    def get_together(self, paths, **kw):
+        """each path's answer, all asked at once; an exception in place of the ones that got none"""
+        out = [None] * len(paths)
+
+        def one(i):
+            try:
+                out[i] = self.get(paths[i], **kw)
+            except OSError as e:
+                out[i] = e
+        threads = [threading.Thread(target=one, args=(i,)) for i in range(len(paths))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return out
+
+    def test_page_loads_with_silent_connections_open(self):
+        for _ in range(12):   # a browser's spare connections, more than the default queue holds
+            self.connect()
+        files = sorted(glob.glob(os.path.join(ROOT, "web", "js", "*.js")))
+        answers = self.get_together(["/js/" + os.path.basename(f) for f in files] + ["/api/config"])
+        for path, answer in zip(files, answers):
+            with open(path, "rb") as f:
+                self.assertEqual(answer, (200, f.read()), path)
+        self.assertEqual(answers[-1][0], 200)
+
+    def test_key_opens_the_page_once(self):
+        answers = self.get_together([f"/?key={KEY}"] * 12, cookie=False)
+        self.assertEqual(sorted(a[0] for a in answers), [303] + [403] * 11)
+
+    def test_port_taken_stops_the_second_server(self):
+        second = self.start()
+        self.assertNotEqual(second.wait(timeout=20), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
