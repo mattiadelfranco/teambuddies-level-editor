@@ -28,6 +28,7 @@
     <button class="nav" data-go="teams"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.5 2.6-5.6 6-5.6s6 2.1 6 5.6M16 5.2a3.2 3.2 0 0 1 0 5.8M17.5 14c2.2.8 3.5 2.6 3.5 5"/></svg>Teams</button>
     <button class="nav" data-go="crates"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 4l16 16M20 4L4 20"/></svg>Crates</button>
     <button class="nav" data-go="things"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-6M12 15c-4 0-6-2.4-6-5.2C6 6 9 3 12 3s6 3 6 6.8C18 12.6 16 15 12 15z"/></svg>Things</button>
+    <button class="nav" data-go="paths"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><path d="M8 18.5h8a3.5 3.5 0 000-7H8a3.5 3.5 0 010-7h8"/></svg>Paths</button>
     <button class="nav" data-go="ground"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19l6.5-11 4.5 7 2.5-4L22 19z"/></svg>Ground</button>
     <button class="nav" data-go="rules"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4.5h12l-3 4 3 4H6"/></svg>Rules</button>
     <span class="grow"></span>
@@ -66,6 +67,12 @@
       <div id="cat-chips" class="chips" role="group" aria-label="Kind of thing"></div>
       <div id="cat-list"></div>
       <p id="cat-none" class="hint" hidden>Nothing here has that name.</p>
+    </section>
+
+    <section id="sec-paths" class="sec">
+      <h2>Paths</h2>
+      <p class="lead">The ways around the map: routes for animals and units, tunnels for buddies.</p>
+      <div id="pt-list"></div>
     </section>
 
     <section id="sec-ground" class="sec">

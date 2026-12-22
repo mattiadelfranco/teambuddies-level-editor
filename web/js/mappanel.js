@@ -17,7 +17,7 @@ const ROWS = [
   { sec: 4, name: 'Litter', col: '#e84393', n: () => (store.lvl.pld[4].pts || []).length, text: 'Only for the story mission That’s Rubbish.' },
   { sec: 13, name: 'Parachute crates', col: '#81ecec', n: () => store.lvl.parachute.length, text: 'No map of the game has any.' },
 ];
-export const COLOR = { 16: '#ff6bd6', ...Object.fromEntries(ROWS.map(r => [r.sec, r.col])) };
+export const COLOR = Object.fromEntries(ROWS.map(r => [r.sec, r.col]));
 export const shownHere = new Set([0, 1, 14, 15]);      // what Advanced shows on the map
 
 function row(r) {
@@ -63,7 +63,9 @@ export function lines(line, dot) {
     const q = r.pts[last ? 0 : j + 1];
     line(t2w(p[0]), t2w(p[1]), t2w(q[0]), t2w(q[1]), col, last && !r.loop ? 0.25 : 0.9);
   });
-  if (on(16)) for (const r of store.ed.pts.s16) way(r, COLOR[16]);
+  // the routes; where they are not shown, only the one the selected animal or unit walks
+  const walked = It.selection().filter(s => s.k === 's6').map(s => store.ed.s6.records[s.i][2] - 1);
+  store.ed.pts.s16.forEach((r, n) => { if (on(16) || walked.includes(n)) way(r, It.routeColor(n)); });
   if (on(7)) for (const r of store.lvl.outlines) if (r.loop) way(r, COLOR[7]); else
     r.pts.slice(1).forEach((q, j) => line(t2w(r.pts[j][0]), t2w(r.pts[j][1]), t2w(q[0]), t2w(q[1]), COLOR[7], 0.9));
   if (on(4)) for (const p of store.lvl.pld[4].pts) dot(t2w(p[0]), t2w(p[2]), COLOR[4]);

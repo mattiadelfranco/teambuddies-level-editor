@@ -63,7 +63,7 @@ backs up the originals and renders the terrain of all 45 levels.
 ### Using the editor
 
 1. Pick a level at the top. The buttons at the left are what you can change: **Teams**, **Crates**, **Things**
-   (scenery, turrets, animals, tunnels), **Ground**, **Rules**. **Map info** holds the name, music and picture;
+   (scenery, turrets, animals), **Paths** (their routes, and tunnels), **Ground**, **Rules**. **Map info** holds the name, music and picture;
    **Advanced** what a map works without.
 2. Click anything on the map: its settings open beside it. Drag it to move it.
 3. To add something, choose it at the left and click the map. While you place it the map has a yellow border and a bar

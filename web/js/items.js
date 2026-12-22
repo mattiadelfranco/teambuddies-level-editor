@@ -14,9 +14,13 @@ const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
 export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 14, hp: 15, wp: 16 };
 // the markers that are one point of a list in store.ed.pts, and that list
 const LIST = { fs: 's1', hw: 's2', pu: 's12', fp: 's14', hp: 's15' };
-const COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff', wp: '#ff6bd6' };
+const COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff' };
 const WP = 1000;         // a waypoint's index: route * WP + its place in the route
 export const wpAt = i => [Math.floor(i / WP), i % WP];
+export const wpOf = (r, j) => r * WP + j;
+// each route has its colour, the same in the lists, in the cards and on the map
+const ROUTE_COL = ['#ff6bd6', '#4fd0ff', '#ffb13d', '#b6f04a', '#b79bff', '#ff8a7a', '#3fe0b0', '#f4f4f4', '#e0c08a', '#7f9bff'];
+export const routeColor = r => ROUTE_COL[r % ROUTE_COL.length];
 
 const w2raw = w => Math.round((w / 8 - 32) * 2 * 256) & 0xffff;
 
@@ -58,7 +62,7 @@ export function items() {
     k, i, x: t2w(p[0]), z: t2w(p[1]), col: COL[k], lbl: pointLabel(k, i),
   }));
   st.pts.s16.forEach((r, ri) => r.pts.forEach((p, j) => out.push({
-    k: 'wp', i: ri * WP + j, x: t2w(p[0]), z: t2w(p[1]), col: COL.wp, small: true,
+    k: 'wp', i: ri * WP + j, x: t2w(p[0]), z: t2w(p[1]), col: routeColor(ri), small: true,
     lbl: `Route ${ri + 1}, point ${j + 1} of ${r.pts.length}`,
   })));
   st.inst.forEach((r, i) => out.push({

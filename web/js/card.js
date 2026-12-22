@@ -1,12 +1,14 @@
 // The card beside what is selected on the map, in both views: all the settings of that one thing, and nothing about
 // it is anywhere else. The views tell where the thing is on the screen each time they draw (follow).
 import { store } from './store.js';
+import { api } from './api.js';
 import * as It from './items.js';
 import * as T from './teams.js';
 import * as P from './placing.js';
 import * as ST from './statics.js';
 import * as ZC from './zonecard.js';
-import { chooseHidden, hiddenPicture } from './hiddenpicker.js';
+import { chooseHidden, dropPics, fillPics, hiddenPicture } from './hiddenpicker.js';
+import { toyPicture } from './itempicker.js';
 import { armCopy, armRoute, catalogPicture, RISKY } from './catalog.js';
 import { isFlagPole, isTeamHouse, placeName, unitName } from './names.js';
 
@@ -14,6 +16,8 @@ const $ = id => document.getElementById(id);
 export const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let openRule = () => {};
 export const onOpenRule = fn => { openRule = fn; };
+let openPaths = () => {};
+export const onOpenPaths = fn => { openPaths = fn; };
 
 const item = (k, i) => It.items().find(o => o.k === k && o.i === i);
 const opt = (v, t, now, off) => `<option value="${v}"${v === now ? ' selected' : ''}${off ? ' disabled' : ''}>${esc(t)}</option>`;
@@ -119,18 +123,29 @@ const POINTS = {
       return;
     }
     const ids = [...new Set([...DROPS, ...t.items])];
-    F.innerHTML = `<h4>What falls</h4><p class="hint">With more than one ticked, the game picks one each time.</p>
-      <div class="picks" id="if-puit">${ids.map(id => `<label class="tick"><input type="checkbox" value="${id}"${t.items.includes(id) ? ' checked' : ''}> ${
-        esc(ST.title(toys[id] || 'toy ' + id))}</label>`).join('')}</div>
+    F.innerHTML = `<h4>What falls</h4><p class="hint">Choose one or more: with several, the game picks one each time.</p>
+      <div class="picks" id="if-puit">${ids.map(id => `<label class="pick"><input type="checkbox" value="${id}"${t.items.includes(id) ? ' checked' : ''}><span>${
+        esc(ST.title(toys[id] || 'toy ' + id))}</span></label>`).join('')}</div>
       ${field('First one after', step('if-pust', t.start, t.once ? 1 : 0, 5, 'First one after, seconds') + ' <small>seconds</small>')}
       <label class="tick"><input type="checkbox" id="if-puonce"${t.once ? ' checked' : ''}> Only once</label>
       ${t.once ? '' : field('Then every', step('if-puev', t.every + It.PERIOD, It.PERIOD, 5, 'Then every, seconds') + ' <small>seconds</small>')
         + field('Stop after', step('if-puend', t.end, 0, 30, 'Stop after, seconds') + ' <small>seconds, 0 never</small>')}`;
+    const picks = [...F.querySelectorAll('.pick')];
+    picks.forEach(l => l.children[0].after(toyPicture(+l.children[0].value)));
+    api.toyIcons().then(all => {      // the ones the disc has no picture of: by their names, out of the way
+      const bare = picks.filter(l => l.isConnected && !all[l.children[0].value]);
+      if (!bare.length) return;
+      const more = document.createElement('details');
+      more.innerHTML = '<summary>Without a picture</summary><p class="hint">The game has no picture for these.</p><div class="picks"></div>';
+      more.open = bare.some(l => l.children[0].checked);
+      more.lastChild.append(...bare);
+      $('if-puit').append(more);
+    }).catch(() => {});
     const num = (id, lo) => Math.max(lo, Math.min(3600, Math.round(+$(id).value || 0)));
     $('if-puit').onchange = e => {
       const pick = [...F.querySelectorAll('#if-puit input:checked')].map(o => +o.value).slice(0, 15);
       if (pick.length) set(x => { x.items = pick; });
-      else { e.target.checked = true; store.say('At least one power-up must be ticked. To have none here, delete this place.'); }
+      else { e.target.checked = true; store.say('At least one power-up must be chosen. To have none here, delete this place.'); }
     };
     $('if-pust').onchange = () => set(x => { x.start = num('if-pust', x.once ? 1 : 0); if (x.end && x.end < x.start) x.end = x.start; });
     $('if-puonce').onchange = e => set(x => { x.once = e.target.checked; if (x.once) x.start = Math.max(1, x.start); });
@@ -140,10 +155,11 @@ const POINTS = {
   },
   wp(F, i) {
     const [r] = It.wpAt(i), route = store.ed.pts.s16[r];
-    const users = store.ed.s6.records.filter(u => u[2] === r + 1).map(u => unitName(store.cat.s6Names[u[0]]));
-    F.innerHTML = `<p>${users.length ? 'Walked by: ' + esc(users.join(', ')) + '.' : 'Nobody walks it yet: select an animal or unit and choose this route.'}</p>
+    const users = store.ed.s6.records.map((u, n) => (u[2] === r + 1 ? `<button type="button" class="link" data-unit="${n}">${esc(unitName(store.cat.s6Names[u[0]]))}</button>` : '')).filter(Boolean);
+    F.innerHTML = `<p>${users.length ? 'Walked by: ' + users.join(', ') : 'Nobody walks it yet: click an animal or unit and choose this route.'}</p>
       <label class="tick"><input type="checkbox" id="if-loop"${route.loop ? ' checked' : ''}> From the last point back to the first</label>
       <div class="line"><button type="button" class="pill" id="if-wpadd">Add points</button><button type="button" class="pill danger" id="if-wpdel">Delete the whole route</button></div>`;
+    F.querySelectorAll('[data-unit]').forEach(b => { b.onclick = () => { store.apply(s => { s.group = []; s.sel = { k: 's6', i: +b.dataset.unit }; }, 'select'); }; });
     $('if-loop').onchange = e => store.apply(s => { s.ed.pts.s16[r].loop = e.target.checked; });
     $('if-wpadd').onclick = () => armRoute(r);
     $('if-wpdel').onclick = () => { store.apply(s => { s.sel = null; s.group = []; It.deleteRoute(r); }); store.say('Route deleted.', 'undo'); };
@@ -156,11 +172,14 @@ function unitCard(F, i) {
   F.innerHTML = `${RISKY[r[0]] ? `<p class="zc-warn">Made for one story mission (${esc(RISKY[r[0]])}). On other maps it is often invisible, and a bomb dog still kills who touches it.</p>` : ''}
     ${field('What', `<select id="if-type">${store.cat.s6Names.map((n, k) => opt(k, unitName(n), r[0])).join('')}</select>`)}
     ${field('Side', `<select id="if-team">${Array.from({ length: sides }, (_, k) => opt(k, 'Team ' + (k + 1), r[1])).join('')}</select>`)}
-    ${field('Walks', `<select id="if-route">${opt(0, 'freely', r[2])}${st.pts.s16.map((_, k) => opt(k + 1, 'route ' + (k + 1), r[2])).join('')}</select>`)}
+    <div class="box walks"><h3>Walks</h3><div class="chips" role="group" aria-label="Walks">${['Freely', ...st.pts.s16.map((_, k) => `<i class="dot" style="background:${It.routeColor(k)}"></i>Route ${k + 1}`)].map((t, k) =>
+      `<button type="button" data-route="${k}" aria-pressed="${k === r[2]}">${t}</button>`).join('')}</div>
+      ${st.pts.s16.length < It.MAX_ROUTES ? '<button type="button" class="add" id="if-newroute">+ Draw a new route for it</button>' : ''}</div>
     <p class="hint">Appears only in Capture and in story missions.</p>`;
   $('if-type').onchange = e => store.apply(s => { s.ed.s6.records[i][0] = +e.target.value; });
   $('if-team').onchange = e => store.apply(s => { s.ed.s6.records[i][1] = +e.target.value; It.countSides(); });
-  $('if-route').onchange = e => store.apply(s => { s.ed.s6.records[i][2] = +e.target.value; });
+  F.querySelectorAll('[data-route]').forEach(b => { b.onclick = () => store.apply(s => { s.ed.s6.records[i][2] = +b.dataset.route; }); });
+  if ($('if-newroute')) $('if-newroute').onclick = () => { openPaths(); armRoute(-1, i); };
 }
 function turretCard(F, i) {
   const r = store.ed.extra[i], known = store.cat.staticModels[r[5]], turret = ST.isTurret(r[5]) && !ST.followsToys(r);
@@ -263,6 +282,7 @@ export function render() {
   card.querySelector('h3').textContent = o.title.split(':')[0];
   const pic = card.querySelector('.card-pic');
   if (team >= 0) pic.innerHTML = `<i class="chip" style="background:${o.colour}">${team + 1}</i>`;
+  else if (sel.length < 2 && (one.k === 'pu' || one.k === 'hw')) { pic.innerHTML = dropPics(item(one.k, one.i)); fillPics(pic); }
   else if (sel.length < 2) catalogPicture(one.k, one.i).then(u => { if (u) { const im = new Image(); im.alt = ''; im.src = u; pic.replaceChildren(im); } }).catch(() => {});
   $('card-x').onclick = () => { shut = key; render(); };
   $('ins-dup').onclick = duplicate;

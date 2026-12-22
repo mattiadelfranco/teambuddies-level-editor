@@ -26,7 +26,7 @@ const svg = body => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http
 const ZONE_PIC = 'data:image/svg+xml,' + encodeURIComponent(crateIcon(0, 40).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '));
 const TUNNEL_PIC = svg('<path d="M8 40V24a16 16 0 0132 0v16z" fill="#c56cf0"/><path d="M15 40V25a9 9 0 0118 0v15z" fill="#1a1022"/>');
 const dotPic = col => svg(`<circle cx="24" cy="24" r="13" fill="${col}" stroke="#fff" stroke-width="3"/>`);
-const POINT_COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff', wp: '#ff6bd6' };
+const POINT_COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff' };
 
 // the picture of an item that is on the map
 export async function catalogPicture(k, i) {
@@ -34,7 +34,7 @@ export async function catalogPicture(k, i) {
   if (k === 'in') return TH.levelModelThumb(imported(ed.inst[i][0]), store.lvl.models[ed.inst[i][0]] || '');
   if (k === 's6') { const d = (cat.s6Models || {})[ed.s6.records[i][0]]; return d ? TH.globalThumb(String(d)) : null; }
   if (k === 'tr') { const d = cat.staticModels[ed.extra[i][5]]; return d ? TH.globalThumb(String(d)) : null; }
-  return k === 'cz' ? ZONE_PIC : k === 'tp' ? TUNNEL_PIC : dotPic(POINT_COL[k] || '#fff');
+  return k === 'cz' ? ZONE_PIC : k === 'tp' ? TUNNEL_PIC : dotPic(k === 'wp' ? It.routeColor(It.wpAt(i)[0]) : POINT_COL[k] || '#fff');
 }
 // the level a model comes from: this one, or the one it was taken from since the last save
 const imported = m => {
@@ -86,13 +86,17 @@ export function armPoint(k) {
   P.arm({ label: name.charAt(0).toUpperCase() + name.slice(1), img: dotPic(POINT_COL[k]), ghost: [{ dx: 0, dz: 0, square: 0.35, col: POINT_COL[k] }],
     put: (wx, wz) => { let err; store.apply(() => { err = It.addPoint(k, wx, wz); }); return err; } });
 }
-// each click is one more point of the route (r; -1: a new one), in the order it is walked
-export function armRoute(r = -1) {
-  P.arm({ label: r < 0 ? 'New route' : 'Route ' + (r + 1), how: 'Click each point in the order it is walked, then press Stop.', many: true,
-    img: dotPic(POINT_COL.wp), ghost: [{ dx: 0, dz: 0, square: 0.3, col: POINT_COL.wp }],
+// each click is one more point of the route (r; -1: a new one), in the order it is walked; unit: who walks the new one
+export function armRoute(r = -1, unit = -1) {
+  const col = It.routeColor(r < 0 ? store.ed.pts.s16.length : r);
+  P.arm({ label: unit >= 0 ? `Route for: ${unitName(store.cat.s6Names[store.ed.s6.records[unit][0]])}` : r < 0 ? 'New route' : 'Route ' + (r + 1), how: 'Click each point in the order it is walked, then press Stop.', many: true,
+    img: dotPic(col), ghost: [{ dx: 0, dz: 0, square: 0.3, col }],
     put: (wx, wz) => {
       let got;
-      store.apply(() => { got = It.addWaypoint(r, wx, wz); });
+      store.apply(s => {
+        got = It.addWaypoint(r, wx, wz);
+        if (r < 0 && unit >= 0 && typeof got === 'number') s.ed.s6.records[unit][2] = got + 1;
+      });
       if (typeof got === 'string') return got;
       r = got;
       return null;
@@ -139,7 +143,6 @@ function unitsOf() {
     });
   });
 }
-const tunnel = () => thing('Tunnel', 'tunnels', { find: 'teleport passage', pic: () => Promise.resolve(TUNNEL_PIC), same: it => it.k === 'tp' && it.entrance, arm: armTunnel });
 
 function importThing(src, name, tpl) {
   return thing(modelName(name), 'maps', {
@@ -163,7 +166,7 @@ function importThing(src, name, tpl) {
 }
 
 // ---- the page ----
-const CHIPS = [['scenery', 'Scenery'], ['turrets', 'Turrets and tanks'], ['units', 'Animals and units'], ['tunnels', 'Tunnels'], ['maps', 'From other maps']];
+const CHIPS = [['scenery', 'Scenery'], ['turrets', 'Turrets and tanks'], ['units', 'Animals and units'], ['maps', 'From other maps']];
 let chip = 'scenery', things = [], from = '', brought = [], busy = '';
 
 function tile(t) {
@@ -197,17 +200,19 @@ export function render() {
   if (!store.ed || !$('sec-things').classList.contains('on')) return;
   const q = $('cat-search').value.trim().toLowerCase();
   const key = JSON.stringify([store.entry, chip, q, from, busy, brought.length, store.lvl.models.length, It.items().map(i => i.k + (i.m === undefined ? '' : i.m)).sort().join('')
-    + (store.ed.extra || []).map(r => r[5] + r[9]) + store.ed.s6.records.map(r => r[0]), store.ed.pts.s16.map(r => r.pts.length)]);
+    + (store.ed.extra || []).map(r => r[5] + r[9]) + store.ed.s6.records.map(r => r[0])]);
   if (key === drawn) return;
   drawn = key;
-  things = [...sceneryOf(), ...turretsOf(), ...unitsOf(), tunnel()];
+  things = [...sceneryOf(), ...turretsOf(), ...unitsOf()];
   const open = [...$('cat-list').querySelectorAll('details')].map(d => d.open);
   $('cat-chips').innerHTML = CHIPS.map(([k, t]) => `<button type="button" data-chip="${k}" aria-pressed="${!q && k === chip}">${t}</button>`).join('');
   const out = [];
   if (q) {
     const hit = [...things, ...brought].filter(t => (t.name + ' ' + (t.find || '')).toLowerCase().includes(q));
     if (hit.length) out.push(grid(hit));
-    $('cat-none').hidden = hit.length > 0;
+    const path = ['route', 'tunnel', 'teleport'].some(w => w.startsWith(q) || q.startsWith(w));
+    if (path && q.length > 2) out.push(el('p', 'hint', 'Routes and tunnels are in <button type="button" class="link" data-go="paths">Paths</button>.'));
+    $('cat-none').hidden = out.length > 0;
   } else {
     $('cat-none').hidden = true;
     if (chip === 'scenery') {
@@ -219,9 +224,8 @@ export function render() {
       b.onclick = defend;
       out.push(el('p', 'hint', `Choose the team while you place one. A map has room for ${ST.MAX_VEHICLES} kinds of turret and vehicle, 18 in all.`), b, grid(group('turrets')));
     } else if (chip === 'units') {
-      out.push(el('p', 'hint', 'They appear only in Capture and in story missions.'), grid(group('units')), folded('Made for one mission', 'On other maps these are often invisible, or do nothing.', group('odd')), routes());
-    } else if (chip === 'tunnels') out.push(el('p', 'hint', 'Buddies go in at one end and come out at the other.'), grid(group('tunnels')));
-    else out.push(maps());
+      out.push(el('p', 'hint', 'They appear only in Capture and in story missions.'), grid(group('units')), folded('Made for one mission', 'On other maps these are often invisible, or do nothing.', group('odd')));
+    } else out.push(maps());
   }
   $('cat-list').replaceChildren(...out);
   [...$('cat-list').querySelectorAll('details')].forEach((d, i) => { if (open[i]) d.open = true; });
@@ -234,21 +238,6 @@ function defend() {
   if (why) { store.say('⚠ ' + why); return; }
   store.apply(() => { n = It.addDefenses(id); store.sel = null; store.group = []; });
   store.say(n ? `${n} turrets added, each for the team of its base.` : 'No team here has a house yet: add one first.', n ? 'undo' : '');
-}
-
-function routes() {
-  const d = el('div', 'box', '<h3>Routes</h3><p class="hint">The way an animal or unit walks. Draw one, then choose it in the unit’s card.</p>');
-  store.ed.pts.s16.forEach((r, i) => {
-    const b = el('button', 'item', `<i class="dot" style="background:${POINT_COL.wp}"></i><b>Route ${i + 1}</b><small>${r.pts.length} point${r.pts.length === 1 ? '' : 's'}</small>`);
-    b.type = 'button';
-    b.dataset.item = 'wp' + i * 1000;
-    d.append(b);
-  });
-  const add = el('button', 'add', '+ Draw a route');
-  add.type = 'button';
-  add.onclick = () => armRoute();
-  d.append(add);
-  return d;
 }
 
 function maps() {

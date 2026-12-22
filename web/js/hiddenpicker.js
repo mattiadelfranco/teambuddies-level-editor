@@ -1,6 +1,7 @@
 // Picks what a hidden weapon crate gives, in the same window as the toys (itempicker.js). The game has room for ten
 // choices only (docs/FORMATS.md, "s2"): the map's own two weapons, and what some piles of crates build.
 import { hiddenSource, hiddenWeapon, HIDDEN_CHOICES, pileBuilds } from './items.js';
+import { store } from './store.js';
 import { pickWindow, toyPicture } from './itempicker.js';
 import { drawPile, PILES } from './recipes.js';
 
@@ -13,10 +14,21 @@ export function hiddenPicture(which) {
   return s.toy !== null ? toyPicture(s.toy) : s.own ? el('span', '') : drawPile(PILES[s.pile].size, !!s.blue);
 }
 
+// small pictures of what a power-up or a hidden weapon gives, for html made as text: dropPics(it) stands for them (a dot
+// when there are none), fillPics(root) puts them in
+export function dropPics(it) {
+  const t = it.k === 'pu' ? store.ed.pts.timers[it.i] : null, own = it.k === 'hw' ? hiddenSource(store.ed.pts.s2[it.i][2]).toy : null;
+  const ids = t ? t.items.slice(0, 3) : own !== null ? [own] : [];
+  return ids.length ? `<span class="drops" data-toys="${ids.join(' ')}">${'<i></i>'.repeat(ids.length)}</span>` : `<i class="dot" style="background:${it.col}"></i>`;
+}
+export function fillPics(root) {
+  root.querySelectorAll('[data-toys]').forEach(e => e.replaceChildren(...e.dataset.toys.split(' ').map(id => toyPicture(+id))));
+}
+
 // answers the choice's number, null when closed without picking
 export function chooseHidden(title, current) {
-  const { grid, side, close, open } = pickWindow({ title, sub: 'A crate like this holds one of the map\'s own weapons, or something its crates build.' });
-  const from = w => { const s = hiddenSource(w); return s.own ? 'One of the weapons this map comes with.' : `It is ${lower(pileBuilds(s))}.`; };
+  const { grid, side, close, open } = pickWindow({ title, sub: 'It can be one of the two extras of this map, or something its crates build.' });
+  const from = w => { const s = hiddenSource(w); return s.own ? 'It comes with the map of the game you started from, and can’t be changed.' : `It is ${lower(pileBuilds(s))}.`; };
   let picked = current;
   const mark = () => grid.querySelectorAll('.toy').forEach(c => {
     c.classList.toggle('on', +c.dataset.which === picked);
@@ -35,7 +47,7 @@ export function chooseHidden(title, current) {
       ? 'What it is gets chosen before each battle, on the TOYS row of BATTLE SELECT.' : from(picked)), go);
   }
   const all = Array.from({ length: HIDDEN_CHOICES }, (_, w) => w).filter(w => hiddenWeapon(w));
-  for (const [label, own] of [['This map’s own weapons', true], ['What crates build', false]]) {
+  for (const [label, own] of [['Only on this map', true], ['What crates build', false]]) {
     const these = all.filter(w => !!hiddenSource(w).own === own);
     if (!these.length) continue;
     const box = el('div', 'pk-grid');

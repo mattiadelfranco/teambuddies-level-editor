@@ -90,6 +90,8 @@ summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .item small:empty { display: none; }
 .item .pics { display: inline-flex; gap: 3px; min-width: 18px; }
 .box .item { background: var(--deep); }
+.box.walks { margin: 10px 0; }
+.walks .chips button { display: inline-flex; align-items: center; gap: 6px; }
 .file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* ---- top bar ---- */
@@ -235,8 +237,22 @@ body.placing #viewport::after { content: ""; position: absolute; inset: 0; borde
 .parts li > span { width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: #24402e; color: var(--good); }
 .parts li.no > span { background: #4a3b16; color: var(--warn); }
 .parts .link { margin-left: auto; }
-.picks { max-height: 190px; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; }
-.picks .tick { margin: 4px 0; font-size: 12.5px; }
+.picks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.pick { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 3px 5px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--deep); color: var(--dim); font-size: 11.5px; line-height: 1.15; text-align: center; cursor: pointer; }
+.pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pick > .toy-pic { height: 32px; }
+.picks > details { grid-column: 1 / -1; }
+.picks details .toy-pic { display: none; }
+.pick:hover { border-color: var(--edge); color: var(--text); }
+.pick:has(:checked) { border-color: var(--y); background: #3a3218; color: var(--y); }
+.pick:focus-within { outline: 2px solid var(--y); }
+/* what falls, small, in the lists and on the map */
+.drops { display: inline-flex; gap: 3px; }
+.drops > * { width: 20px; height: 20px; }
+.drops > .toy-pic { width: 20px; height: 20px; font-size: 0; }
+.card-pic .drops > .toy-pic { width: 34px; height: 34px; }
+.card-pic .drops > :not(:first-child) { display: none; }
 
 /* ---- a crate zone's settings (zonecard.js) ---- */
 .zc-sum { background: var(--deep); border-left: 3px solid var(--y); border-radius: 4px; padding: 8px 10px; }

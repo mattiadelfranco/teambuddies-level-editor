@@ -2,9 +2,10 @@
 // under the pointer. A tag stands for its item: clicking or dragging it is clicking or dragging the item. The views give
 // the places on the screen (at) each time they draw.
 import { store } from './store.js';
-import { heightAt, isSelected, shown } from './items.js';
+import { heightAt, isSelected, shown, wpAt } from './items.js';
 import { crateIcon, isOn, GAME_DEFAULT } from './zonecard.js';
 import { COLORS } from './teams.js';
+import { dropPics, fillPics } from './hiddenpicker.js';
 
 const TAGGED = ['s0', 'cz', 'tp', 'hw', 'pu', 'fs'];
 const box = () => document.getElementById('tags');
@@ -21,17 +22,18 @@ function text(it) {
     const row = store.ed.zcfg[it.i] || GAME_DEFAULT, on = [0, 1].filter(k => isOn(row, k));
     return on.map(k => crateIcon(k, 13)).join('') + esc(it.place) + (on.length ? '' : ' (off)');
   }
-  return `<i class="dot" style="background:${it.col}"></i>` + esc(it.k === 'hw' || it.k === 'pu' ? it.lbl.split(':')[0] : it.lbl);
+  return (it.k === 'hw' || it.k === 'pu' ? dropPics(it) : `<i class="dot" style="background:${it.col}"></i>`) + esc(it.k === 'wp' || it.k === 'tp' && it.lbl.endsWith('both ways') ? it.lbl.split(',')[0] : it.k === 'hw' || it.k === 'pu' ? it.lbl.split(':')[0] : it.lbl);
 }
 
 // the tags made again when what they say changed; at(x, z, y) gives a point's place on the page's map
 function make() {
   if (rev === store.rev) return;
   rev = store.rev;
-  const list = store.ed ? shown().filter(it => TAGGED.includes(it.k)) : [];
+  const list = store.ed ? shown().filter(it => TAGGED.includes(it.k) || it.k === 'wp' && !wpAt(it.i)[1]) : [];      // a route's is at its first point
   const now = list.map(it => `<span class="tag${isSelected(it) ? ' on' : ''}">${text(it)}</span>`).join('');
   if (now !== html || tags.length !== list.length) {
     box().innerHTML = html = now;
+    fillPics(box());
     tags = list.map((it, n) => { const el = box().children[n]; return { el, w: el.offsetWidth, h: el.offsetHeight }; });
   }
   list.forEach((it, n) => { tags[n].it = it; });

@@ -10,10 +10,12 @@ import * as GROUND from './ground.js';
 import * as MISSION from './mission.js';
 import * as INFO from './mapinfo.js';
 import * as TEAMS from './teamlist.js';
+import * as PATHS from './paths.js';
 import * as PANEL from './mappanel.js';
 import * as GUIDE from './guide.js';
 import * as V3 from './view3d.js';
 import { setSpots } from './spots.js';
+import { dropPics, fillPics } from './hiddenpicker.js';
 import { initRecipes } from './recipes.js';
 import { crateIcon, GAME_DEFAULT, isOn, sentence } from './zonecard.js';
 
@@ -23,6 +25,7 @@ const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', 
 // ---- sections: each shows on the map only the things it is about ----
 const SECTIONS = {
   teams: [[0], 'teams'], crates: [[0, 3, 2, 12], 'teams and crates'], things: [[0, 6], 'teams and units'],
+  paths: [[0, 6, 10, 16], 'teams, units, routes and tunnels'],
   ground: [[0], 'teams'], rules: [[0, 3], 'teams and crate zones'], info: [[0], 'teams'], advanced: [null, 'what you tick'],
 };
 const EVERYTHING = [0, 1, 2, 3, 6, 10, 12, 14, 15, 16];
@@ -31,8 +34,7 @@ let now = '', everything = false;
 function sections() {
   const list = everything ? EVERYTHING : now === 'advanced' ? [...PANEL.shownHere] : SECTIONS[now][0];
   store.view.sections = new Set(list);
-  if (now === 'things') for (const k of { units: [16], tunnels: [10], search: [10, 16] }[CAT.chipNow()] || []) store.view.sections.add(k);      // routes and tunnels cover much of the map: only with their own list
-  $('showing').querySelector('span').textContent = everything ? 'Showing everything' : 'Showing ' + (now === 'things' && CAT.chipNow() === 'tunnels' ? 'teams, units and tunnels' : SECTIONS[now][1]);
+  $('showing').querySelector('span').textContent = everything ? 'Showing everything' : 'Showing ' + SECTIONS[now][1];
   $('show-all').textContent = everything ? 'Only this section' : 'Show everything';
   $('show-all').setAttribute('aria-pressed', everything);
   if (It.selection().some(s => !(It.SECTION[s.k] === undefined || store.view.sections.has(It.SECTION[s.k])))) It.clearSelection();      // nothing selected out of sight
@@ -79,7 +81,7 @@ function renderCrates() {
   const zones = all.filter(o => o.k === 'cz').map(zone).join('')
     + '<button type="button" class="add" data-add="zone">+ Add a crate zone</button>';
   const list = (k, title, note, word) => `<div class="box"><h3>${title}</h3><p class="hint">${note}</p>${
-    all.filter(o => o.k === k).map(o => item(o, `<i class="dot" style="background:${o.col}"></i>`, o.lbl.split(': ')[1] || o.lbl, '')).join('')}
+    all.filter(o => o.k === k).map(o => item(o, dropPics(o), o.lbl.split(': ')[1] || o.lbl, '')).join('')}
     <button type="button" class="add" data-add="${k}">+ Add ${word}</button></div>`;
   const extras = list('pu', 'Power-ups', 'They fall on one spot, once or every so often.', 'a power-up')
     + list('hw', 'Hidden weapons', 'Already on the map at the start. Only in Bomb Ball and in story missions.', 'a hidden weapon');
@@ -87,6 +89,7 @@ function renderCrates() {
   crates = zones + extras;
   $('cr-zones').innerHTML = zones;
   $('cr-extras').innerHTML = extras;
+  fillPics($('cr-extras'));
 }
 
 // ---- the message at the bottom: what was done goes by itself, what went wrong stays until it is closed ----
@@ -105,8 +108,9 @@ function toast() {
 }
 
 function rowsOnMap(box) {      // the rows that stand for a thing of the map: shown on it under the pointer, selected with a click
-  const of = e => { const b = e.target.closest('[data-item]'); return b ? It.items().find(o => o.k + o.i === b.dataset.item) || null : null; };
-  box.addEventListener('mouseover', e => { const o = of(e); setSpots(o ? [o.k === 'cz' ? { x: o.x - 32, z: o.z - 32, w: 64, h: 64 } : { x: o.x, z: o.z }] : null); });
+  const all = e => { const b = e.target.closest('[data-item]'), of = b ? [b.dataset.item, ...(b.dataset.also || '').split(' ')] : []; return b ? It.items().filter(o => of.includes(o.k + o.i)) : []; };
+  const of = e => all(e)[0];
+  box.addEventListener('mouseover', e => { const l = all(e); setSpots(l.length ? l.map(o => (o.k === 'cz' ? { x: o.x - 32, z: o.z - 32, w: 64, h: 64 } : { x: o.x, z: o.z })) : null); });
   box.addEventListener('mouseleave', () => setSpots(null));
   box.addEventListener('click', e => { const o = of(e); if (o) { STAGE.select(o); CARD.reopen(); STAGE.look(o.x, o.z); } });
 }
@@ -175,10 +179,11 @@ export function initUI() {
     const b = e.target.closest('[data-add]');
     if (b) { if (b.dataset.add === 'zone') CAT.armZone(); else CAT.armPoint(b.dataset.add); }
   });
-  rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('cat-list'));
+  rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('pt-list'));
 
-  CAT.wire(); GROUND.wire(); TEAMS.wire(); PANEL.wire(); MISSION.wire(); INFO.wire(); GUIDE.wire(go);
+  CAT.wire(); GROUND.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); GUIDE.wire(go);
   initRecipes();
+  CARD.onOpenPaths(() => go('paths'));
   CARD.onOpenRule(n => {
     go('rules');
     const at = [...$('lv-msrec').querySelectorAll('.ms-n')].find(x => +x.textContent === n + 1);
@@ -189,7 +194,6 @@ export function initUI() {
     if (what === 'log') { toast(); return; }
     if (what === 'again') { CARD.reopen(); return; }
     if (what === 'spots' || !store.ed) return;
-    if (what === 'chip' && now === 'things') { store.apply(sections, 'layers'); return; }
     if (what === 'mission' || what === 'undo') MISSION.render();
     if (what === 'view' || what === 'level') {
       $('ly-mx').checked = store.view.mirrorX;
@@ -200,6 +204,7 @@ export function initUI() {
     renderCrates();
     CAT.render();
     PANEL.render();
+    PATHS.render();
     TEAMS.render();
     if (!document.body.classList.contains('dragging')) CARD.render();
     const dirty = store.dirty || INFO.touched();

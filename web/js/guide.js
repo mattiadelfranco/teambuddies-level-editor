@@ -73,7 +73,7 @@ function steps() {
   const S = [
     [n >= 2, 'Place the teams', 'At least two. Each comes with its house, flag and crates.', 'Add a team', 'team'],
     [near && n > 0, 'Let crates fall near them', 'Click a crate zone on the map to choose how many and how often.', 'Crates', 'crates'],
-    [count() > startThings[store.entry], 'Put something on the map', 'Trees, turrets, tunnels: whatever makes it yours.', 'Things', 'things'],
+    [count() > startThings[store.entry], 'Put something on the map', 'Trees, turrets, animals: whatever makes it yours.', 'Things', 'things'],
     [saved, 'Save and play', cfg.map && cfg.map.entry ? 'Then in the game: BATTLE SELECT, Maps.' : 'Then export it for the PC game, or build the ISO.', 'Save', 'save'],
   ];
   const now = S.findIndex(s => !s[0]);
