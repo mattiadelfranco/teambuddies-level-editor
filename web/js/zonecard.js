@@ -134,6 +134,7 @@ export function timeline(row) {
       g += `<line x1="${x}" x2="${x}" y1="0" y2="${base}"/>`
         + `<text x="${x}" y="${base + 11}" text-anchor="${s ? (s === SHOWN ? 'end' : 'middle') : 'start'}">${clock(s * TICKS)}</text>`;
     }
+    g += `<line x1="4" x2="${W - 4}" y1="${base}" y2="${base}"/>`;
     for (const [x, n, k] of piles.flat()) g += crate(x, (k ? top - (high[1] ? 3 : 0) : base) - (n + 1) * (S + 1), S, k);
     const n = all.map(a => a.length), said = [n[0] ? n[0] + ' red' : '', n[1] ? n[1] + ' blue' : ''].filter(Boolean).join(', ') || 'none';
     return `<div class="zc-lane"><span>${title}</span><b>${said}</b></div><svg class="zc-time" viewBox="0 0 ${W} ${base + 14}">${g}</svg>`;
