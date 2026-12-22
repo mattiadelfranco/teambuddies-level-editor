@@ -27,8 +27,9 @@ export function placeable() {
   };
 }
 
-// A battle takes 8 different vehicle models, turrets among them: 2 are always there and 2 come with the toys picked
-// in BATTLE SELECT. One more and it never starts, so the list can bring 4 kinds of its own (how many of each is free).
+// With too many different vehicle models, turrets among them, a battle never starts: 2 are always there and 2 come with
+// the toys picked in BATTLE SELECT. The exact limit isn't known; 4 kinds on the map worked on every map tried, 5 not
+// always. How many of each is free.
 export const MAX_KINDS = 4;
 export const kindsPlaced = () => new Set((store.ed.extra || []).map(r => store.cat.staticModels[r[5]]).filter(Boolean));
 export function tooManyKinds(type) {   // with one of this type added: why not, else ''
