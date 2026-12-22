@@ -23,6 +23,7 @@ from tb_paths import DATA, PORT_MAPS  # noqa: E402
 
 BIND = os.path.join(DATA, "dat_estratto", "bind")
 SHELF = os.path.join(DATA, "ai-maps")
+SPECIAL = os.path.join(DATA, "ai-specials.json")     # the player's ticks: which special things to use
 KEEP = 60            # tried maps kept on the shelf
 TRIES = 8            # drawings of one plan to choose from
 LOCK = threading.Lock()   # one map is drawn at a time
@@ -53,6 +54,9 @@ copies are made. With symmetry 2, two bases make four teams.
 (4 to 9 tiles across): they guide, hide and divide, never fill. Plateaus (climbable) give height; water slows and exposes.
 - The border is closed by scalloped hills or left as open ground; big empty flats are rare: every screen has a landmark, \
 a bed of flowers, a pond, a wall.
+- Two to four turrets a buddy climbs on to fire, on small raised plinths that look over a crate zone or a crossing: they \
+give a place to fight for besides the crates. Special things (below) give a map its own way to play: build the idea around \
+one or two of them, and place all of them with a reason.
 - 45 degree corners, not circles or stairs. Few kinds of things, repeated, rather than one of everything.
 """
 
@@ -71,6 +75,20 @@ pieces [{"piece": number, "at": [x, z] its middle, "turn": 0-3}]: the numbered p
 objects [{"object": name, "at": [x, z], "turn": 0-3}]: single trees, rocks... of the list.
 furniture 0-.3, flowers 0-.1, props 0-60: how much more is strewn at random after yours: pieces, ground pictures, trees \
 and rocks. Lower them the more you place yourself.
+turrets [{"turret": cannon | gatling | homing | flame | ice | laser | fourpack | deathray, "at": [x, z], "auto": true | \
+false, "stand": true | false, "turn": 0-3 (north, east, south, west; without: chosen)}]. auto false: a buddy climbs on and \
+fires it. auto true: fires by itself at whoever is not of the nearest base's team: a guard for that base, 6 to 10 tiles \
+from it, never within 14 of an enemy's. stand: on a small plinth (default true).
+vehicles [{"vehicle": name, "at": [x, z], "turn": 0-3}]: waiting there, for whoever comes first. \
+At most 4 different turrets and vehicles on a map and 12 in all, copies included.
+jumps [{"from": [x, z], "to": [x, z], "back": true | false}]: a launch pad that throws whoever steps on it to another \
+place, 6 to 45 tiles away: over water, onto a height nobody can walk up, into the fight. back: a pad there as well. It needs \
+8 x 8 free, level tiles. A place reached only by launch pad is fine for a prize, not for a base.
+powerups [{"at": [x, z], "drops": [names], "every": seconds, "start": seconds}]: a power-up falls there again and again, \
+one of drops at random. Risky or far places deserve the better ones.
+items [{"at": [x, z], "item": name}]: only in bombball, what lies on the ground when the match starts; without item, what \
+this battle's crates build.
+textures: the number start_level gives, when it gives one.
 landmark true: a large piece of the game's in the middle (default false here). ground 0 | 1: the world's most used or \
 second ground. seed: another number, the strewn things elsewhere."""
 
@@ -85,6 +103,8 @@ PLAN_SCHEMA = {
         "rim": {"type": "object"}, "regions": {"type": "array", "items": {"type": "object"}},
         "bases": {"type": "array", "items": PLACE}, "crates": {"type": "array", "items": PLACE}, "points": {"type": "array", "items": PLACE},
         "pieces": {"type": "array", "items": {"type": "object"}}, "objects": {"type": "array", "items": {"type": "object"}},
+        **{k: {"type": "array", "items": {"type": "object"}} for k in ("turrets", "vehicles", "jumps", "powerups", "items")},
+        "textures": {"type": "integer"},
         "landmark": {"type": "boolean"}, "furniture": {"type": "number"}, "flowers": {"type": "number"}, "props": {"type": "integer"},
     },
     "required": ["name", "about", "world", "bases"],
@@ -179,6 +199,18 @@ def _json(path, value=None):
 MADE = os.path.join(SHELF, "given.json")    # a custom map's id: the code of the map it was given
 
 
+def wanted():
+    """the player's ticks: {kind of special thing: use it or not}, all of them until told otherwise"""
+    from levelgen.extras import KINDS
+    kept = _json(SPECIAL)
+    return {k: kept.get(k) is not False for k in KINDS}
+
+
+def want(ticks):
+    """keeps the player's ticks"""
+    _json(SPECIAL, {k: bool(ticks.get(k, v)) for k, v in wanted().items()})
+
+
 def slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "map"
 
@@ -221,6 +253,9 @@ def _draw(plan, tries=TRIES):
     plan.pop("idea", None)
     try:
         plan = plans.check(plan)
+        if not plan.get("textures"):
+            from levelgen.extras import PADS_IN
+            plan["textures"] = PADS_IN.get(plan["world"], 0) if plan.get("jumps") and plan["goal"] in ("deathmatch", "domination") else 0
         with LOCK:
             kit = make.kit_for(BIND, plan["world"], plan.get("textures", 0), goal=plan["goal"])
             b, _, measures, bad = make.from_plan(kit, plan, tries)
@@ -229,6 +264,9 @@ def _draw(plan, tries=TRIES):
     except build.Failed as x:
         raise Problem(f"this plan cannot be drawn: {x}") from None
     plan = dict(plan, seed=b.plan["seed"])
+    from levelgen import extras
+    lacks = [k for k, on in wanted().items() if on and k in extras.able(kit, plan["goal"]) - extras.got(b.canvas)]
+    measures["lacks"] = [extras.KINDS[k] for k in lacks]
     code = keep(b.canvas, kit, plan, b.notes, bad, measures["play"])
     return code, plan, bad, b.notes, look.of_canvas(b.canvas, kit), measures
 
@@ -244,9 +282,36 @@ def _said(code, plan, bad, notes, im, measures):
     s.append(f"On foot, tiles from each base to its nearest enemy: {', '.join(far)}" + (f"; to its nearest crates: {', '.join(near)}." if near else "."))
     style = measures["style"]
     s.append(f"Plain ground {style['plain']:.0%}, too steep to walk {style['blocked']:.0%}.")
+    if measures["lacks"]:
+        s.append("The player would like these too, and the map has none: " + "; ".join(measures["lacks"]) + ".")
+    s.append("Letters: T a turret to climb on, A one that fires by itself, V a vehicle, J a launch pad and L where it throws, P a power-up, I an item.")
     s.append("Left: from above; the squares are the bases in team colours, pink frames crate zones, orange dots houses, white "
              "flags, light blue dots objects, red rings flags to take. Right: brighter is higher, dark red is where nobody walks.")
     return [text("\n".join(s)), picture(im)]
+
+
+def _special_words(kit, goal):
+    """what the AI is told of special things: the player's ticks, the names, what this world has"""
+    from levelgen import extras
+    from levelgen.objectives import level_for
+    ticks, able = wanted(), extras.able(kit, goal)
+    s = []
+    if kit.entry != level_for(kit.world, goal):
+        s.append(f'Write "textures": {kit.entry} in the plan: the edges and pieces below are of that look, the one with launch pads.')
+    use = [t for k, t in extras.KINDS.items() if ticks[k] and k in able]
+    leave = [t for k, t in extras.KINDS.items() if not ticks[k]]
+    s.append("Special things the player ticked, to be on the map: " + ("; ".join(use) or "none") + ".")
+    if leave:
+        s.append("Not ticked, so leave them out unless the player's own words ask for them: " + "; ".join(leave) + ".")
+    if ticks["jumps"] and "jumps" not in able:
+        s.append("This look has no launch pads: do not plan any.")
+    s.append("Turrets of this world's own maps: " + ", ".join(extras.USUAL[kit.world.name]) + ".")
+    names = extras.Names(kit.data)
+    s.append(f"Vehicles: {extras.TOYS_TANK} (the vehicle this battle's crates build), " + ", ".join(sorted(names.vehicles)) + ".")
+    s.append("Power-ups: " + ", ".join(p for p in extras.POWERS if p) + ".")
+    if goal == "bombball":
+        s.append("Items: " + ", ".join(sorted(names.toys)) + ".")
+    return s
 
 
 def start_level(desk, world="", goal=""):
@@ -267,7 +332,7 @@ def start_level(desk, world="", goal=""):
         world = random.SystemRandom().choice(fresh)
     try:
         with LOCK:
-            kit = make.kit_for(BIND, world, goal=goal)
+            kit = make.kit_for(BIND, world, goal=goal, jumps=wanted()["jumps"])
             desk_builder = build.Builder(kit, {})
             usable = look.useful(kit, desk_builder.usable)
             pages = look.sheet(kit, usable)
@@ -280,6 +345,7 @@ def start_level(desk, world="", goal=""):
         s.append(f"- {kind}: " + ("; ".join(f"edge {i}, {e.rise} {'up' if side == 'high' else 'down'}" if e.rise else f"edge {i}, level"
                                             for i, (e, side, _) in enumerate(edges)) if edges else
                                   "not on this world's main ground (it may be on a patch or plateau of it)"))
+    s += _special_words(kit, goal)
     s.append("Heights: 16 or more cannot be walked up; a buddy is about 10 high.")
     models = {}
     for (m, *_), n in b.models(""):
@@ -483,12 +549,13 @@ class Desk:
 
 
 def at_random(world="", goal="deathmatch", teams=4):
-    """a map without any AI: the generator's own layouts, for who has no AI at hand; its code"""
+    """a map without any AI: the generator's own layouts, for who has no AI at hand, with the special things ticked; its code"""
     _, _, make, _, _ = _levelgen()
     seed = secrets.randbelow(1 << 20)
     with LOCK:
-        kit = make.kit_for(BIND, world, seed=seed, goal=goal)
-        b, _, measures = make.make(kit, seed, teams, 10, goal=goal)
+        special = [k for k, on in wanted().items() if on]
+        kit = make.kit_for(BIND, world, seed=seed, goal=goal, jumps="jumps" in special)
+        b, _, measures = make.make(kit, seed, teams, 10, goal=goal, special=special)
     plan = {k: v for k, v in b.plan.items() if k != "idea"}
     plan["name"] = f"{kit.world.name.title()} {seed % 1000}"
     plan.setdefault("world", kit.world.name)

@@ -5,6 +5,8 @@ import os
 import sys
 from collections import Counter
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tb_level  # noqa: E402
 import tb_statics  # noqa: E402
@@ -23,6 +25,8 @@ TURRETS = {"cannon": (113, 115), "gatling": (116, 117), "homing": (133, 121), "f
 # the kinds each world's own levels have, the usual one first
 USUAL = {"park": ("cannon", "gatling"), "farm": ("cannon",), "desert": ("homing",), "woods": ("homing", "fourpack", "flame"),
          "snow": ("ice", "flame", "gatling"), "jungle": ("gatling",), "temple": ("homing", "fourpack", "gatling"), "space": ("laser",)}
+# the level of each world whose textures have launch pads, where the usual ones have none; park and temple have none at all
+PADS_IN = {"farm": 517, "desert": 522, "woods": 526, "snow": 528}
 TOYS_TANK = "tank from the toys"      # the PC port's: the vehicle this battle's crates build
 MOST_KINDS = 4       # a battle has room for 8 kinds of vehicle and turret, and what its crates build takes the others
 MOST = 12            # placed turrets and vehicles: the game's own battles have up to 5
@@ -168,6 +172,11 @@ def jumps(b):
         ends = b.orbit(*end)
         twin = [k for k, p in enumerate(ends) if math.hypot(p[0] - start[0], p[1] - start[1]) < 3]    # it throws to its own copy
         got = _pad(b, pads, start)
+        if not got and b.plan.get("idea") and not twin:      # the automatic designer: anywhere around will do
+            for a in b.rng.permutation(12):
+                x, z = (start[0] + 9 * math.cos(a * math.pi / 6), start[1] + 9 * math.sin(a * math.pi / 6))
+                if 6 < x < 58 and 6 < z < 58 and math.hypot(x - end[0], z - end[1]) > 8:
+                    got = got or _pad(b, pads, (x, z))
         if not got:
             b.notes.append(f"no room for a launch pad near {start}: it needs about 8 x 8 tiles of level, empty ground")
             continue
@@ -197,7 +206,7 @@ def _pad(b, pads, at):
             if bed and not _bed(b, p, at):
                 continue
             for _, a, q in around:
-                if b.place(p, round(at[1] - h / 2) + a, round(at[0] - w / 2) + q, (0, False), 1):
+                if b.place(p, round(at[1] - h / 2) + a, round(at[0] - w / 2) + q, (0, False), 0 if bed else 1):
                     return c.jumps[n:]
     return []
 
@@ -205,7 +214,7 @@ def _pad(b, pads, at):
 def _bed(b, piece, at):
     """ground of the piece's kind under it, where the ground has an edge to it"""
     x, z = round(at[0]), round(at[1])
-    r = max(piece.size) // 2 + 2
+    r = (max(piece.size) + 1) // 2 + 2
     spot = b.near(x, z, r + 1, 5)
     if not spot:
         return False
@@ -232,8 +241,10 @@ def powerups(b):
     c = b.canvas
     for i, t in enumerate(b.plan.get("powerups", [])):
         x, z = t["at"]
-        spot = min(((math.hypot(q + .5 - x, r + .5 - z), q + .5, r + .5) for r in range(64) for q in range(64)
-                    if abs(q + .5 - x) < 4 and abs(r + .5 - z) < 4 and b.level_tile(q + .5, r + .5) and not b.wet(int(c.at[r, q]))), default=None)
+        busy = [(p, q, 2.5) for p, q in c.pads] + [(v.x, v.z, 2) for v in c.turrets] + [
+            ((s[:, 1].mean() + .5) / 2, (s[:, 0].mean() + .5) / 2, 3) for s in map(np.array, c.zones)]
+        spot = min(((math.hypot(q + .5 - x, r + .5 - z) + 5 * any(math.hypot(q + .5 - p, r + .5 - v) < d for p, v, d in busy), q + .5, r + .5)
+                    for r in range(64) for q in range(64) if abs(q + .5 - x) < 4 and abs(r + .5 - z) < 4 and b.level_tile(q + .5, r + .5) and not b.wet(int(c.at[r, q]))), default=None)
         if abs(x - 32) + abs(z - 32) < 1 and b.even(32, 32, 1):
             spot = 0, 32.0, 32.0
         if not spot:
@@ -296,6 +307,13 @@ def there(plan):
                             *((k, bool(plan.get(k))) for k in ("vehicles", "jumps", "powerups", "items"))) if on}
 
 
+def got(canvas):
+    """which of KINDS were really put on a map"""
+    fires = {k: ("manual", "auto")[a] for pair in TURRETS.values() for a, k in enumerate(pair)}
+    out = {"vehicles" if t.raw[9] else fires.get(t.kind, "vehicles") for t in canvas.turrets}
+    return out | {k for k, on in (("jumps", canvas.tunnels), ("powerups", canvas.powerups), ("items", canvas.hidden)) if on}
+
+
 def able(kit, goal):
     """which of KINDS a map with this look and goal can have"""
     out = set(KINDS)
@@ -345,4 +363,4 @@ def used(level):
     return Counter(names[t.kind] for t in level.turrets if t.kind in names)
 
 
-__all__ = ["KINDS", "TURRETS", "able", "launch_pads", "problems", "put", "random_ones", "there", "used"]
+__all__ = ["KINDS", "TURRETS", "PADS_IN", "able", "got", "launch_pads", "problems", "put", "random_ones", "there", "used"]

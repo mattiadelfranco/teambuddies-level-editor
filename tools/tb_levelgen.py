@@ -16,7 +16,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from levelgen import make, plans, save  # noqa: E402
+from levelgen import extras, make, plans, save  # noqa: E402
 from levelgen.build import Failed  # noqa: E402
 from levelgen.design import IDEAS  # noqa: E402
 from levelgen.kit import WORLDS  # noqa: E402
@@ -35,6 +35,7 @@ def main(argv=None):
     p.add_argument("--teams", type=int, default=4, choices=(2, 4))
     p.add_argument("--seed", type=int, default=0, help="another number, another level")
     p.add_argument("--idea", default="", choices=[""] + list(IDEAS), help="the kind of layout; default: any")
+    p.add_argument("--special", default="all", help=f"special things to put on it: all, none, or some of {','.join(extras.KINDS)}")
     p.add_argument("--tries", type=int, default=16, help="how many designs to choose from")
     p.add_argument("--plan", help="build this plan (JSON) instead of designing one")
     p.add_argument("--save-plan", help="write the plan of the level here")
@@ -43,6 +44,9 @@ def main(argv=None):
     p.add_argument("--author", default="unknown")
     p.add_argument("--out", required=True, help="the .tbmap to write")
     a = p.parse_args(argv)
+    special = {"all": set(extras.KINDS), "none": set()}.get(a.special) or {k for k in a.special.split(",") if a.special != "none"}
+    if special - set(extras.KINDS):
+        p.error(f"--special: some of {', '.join(extras.KINDS)}, all or none")
     data = os.path.join(DATA, "dat_estratto", "bind")
     if not os.path.isdir(data):
         p.error(f"the disc's levels are not in {data}: run tools/setup.py first")
@@ -57,8 +61,8 @@ def main(argv=None):
                 print("⚠", s)
         else:
             goal = a.goal
-            kit = make.kit_for(data, a.world, seed=a.seed, goal=goal)
-            b, score, _ = make.make(kit, a.seed, a.teams, a.tries, a.idea, goal=goal)
+            kit = make.kit_for(data, a.world, seed=a.seed, goal=goal, jumps="jumps" in special)
+            b, score, _ = make.make(kit, a.seed, a.teams, a.tries, a.idea, goal=goal, special=special)
     except (Failed, ValueError) as x:
         print(f"no level: {x}", file=sys.stderr)
         return 1
