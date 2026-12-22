@@ -403,51 +403,92 @@ def _mission_teams(mission):
     return struct.unpack_from("<I", d, 8 + mission * 8)[0]
 
 
-def api_mission(mission):
-    """Script della missione per il pannello: record decodificati + relazioni."""
-    ms = tb_mission.load(mission)
-    n = max(_mission_teams(mission), 2)
-    return {"mission": mission, "entry": tb_mission.ENTRY_BASE + tb_mission.slot_of(mission),
-            "teams": n,
-            "relations": tb_mission.get_relations(ms, n),
-            "records": [tb_mission.decode_record(r) for r in ms["records"]],
-            "indices": ms["indices"]}
+def mission_battles(entry):
+    """The battles whose rules a level's page shows: [{mode, name, slot, path}]. The launcher's custom map: the ones it
+    is played in, each with its own script (rules/<type>.bin, which travels in the .tbmap) or, until it is changed,
+    the script of the game's map it takes its rules from. The game's own levels: every script of theirs."""
+    n = int(entry) - 512
+    if not (WORK and entry == EDIT_LEVEL):
+        return [{"mode": mode, "name": tb_mission.BATTLES.get(mode, "story"), "slot": slot,
+                 "path": tb_mission.slot_path(slot)}
+                for mode, slot in tb_mission.MISSION_SLOTS.get(n, [])]
+    man = tb_tbmap.saved_manifest(entry)
+    mode_of = {name: mode for mode, name in tb_mission.BATTLES.items()}
+    if man.get("battles"):
+        want = [(mode_of[b["type"]], b.get("rules", n)) for b in man["battles"] if b.get("type") in mode_of]
+    else:
+        want = [(mode, n) for mode, _ in tb_mission.MISSION_SLOTS.get(n, []) if mode in tb_mission.BATTLES
+                and (not man.get("modes") or tb_mission.BATTLES[mode] in man["modes"])]
+    out = []
+    for mode, rules in want:
+        slot = tb_mission.battle_slot(rules, mode)
+        if slot is not None:
+            out.append({"mode": mode, "name": tb_mission.BATTLES[mode], "slot": slot,
+                        "path": rules_path(entry, mode)})
+    return out
 
 
-def apply_mission(mission, relations=None, fields=None):
-    """Applica al mission script: relations = {team: {nemici, alleati}},
-    fields = [{rec, off, val}] (patch dei campi u32 dei record; i campi che
-    guidano il walker sono protetti dal check di lunghezza)."""
-    ms = tb_mission.load(mission)
-    if fields:
-        for f in fields:
-            i, off, val = int(f["rec"]), int(f["off"]), int(f["val"])
-            if not 0 <= i < len(ms["records"]):
-                raise ValueError(f"missione: record {i} inesistente")
-            d = bytearray(ms["records"][i]["data"])
-            if not (4 <= off <= len(d) - 4):
-                raise ValueError(f"missione: offset {off} fuori dal record {i}")
-            struct.pack_into("<i", d, off, val)
-            if tb_mission.record_size(bytes(d), 0) != len(d):
-                raise ValueError(
-                    f"missione: il campo a +{off:#x} del record {i} ne cambia "
-                    "la lunghezza (contatore): non modificabile da qui")
-            ms["records"][i]["data"] = bytes(d)
-    if relations:
-        n = max(_mission_teams(mission), 2)
-        rel = {int(t): {"nemici": [int(v) for v in c.get("nemici", []) if 0 <= int(v) < n],
-                        "alleati": [int(v) for v in c.get("alleati", []) if 0 <= int(v) < n]}
-               for t, c in relations.items() if 0 <= int(t) < n}
-        tb_mission.set_relations(ms, rel)
-    out = tb_mission.serialize(ms)
-    tb_mission.parse(out)                          # sanity: stream ricamminabile
-    tb_mission.save(mission, ms)
-    grew = len(out) > tb_mission._res(mission)[1]
-    return {"ok": True, "missione": mission, "size": len(out),
-            "cresciuto": grew,
-            "nota": ("script più lungo dell'originale: la tabella risorse viene "
-                     "aggiornata alla build (serve riavvio completo dell'emulatore)"
-                     if grew else "")}
+def rules_path(entry, mode):
+    """a level's own script for a battle type, as tb_tbmap.py puts it in the package"""
+    return os.path.join(MODS, entry, "rules", tb_mission.BATTLES[mode] + ".bin")
+
+
+def api_mission(entry, mode=None):
+    """A battle's mission script for the page: its model and alliances (mode: the battle type, default the first)."""
+    battles = mission_battles(entry)
+    if not battles:
+        return {"entry": entry, "battles": []}
+    b = next((b for b in battles if b["mode"] == mode), battles[0])
+    ms = tb_mission.load(b["slot"], b["path"])
+    n = max(_mission_teams(int(entry) - 512), 2)
+    return {"entry": entry, "mode": b["mode"], "dat": tb_mission.ENTRY_BASE + b["slot"], "teams": n,
+            "battles": [{"mode": x["mode"], "name": x["name"]} for x in battles],
+            "limits": {"rule": tb_mission.RULE_LIMITS, "sensor": tb_mission.SENSOR_LIMITS,
+                       "ending": tb_mission.ENDING_LIMITS},
+            "relations": tb_mission.get_relations(ms, n), "model": tb_mission.to_model(ms)}
+
+
+def make_scripts(entry, scripts):
+    """The page's changed scripts, {mode: {model, relations}} (either can be missing), as (battle, script) to write
+    with save_scripts(): made before anything of the level is written, so a script that is refused changes nothing."""
+    battles = {b["mode"]: b for b in mission_battles(entry)}
+    out = []
+    for mode, change in scripts.items():
+        b = battles.get(int(mode))
+        if b is None:
+            raise ValueError(f"mission script: this level has no battle of type {mode}")
+        ms = tb_mission.load(b["slot"], b["path"])
+        model = change.get("model")
+        if model:
+            ms = tb_mission.from_model(model, ms)
+        if change.get("relations"):
+            n = max(_mission_teams(int(entry) - 512), 2)
+            rel = {int(t): {"nemici": [int(v) for v in c.get("nemici", []) if 0 <= int(v) < n],
+                            "alleati": [int(v) for v in c.get("alleati", []) if 0 <= int(v) < n]}
+                   for t, c in change["relations"].items() if 0 <= int(t) < n}
+            tb_mission.set_relations(ms, rel)
+            ms = tb_mission.from_model(tb_mission.to_model(ms), ms)   # its counters, with the records added
+        tb_mission.parse(tb_mission.serialize(ms))   # it can be walked again
+        out.append((b, ms))
+    return out
+
+
+def save_scripts(entry, made):
+    """Writes make_scripts()' scripts. A battle's goes to the level's rules/ folder (the .tbmap carries it); the game's
+    own levels also keep mods/<entry>.bin, which the ISO is built from."""
+    grew = False
+    for b, ms in made:
+        if b["mode"] in tb_mission.BATTLES:
+            path = rules_path(entry, b["mode"])
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(tb_mission.serialize(ms))
+        if not (WORK and EDIT_LEVEL):
+            tb_mission.save(b["slot"], ms)
+            grew = grew or len(tb_mission.serialize(ms)) > tb_mission._res(b["slot"])[1]
+    return {"ok": True, "saved": [b["name"] for b, _ in made],
+            "note": "the script is longer than the disc's: Build ISO makes room for it (restart the emulator)"
+                    if grew else ""}
 
 
 def apply_edits(entry, edits):
@@ -1373,7 +1414,8 @@ class H(BaseHTTPRequestHandler):
             if not (entry.isdigit() and 512 <= int(entry) < 560):
                 return self._json({"err": "unknown level"}, 404)
             try:
-                return self._json(api_mission(int(entry) - 512))
+                mode = dict(parse_qsl(self.path.partition("?")[2])).get("battle", "")
+                return self._json(api_mission(entry, int(mode) if mode.isdigit() else None))
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
         if self.path == "/api/catalogs":
@@ -1468,8 +1510,7 @@ class H(BaseHTTPRequestHandler):
                 zcfg = body["edits"].pop("zoneCfg", None)
                 rec = body["edits"].pop("recipes", None)
                 tc = body["edits"].pop("teamCount", None)
-                rel = body["edits"].pop("relations", None)
-                mf = body["edits"].pop("missionFields", None)
+                scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
                 res = apply_edits(body["entry"], body["edits"])
                 if zcfg is not None:
                     res["zoneCfg"] = apply_zonecfg(int(body["entry"]) - 512, zcfg)
@@ -1477,8 +1518,8 @@ class H(BaseHTTPRequestHandler):
                     res["recipes"] = apply_recipes(rec["set"], rec["pairs"])
                 if tc is not None:
                     res["teams"] = apply_teams(int(body["entry"]) - 512, tc)
-                if rel is not None or mf is not None:
-                    res["mission"] = apply_mission(int(body["entry"]) - 512, rel, mf)
+                if scripts:
+                    res["mission"] = save_scripts(body["entry"], scripts)
                 # il PNG del terreno si rigenera da solo alla prossima richiesta
                 # (ground3d_png invalida sul mtime del PND moddato)
                 if WORK and EDIT_LEVEL:   # the launcher's editor: saving is the custom map itself, in the game at once

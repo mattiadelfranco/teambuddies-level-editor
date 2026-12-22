@@ -22,6 +22,8 @@ let cursor = null;      // last mouse pos in world units (brush cursor)
 let tileRect = null;    // fill-rect drag [[tx,tz],[tx,tz]]
 let tilePaint = false;  // painting drag active
 let aiPaint = false;    // AI-walk painting drag active
+let spots = null;       // what a sentence of the mission script points at: [{x, z} or {x, z, w, h}] (world)
+let placing = null;     // a new place for one of them: the next click goes to this function
 let selBox = null;      // Select tool: the rectangle dragged from empty ground [x0, z0, x1, z1] (world)
 
 function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
@@ -80,6 +82,7 @@ export function draw() {
     ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2 / Math.abs(m.a);
     ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
   }
+  if (spots) drawSpots(Math.abs(m.a));
   if (selBox) {   // the selection rectangle being dragged
     const lw = 1.5 / Math.abs(m.a);
     ctx.fillStyle = 'rgba(120,180,255,0.12)'; ctx.strokeStyle = '#8fc1ff'; ctx.lineWidth = lw;
@@ -143,6 +146,31 @@ export function draw() {
     }
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+function drawSpots(scale) {
+  ctx.strokeStyle = '#ffc061'; ctx.fillStyle = 'rgba(255,192,97,0.3)'; ctx.lineWidth = 3 / scale;
+  for (const s of spots) {
+    if (s.w === undefined) {
+      ctx.beginPath(); ctx.arc(s.x, s.z, 11, 0, 7); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.fillRect(s.x, s.z, s.w, s.h); ctx.strokeRect(s.x, s.z, s.w, s.h);
+      if (Math.max(s.w, s.h) < 24) {   // a small zone: a ring to find it by
+        ctx.beginPath(); ctx.arc(s.x + s.w / 2, s.z + s.h / 2, 20, 0, 7); ctx.stroke();
+      }
+    }
+  }
+}
+export function setSpots(list) {
+  if (!list && !spots) return;
+  spots = list;
+  draw();
+}
+export function placeNext(fn) { placing = fn; }
+export function stopPlacing() {   // whether a place was being chosen
+  const was = !!placing;
+  placing = null;
+  return was;
 }
 
 function heightColor(t) {
@@ -306,6 +334,7 @@ export function init2d(canvas, statusPos, tipEl) {
 
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
+    if (stopPlacing()) { store.say(''); return; }
     if (CAT.pending) { CAT.cancel(); return; }   // right-click stops placing
     if (store.tool !== 'select') return;
     const [wx, wz] = evtWorld(e);
@@ -315,6 +344,13 @@ export function init2d(canvas, statusPos, tipEl) {
   cv.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
     const [wx, wz] = evtWorld(e);
+    if (placing) {
+      const put = placing;
+      placing = null;
+      put(wx, wz);
+      e.preventDefault();
+      return;
+    }
     if (CAT.pending) {
       if (CAT.placeAt(Math.max(0, Math.min(512, wx)), Math.max(0, Math.min(512, wz)))) {
         e.preventDefault();
