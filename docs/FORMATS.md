@@ -231,6 +231,17 @@ from a later world**. The multiplayer maps instead use `which = 3…7`
 (symmetric pairs), so they pull from the crate recipes and their `+0x7c`/`+0x7e`
 are `0xffff`.
 
+In the game they are not crates to open: the toy lies there from the start (a vehicle stands there), so the editor calls
+them "items at the start".
+
+**Any toy, in the PC port** (its `runtime/hidden_toys.cpp`): the package's `"hidden"` names a toy for a record, and the
+port gives it one of the four slots nobody fills, or 3 and 4 when no record picks them; the loaders of vehicles and
+weapons go through all 18 slots, so its model is there. A toy a recipe builds already takes that one's slot. So a map has 6 of
+its own (4 when a record picks 0 or 1), no buddies, and its vehicles count among the 8 of a battle. In the PLD such a
+record has `which` 2; in the page's data it is 100 + the toy (`tb_tbmap.py`, `split_hidden`). Tried in battles on the European
+disc with every weapon, power-up, vehicle and turret the editor offers. The Pistol (36), which has no model, stops the
+loading: the editor leaves it out.
+
 ---
 
 ## PND — terrain and objects
@@ -283,7 +294,7 @@ Turrets and vehicles (see "Static objects"). `u16 count` then records of ten u16
 6    (0)
 7    rotation
 8    (unused in vanilla) — repurposed as TEAM by the ENG patch
-9    (0) — 1 in the PC port: the tank that follows the toys
+9    (0) — in the PC port 1: the tank that follows the toys; 0x100 + n: vehicle n (0 to 83), whatever the type
 ```
 
 World transform: identical to object instances (`wx = 64*x - 0x4000`,
@@ -606,6 +617,9 @@ The game reads it in two ways:
 - **The tank that follows the toys** (the PC port's own, from its protocol 31): a record whose last `u16` is 1, 0 in all
   the game's levels, places the vehicle this battle's crates build instead of its type's. The type stays when they build
   none, and in older versions of the port: the editor writes 6, a baby tank.
+- **Any vehicle** (the PC port's own, from its protocol 32): a last `u16` of 0x100 + n places vehicle n (`VEHICLES.BIN`'s
+  index, the model's DAT entry less 1120). The editor writes type 6 under it too. Every vehicle was tried in battles on the
+  European disc: they appear, and the computer's buddies drive those they get in.
 - A battle has room for **8 vehicles** in all, those the crates build included; with 9 it never starts. How they are
   counted: "Crate recipes" below.
 

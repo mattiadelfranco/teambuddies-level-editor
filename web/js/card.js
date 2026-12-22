@@ -101,11 +101,11 @@ const POINTS = {
   hw(F, i) {
     const p = store.ed.pts.s2[i];
     const now = It.hiddenWeapon(p[2]);
-    F.innerHTML = field('Weapon', `<button type="button" class="ms-weapon" id="if-hw" title="Choose the weapon">${esc(now || 'Not chosen')}</button>`)
-      + '<p class="hint">Already on the map at the start, only in Bomb Ball and in story missions.</p>';
+    F.innerHTML = field('Item', `<button type="button" class="ms-weapon" id="if-hw" title="Choose what lies here">${esc(now || 'Not chosen')}</button>`)
+      + '<p class="hint">Here when the battle starts, only in Bomb Ball and in story missions.</p>';
     $('if-hw').prepend(hiddenPicture(p[2]));
     $('if-hw').onclick = async () => {
-      const kind = await chooseHidden('Which hidden weapon is it?', p[2]);
+      const kind = await chooseHidden('What lies here at the start?', i);
       if (kind !== null && kind !== p[2] && store.ed.pts.s2[i] === p) store.apply(s => { s.ed.pts.s2[i][2] = kind; });
     };
   },
@@ -182,13 +182,13 @@ function unitCard(F, i) {
   if ($('if-newroute')) $('if-newroute').onclick = () => { openPaths(); armRoute(-1, i); };
 }
 function turretCard(F, i) {
-  const r = store.ed.extra[i], known = store.cat.staticModels[r[5]], turret = ST.isTurret(r[5]) && !ST.followsToys(r);
+  const r = store.ed.extra[i], known = ST.recordModel(r), turret = ST.isTurret(r[5]) && !ST.placesVehicle(r);
   const own = turret && !(r[8] > 0) ? It.owner(item('tr', i)) : null, n = ST.vehiclePlaces(), auto = /auto/i.test(store.cat.statics[r[5]] || '');
   F.innerHTML = `${turret || r[8] > 0 ? field('Team', `<select id="if-trteam">${opt(0, own ? `Nearest base: Team ${own.team + 1}` : 'Nearest base', r[8] || 0)}${
     Array.from({ length: Math.max(T.count(), r[8] || 0, 2) }, (_, k) => opt(k + 1, 'Team ' + (k + 1), r[8])).join('')}</select>`) : ''}
     ${turn(Math.round((r[7] & 0xfff) / 4096 * 360))}
     ${turret && auto && !(r[8] > 0) ? '<p class="zc-warn">It shoots by itself, and without a team it usually shoots at the players too: choose a team.</p>' : ''}
-    ${ST.followsToys(r) ? '<p class="hint">Here at the start: the tank that crates build in that battle.</p>' : ''}
+    ${ST.followsToys(r) ? '<p class="hint">Here at the start: the tank that crates build in that battle.</p>' : ST.placesVehicle(r) ? '<p class="hint">Here at the start, for whoever gets in first.</p>' : ''}
     ${!known ? '<p class="zc-warn">What appears here can change from one battle to the next. Better delete it.</p>' : ''}
     ${n > ST.MAX_VEHICLES ? `<p class="zc-warn">This map has ${n} kinds of vehicle and turret, those that crates build included. With more than ${ST.MAX_VEHICLES} the battle never starts.</p>` : ''}`;
   if ($('if-trteam')) $('if-trteam').onchange = e => store.apply(s => { s.ed.extra[i][8] = +e.target.value; });
@@ -231,8 +231,8 @@ function tunnelCard(F, i) {
   $('if-tpw').onchange = $('if-tph').onchange = size;
 }
 
-const KIND = { s0: 'teams', cz: 'crate zones', tp: 'tunnel ends', s6: 'units', tr: 'turrets and tanks', in: 'objects',
-  fs: 'ending spots', hw: 'hidden weapons', pu: 'power-ups', fp: 'forward posts', hp: 'home posts', wp: 'route points' };
+const KIND = { s0: 'teams', cz: 'crate zones', tp: 'tunnel ends', s6: 'units', tr: 'turrets and vehicles', in: 'objects',
+  fs: 'ending spots', hw: 'items at the start', pu: 'power-ups', fp: 'forward posts', hp: 'home posts', wp: 'route points' };
 function groupCard(F, sel) {
   const n = {};
   for (const s of sel) n[s.k] = (n[s.k] || 0) + 1;

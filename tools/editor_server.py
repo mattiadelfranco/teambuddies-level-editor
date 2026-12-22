@@ -1526,6 +1526,7 @@ class H(BaseHTTPRequestHandler):
                 lvl = tb_level.parse_level(entry)
                 if lvl:
                     lvl["crates"] = tb_tbmap.own_crates(entry)
+                    lvl["s2"] = tb_tbmap.own_hidden(entry, lvl["s2"])
                 return self._json(lvl)
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
@@ -1617,7 +1618,12 @@ class H(BaseHTTPRequestHandler):
                 scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
                 if teams is not None:
                     scripts = team_scripts(body["entry"], teams, scripts)
+                hidden, had = None, "s2" in body["edits"]
+                if had:
+                    body["edits"]["s2"], hidden = tb_tbmap.split_hidden(body["edits"]["s2"])
                 res = apply_edits(body["entry"], body["edits"])
+                if had and hidden != tb_tbmap.saved_manifest(body["entry"]).get("hidden"):
+                    tb_tbmap.settings(body["entry"], {"hidden": hidden})
                 if zcfg is not None:
                     res["zoneCfg"] = apply_zonecfg(int(body["entry"]) - 512, zcfg)
                 if pups is not None:
