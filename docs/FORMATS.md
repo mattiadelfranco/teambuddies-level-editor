@@ -261,6 +261,12 @@ calibration predated the exact tile-array offset fix and is obsolete.
   ⚠️ The engine reserves **32 bytes per tile** in memory (28 used → 16 KB of
   padding), so the animation queue starts at `tiles_start + 64*64*32 = +131072`,
   not right after the file records.
+- **A pad's picture** is the 2×2 tiles centred on its s0 record (the coloured
+  square with its arrows) plus one animation entry of type 1 per tile, each with
+  frames of its own (the game recolours the frames for the team). Nothing in the
+  files links it to the record: without it the pad works but nobody sees it.
+  `tools/tb_padart.py` keeps the two together on every save, import and export.
+  Crate-launch zones (s3) have no picture of their own in any vanilla level.
 - **Animation queue** (`tiles_start + 131072`):
   `s16 n_tex` + `n_tex * 12-byte` animated-texture records, then
   `u16 n_desc` + `n_desc * 16-byte` descriptors whose field 0 is a **tile index**

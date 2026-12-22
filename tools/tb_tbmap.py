@@ -36,6 +36,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tb_padart  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 EXPORT = os.path.join(CACHE, "export")
@@ -117,6 +118,7 @@ def import_(path):
     kept = ""
     if os.path.isdir(dst):
         if saved_manifest(entry).get("id") == manifest.get("id"):
+            tb_padart.settle_folder(BIND, dst, entry)
             return {"entry": entry, "manifest": manifest, "kept": ""}   # this package's own edit: left as it is
         kept = os.path.join(CACHE, "mods-kept", entry + "-" + time.strftime("%Y%m%d-%H%M%S"))
         os.makedirs(os.path.dirname(kept), exist_ok=True)
@@ -131,6 +133,7 @@ def import_(path):
         open(os.path.join(dst, n), "wb").write(b)
     json.dump(manifest, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     level_files(entry)   # the 7 files the game reads are all there
+    tb_padart.settle_folder(BIND, dst, entry)   # a map made before pads and their picture were kept together
     if isinstance(manifest.get("zones"), list):   # its crate zones' settings back into the edit's LEVELS.BIN
         import editor_server
         editor_server.apply_zonecfg(int(entry) - 512, [list(map(int, r)) for r in manifest["zones"]])
@@ -201,6 +204,8 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     if not 0 <= n <= 45:
         raise ValueError(f"level {entry} is not one of the game's BATTLE SELECT maps (entries 0512-0557)")
     folder, files = level_files(entry)
+    if not folder.startswith(BIND):   # every pad with its picture in the package, also an edit saved before that was so
+        tb_padart.settle_folder(BIND, folder, entry)
     saved = saved_manifest(entry) if not folder.startswith(BIND) else {}   # imported or exported before: same package
     name = name.strip() or saved.get("name", "") or files[3].rsplit(".", 1)[0].title()
     author = author.strip() or saved.get("author", "")
@@ -418,11 +423,11 @@ def new_empty(name="", author="", out_dir=None):
     lvl = tb_level.parse_level(entry)
     hm = struct.unpack("<%dh" % (65 * 65), base64.b64decode(lvl["hm"]))
     tiles = bytearray(base64.b64decode(lvl["tiles"]))
-    # the pads' painted 4x4 blocks stay; every other tile becomes the level's most common still tile (its grass)
+    # the pads' pictures stay (what a player sees of them); every other tile becomes the level's most common still tile (its grass)
     keep = set()
-    for p in lvl["s0"]:
-        cx, cz = 32 + p[0] / 2, 32 + p[1] / 2
-        keep |= {z * 64 + x for x, z in editor_server._pad_block((cx, cz))}
+    pld = open(os.path.join(dst, level_files(entry)[1][3]), "rb").read()
+    for t in tb_padart.pad_tiles(pld):
+        keep |= {t + q for q in tb_padart.QUAD}
     anim = set(lvl["animTiles"])
     plain = Counter(bytes(tiles[i * 28:(i + 1) * 28]) for i in range(4096) if i not in anim and i not in keep).most_common(1)[0][0]
     for i in range(4096):

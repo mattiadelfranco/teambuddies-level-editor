@@ -7,9 +7,12 @@
 // server performs the real move on save (_repaint_pads) and the reloaded
 // baseline turns this into a no-op. Mirrors the server rules: local-ground
 // caps on every old center first, then art on the new centers; out-of-bounds
-// moves are skipped; added pads show a copy of pad 1's art; deleted pads
-// leave the cap.
+// moves are skipped; added pads show a copy of the first pad's art; deleted
+// pads leave the cap. And as the save (tb_padart.py settle): a pad and its
+// picture (the 2x2 coloured square, lvl.padArt) are one thing, so a square
+// painted over is drawn again on its pad, and one with no pad is not drawn.
 import { store, tos16 } from './store.js';
+import { b64u8 } from './api.js';
 import * as TL from './tiles.js';
 
 let applied = [];      // canvas cells currently owned by the overlay
@@ -49,6 +52,51 @@ function ringFillerOff(tl, cx, cz) {
   return best * 28;
 }
 
+const QUAD = [0, 1, 64, 65];                      // the square's tiles, from its first one
+let art = null, artOf = null;                     // the level's padArt decoded, and the level data it is from
+function padArt() {
+  if (artOf === store.lvl) return art;
+  artOf = store.lvl;
+  const a = store.lvl.padArt;
+  art = null;
+  if (!a) return art;
+  const recs = new Map(Object.entries(a.recs).map(([i, b]) => [+i, b64u8(b)]));
+  art = { recs, first: recs.values().next().value, bare: new Set(a.bare),
+          looks: QUAD.map((_, k) => [...recs.values()].map(r => r.subarray(k * 28, k * 28 + 7))) };
+  return art;
+}
+// first tile of a pad's square; -1: off the tile grid or the map
+function squareOf([cx, cz]) {
+  const x = cx - 0.5, z = cz - 0.5;
+  return Number.isInteger(x) && Number.isInteger(z) && x >= 0 && z >= 0 && x < 63 && z < 63 ? z * 64 + x : -1;
+}
+const looksLike = (tl, i, k) => art.looks[k].some(l => { for (let b = 0; b < 7; b++) if (tl[i * 28 + b] !== l[b]) return false; return true; });
+const painted = (tl, t) => t >= 0 && QUAD.every((q, k) => looksLike(tl, t + q, k));
+
+// squares to draw as local ground ([tile, square]) and pads whose square is missing ([pad, square])
+function loose(tl, base, cur, acts) {
+  const fills = [], pads = [];
+  if (!padArt()) return { fills, pads };
+  const now = cur.map(p => squareOf([ct(p[0]), ct(p[1])]));
+  const own = new Set(), moved = new Set();       // tiles of the pads' squares; tiles the moves above draw
+  for (const t of now) if (t >= 0) for (const q of QUAD) own.add(t + q);
+  for (const a of acts) for (const c of [a.oc, a.nc]) if (c) for (const [x, z] of blockOf(...c)) moved.add(z * 64 + x);
+  const free = i => !own.has(i) && !moved.has(i);
+  for (let t = 0; t < 63 * 64; t++)
+    if (t % 64 < 63 && looksLike(tl, t, 0) && painted(tl, t) && QUAD.every(q => free(t + q)))
+      for (const q of QUAD) fills.push([t + q, t]);
+  for (const p of base) {                         // what is left of a square painted over, its pad gone from there
+    const t = squareOf([ct(p[0]), ct(p[1])]);
+    if (t >= 0) QUAD.forEach((q, k) => { if (free(t + q) && looksLike(tl, t + q, k)) fills.push([t + q, t]); });
+  }
+  const drawn = new Set(acts.filter(a => a.nc).map(a => a.i));
+  now.forEach((t, i) => {
+    if (t < 0 || drawn.has(i) || art.bare.has(t)) return;
+    if (!painted(tl, t) || QUAD.some(q => moved.has(t + q))) pads.push([i, t]);
+  });
+  return { fills, pads };
+}
+
 // recompute the overlay; returns true if the ground canvas changed
 export function update(force) {
   if (!store.ed || !store.lvl) return false;
@@ -60,32 +108,35 @@ export function update(force) {
   }
   if (!TL.T.canvas || !TL.T.atlas || TL.T.entry !== store.entry) return false;
   const base = store.lvl.s0, cur = store.ed.s0;
-  const acts = [];                      // {oc:[cx,cz]?, sc:[cx,cz]?, nc:[cx,cz]?}
+  const acts = [];                      // {i, oc:[cx,cz]?, sc:[cx,cz]?, nc:[cx,cz]?}
+  const tl = store.ed.tiles;
+  // a level whose pads' picture is not known: as if it were there
+  const has = c => !padArt() || painted(tl, squareOf(c));
   for (let i = 0; i < Math.min(base.length, cur.length); i++) {
     const oc = [ct(base[i][0]), ct(base[i][1])];
     const nc = [ct(cur[i][0]), ct(cur[i][1])];
     if ((oc[0] !== nc[0] || oc[1] !== nc[1])
-        && inb(blockOf(...oc)) && inb(blockOf(...nc))) acts.push({ oc, nc });
+        && inb(blockOf(...oc)) && inb(blockOf(...nc)) && has(oc)) acts.push({ i, oc, nc });
   }
   for (let i = cur.length; i < base.length; i++) {         // deleted pads
     const oc = [ct(base[i][0]), ct(base[i][1])];
-    if (inb(blockOf(...oc))) acts.push({ oc });
+    if (inb(blockOf(...oc)) && has(oc)) acts.push({ i, oc });
   }
-  if (cur.length > base.length && base.length > 0) {       // added pads
-    const sc = [ct(base[0][0]), ct(base[0][1])];
+  const from = base.slice(0, cur.length).findIndex(p => has([ct(p[0]), ct(p[1])]));
+  if (cur.length > base.length && from >= 0) {             // added pads
+    const sc = [ct(base[from][0]), ct(base[from][1])];
     for (let i = base.length; i < cur.length; i++) {
       const nc = [ct(cur[i][0]), ct(cur[i][1])];
-      if (inb(blockOf(...sc)) && inb(blockOf(...nc))) acts.push({ sc, nc });
+      if (inb(blockOf(...sc)) && inb(blockOf(...nc))) acts.push({ i, sc, nc });
     }
   }
-  const s = acts.map(a => (a.oc ? 'o' + a.oc : '') + (a.sc ? 's' + a.sc : '')
+  const { fills, pads } = loose(tl, base, cur, acts);
+  const s = fills.map(f => 'f' + f[0]).join() + pads.map(p => 'p' + p).join() + '|' + acts.map(a => (a.oc ? 'o' + a.oc : '') + (a.sc ? 's' + a.sc : '')
                         + (a.nc ? 'n' + a.nc : '')).join(';');
   if (!force && s === sig) return false;
   sig = s;
   for (const i of applied) TL.patchCanvas(i);   // restore the base tiles
   applied = [];
-  if (!acts.length) return true;
-  const tl = store.ed.tiles;
   for (const a of acts) {                        // local-ground caps first
     if (!a.oc) continue;
     const off = ringFillerOff(tl, ...a.oc);
@@ -103,6 +154,14 @@ export function update(force) {
       TL.drawRecAt(i, tl, (src[k][1] * 64 + src[k][0]) * 28);
       applied.push(i);
     }
+  }
+  for (const [i, t] of fills) {
+    TL.drawRecAt(i, tl, ringFillerOff(tl, t % 64 + 0.5, (t >> 6) + 0.5));
+    applied.push(i);
+  }
+  for (const [i, t] of pads) {
+    const recs = art.recs.get(i) || art.first;
+    QUAD.forEach((q, k) => { TL.drawRecAt(t + q, recs, k * 28); applied.push(t + q); });
   }
   return true;
 }

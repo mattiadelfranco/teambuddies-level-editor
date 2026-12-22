@@ -20,7 +20,8 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
 - **Drag & drop editing** of every placeable element, on top of a rendered
   top-down view of the real level terrain:
   - spawn points + capture pads (the engine draws pads at runtime; the editor
-    moves logic, painted tiles and tile animations together)
+    moves logic, painted tiles and tile animations together: a pad always has its
+    picture and a picture always has its pad, also in maps saved before that)
   - units and creatures (the full 62-entry catalog with real names: buddies,
     animals, mission objectives, mech bosses, capture animals)
   - decorative objects (trees, benches, buildings — cloned with correct

@@ -25,6 +25,7 @@ import tb_lod
 import tb_level
 import tb_fastiso
 import tb_mission
+import tb_padart
 import tb_tbmap
 import tb_walls
 
@@ -92,7 +93,7 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
     for oc, nc, _, _ in snap:
         for t, nt in zip(_pad_center(oc), _pad_center(nc)):
             remap.setdefault(t, nt)
-    al = _anim_desc(d, off_tiles)
+    al = tb_padart.anim_desc(d, off_tiles)
     if al:
         o2, n2 = al
         for i in range(n2):
@@ -102,15 +103,18 @@ def _repaint_pads(d, off_hm, off_tiles, moves):
             if t in remap:
                 nx, nz = remap[t]
                 struct.pack_into("<H", d, pp, nz * 64 + nx)
-    # spiana i vertici sotto il blocco 4x4 di ogni nuova posizione
     for _, nc, _, _ in snap:
-        vx, vz = _pad_block(nc)[0]
-        hs = [struct.unpack_from("<h", d, off_hm + (zz * 65 + xx) * 2)[0]
-              for zz in range(vz, vz + 5) for xx in range(vx, vx + 5)]
-        med = sorted(hs)[len(hs) // 2]
-        for zz in range(vz, vz + 5):
-            for xx in range(vx, vx + 5):
-                struct.pack_into("<h", d, off_hm + (zz * 65 + xx) * 2, med)
+        _level_ground(d, off_hm, nc)
+
+
+def _level_ground(d, off_hm, c):
+    """Spiana i vertici sotto il blocco 4x4 della pedana centrata in c."""
+    vx, vz = _pad_block(c)[0]
+    at = [(zz * 65 + xx) * 2 + off_hm for zz in range(vz, vz + 5) for xx in range(vx, vx + 5)
+          if 0 <= zz < 65 and 0 <= xx < 65]
+    med = sorted(struct.unpack_from("<h", d, o)[0] for o in at)[len(at) // 2]
+    for o in at:
+        struct.pack_into("<h", d, o, med)
 
 
 def _pad_block(c):
@@ -137,26 +141,11 @@ def _ring_filler(d, off_tiles, c):
     return Counter(per).most_common(1)[0][0]
 
 
-def _anim_desc(d, off_tiles):
-    """(offset lista desc, count) della coda animazioni, o None se non decodificabile."""
-    anim = off_tiles + 131072
-    if anim + 2 > len(d):
-        return None
-    n1 = struct.unpack_from("<h", d, anim)[0]
-    o2 = anim + 2 + max(n1, 0) * 12
-    if not (0 <= n1 < 2000 and o2 + 2 <= len(d)):
-        return None
-    n2 = struct.unpack_from("<H", d, o2)[0]
-    if n2 > 2000 or o2 + 2 + n2 * 16 > len(d):
-        return None
-    return o2, n2
-
-
 def _drop_anim_at(d, off_tiles, tiles):
     """Le voci animazione dei tile dati (acqua, fiori, frecce di un'altra pedana) tolte: sotto una pedana nuova o
     spostata il gioco ridisegnerebbe ogni frame la loro animazione al posto dell'arte della pedana, che cosi' spariva
     dove la pedana copriva acqua o tile animati. Modifica d (bytearray) sul posto."""
-    al = _anim_desc(d, off_tiles)
+    al = tb_padart.anim_desc(d, off_tiles)
     if not al or not tiles:
         return d
     o2, n2 = al
@@ -182,14 +171,8 @@ def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
         so = off_tiles + (sz * 64 + sx) * 28
         do = off_tiles + (dz * 64 + dx) * 28
         d[do:do + 28] = d[so:so + 28]
-    vx, vz = dst_b[0]
-    hs = [struct.unpack_from("<h", d, off_hm + (zz * 65 + xx) * 2)[0]
-          for zz in range(vz, vz + 5) for xx in range(vx, vx + 5)]
-    med = sorted(hs)[len(hs) // 2]
-    for zz in range(vz, vz + 5):
-        for xx in range(vx, vx + 5):
-            struct.pack_into("<h", d, off_hm + (zz * 65 + xx) * 2, med)
-    al = _anim_desc(d, off_tiles)
+    _level_ground(d, off_hm, dst_c)
+    al = tb_padart.anim_desc(d, off_tiles)
     if al:
         o2, n2 = al
         anim = off_tiles + 131072
@@ -241,7 +224,7 @@ def _erase_pad(d, off_tiles, c):
     for x, z in _pad_center(c):
         o = off_tiles + (z * 64 + x) * 28
         d[o:o + 28] = filler
-    al = _anim_desc(d, off_tiles)
+    al = tb_padart.anim_desc(d, off_tiles)
     if al:
         o2, n2 = al
         bset = set(b)
@@ -714,7 +697,7 @@ def apply_edits(entry, edits):
             changed = {i for i in range(4096)
                        if old[i * 28:(i + 1) * 28] != tl[i * 28:(i + 1) * 28]}
             d[off_tiles:off_tiles + len(tl)] = tl
-            al = _anim_desc(d, off_tiles)
+            al = tb_padart.anim_desc(d, off_tiles)
             if al:
                 o2, n2 = al
                 keep = []
@@ -770,9 +753,12 @@ def apply_edits(entry, edits):
         old_size = 2 + old_cnt * 20
         d[o:o + old_size] = new
 
-    # pedane <-> tile dipinti: record spostati = sposta i tile; record eliminati
-    # = tappo d'erba; record NUOVI = copia i tile dalla pedana 1 (posizione
-    # corrente) + clone delle frecce animate
+    # pads <-> their painted picture, one thing (tb_padart.py): a moved pad takes its picture along, one taken away
+    # leaves the local ground, a new one gets a copy with its own animated arrows. What the edit itself changed on the
+    # ground wins: a picture painted over is not carried around, one already at the new place (play area moved to the
+    # middle: the ground went along) stays. Then settle(): no pad without its picture, no picture without its pad.
+    art, bare = tb_padart.source(BIND, dst, entry)
+    was, now = tb_padart.pad_tiles(pld_before), tb_padart.pad_tiles(open(pld_path, "rb").read())
     if "s0" in edits:
         orig = pld_before          # stato PRE-edit del PLD (mod o vanilla)
         ooffs = struct.unpack_from("<17I", orig, 8)
@@ -787,22 +773,33 @@ def apply_edits(entry, edits):
             ox, oz = struct.unpack_from("<2H", orig, oo + 4 + i * 8)
             return (32 + st(ox) / 2, 32 + st(oz) / 2)
 
+        def painted(t):   # a level whose pads' picture is not known: as if it were there
+            return not (art and art.pads) or (t is not None and art.painted(d, t, off_tiles))
+
         recs = edits["s0"]
         moves = []
         for i, r in enumerate(recs[:ocnt]):
             old_c = ocenter(i)
             new_c = (32 + r[0] / 2, 32 + r[1] / 2)
             if abs(old_c[0] - new_c[0]) > 0.01 or abs(old_c[1] - new_c[1]) > 0.01:
-                moves.append((old_c, new_c))
+                if painted(was[i]):
+                    moves.append((old_c, new_c))
+                elif not painted(now[i]):
+                    _level_ground(d, off_hm, new_c)
+        gone = [i for i in range(len(recs), ocnt) if painted(was[i])]
+        src = next((i for i in range(min(ocnt, len(recs))) if painted(was[i]) or painted(now[i])), None)
         _repaint_pads(d, off_hm, off_tiles, moves)
-        for i in range(len(recs), ocnt):
+        for i in gone:
             d = _erase_pad(d, off_tiles, ocenter(i))
-        if len(recs) > ocnt and ocnt > 0:
-            src_c = (32 + recs[0][0] / 2, 32 + recs[0][1] / 2)
-            for r in recs[ocnt:]:
-                d = _clone_pad(d, off_hm, off_tiles, src_c,
-                               (32 + r[0] / 2, 32 + r[1] / 2))
-    # NB zone casse (s3): SOLO DATI, su richiesta dell'utente niente modifiche
+        for r in recs[ocnt:]:
+            new_c = (32 + r[0] / 2, 32 + r[1] / 2)
+            if src is None:
+                _level_ground(d, off_hm, new_c)
+            else:
+                d = _clone_pad(d, off_hm, off_tiles, (32 + recs[src][0] / 2, 32 + recs[src][1] / 2), new_c)
+    if art:
+        tb_padart.settle(d, now, art, bare, was)
+    # NB zone di lancio casse (s3): SOLO DATI, su richiesta dell'utente niente modifiche
     # al PND (né anello dipinto né spianamento) — l'anello vanilla è decorazione
     # e resta dov'è; la zona funziona ovunque la si metta.
     open(pnd_path, "wb").write(d)
@@ -1397,6 +1394,9 @@ class H(BaseHTTPRequestHandler):
             if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
                 return self._json({"err": "unknown level"}, 404)
             try:
+                edit, is_mod = tb_level.level_folder(entry)
+                if is_mod:   # an edit saved before pads and their picture were kept together: put right when opened
+                    tb_padart.settle_folder(BIND, edit, entry)
                 return self._json(tb_level.parse_level(entry))
             except Exception as e:
                 return self._json({"err": str(e)}, 500)

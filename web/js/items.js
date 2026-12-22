@@ -259,8 +259,11 @@ export function duplicateSel() {
     st.zcfgTouched = true;
     store.sel = { k: 'cz', i: st.s3.length - 1 };
   } else if (sel.k === 's0') {
-    const r = st.s0[sel.i].slice(); r[0] = snapOdd((r[0] + 1024) & 0xffff);
-    st.s0.push(r); store.sel = { k: 's0', i: st.s0.length - 1 };
+    // beside it, its painted 4x4 block clear of the first one's and all on the map (moveItem)
+    const it = items().find(o => o.k === 's0' && o.i === sel.i), i = st.s0.length;
+    st.s0.push(st.s0[sel.i].slice());
+    moveItem({ k: 's0', i }, it.x + (it.x + 32 <= 496 ? 32 : -32), it.z);
+    store.sel = { k: 's0', i };
   }
 }
 

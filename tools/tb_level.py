@@ -24,6 +24,7 @@ import struct
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tb_padart  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 RAW = os.path.join(DATA, "dat_estratto/raw")
@@ -189,6 +190,11 @@ def parse_level(entry):
                 # an invisible liquid trap (the save drops the animation)
                 lvl["animWater"] = sorted({struct.unpack_from("<H", d, o2 + 2 + k * 16)[0]
                                            for k in range(n2) if d[o2 + 2 + k * 16 + 2] == 2})
+
+    # what a pad's picture looks like in this level (tb_padart.py): the page shows it on every pad, as a save makes it
+    art, bare = tb_padart.source(BIND, folder, entry)
+    lvl["padArt"] = {"recs": {i: _b64(b"".join(p["recs"])) for i, p in art.pads.items()},
+                     "bare": sorted(bare)} if art and art.pads else None
 
     # ---- PTH (AI walkability): the 128x128 half-tile grid starts at OFFSET 0
     # (no header!); the trailing 32B (112B on 0543) are an unknown footer.
