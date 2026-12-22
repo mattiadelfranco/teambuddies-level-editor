@@ -687,8 +687,8 @@ A battle's or mission's rules: who wins, who loses, what happens meanwhile. DAT 
 0x22f + slot, 54 slots; which slot a map uses for each battle type: `MISSION_SLOTS` in `tools/tb_mission.py`). In a
 `.tbmap` it is `rules/<type>.bin`. Read from the European code (loader ENG `8006FDA8`; every tick ENG `800A6A8C` runs
 the endings GAME `800F0038`, the rules `800ED5D8` and the sensors `800EBEB0`) and checked on the 54 scripts of the
-disc, which `tools/tb_mission.py` reads and writes back byte for byte. **Not tried by changing values in the running
-game**; what is marked *open* was not found.
+disc, which `tools/tb_mission.py` reads and writes back byte for byte. Tried in the running game (European disc, Death Match): endings by a clock
+and by a held zone, a crate dropped by a rule, zones of mode 2 and 3. What is marked *open* was not found.
 
 **Sensors** measure something, **conditions** compare a sensor with a number, **rules** and **endings** act when all
 their conditions hold. A record names another by its place among the records **of its own type**, from 0. Places are
@@ -726,7 +726,7 @@ civilians, 3 only the buddy a player controls), `+0x10` n unit types, `+0x14` n 
 |---|---|
 | 0 | the listed units on the map, or how many of the listed teams have anybody left; nothing listed: a counter of its own |
 | 1 | the same inside its zones |
-| 2 | a zone that changes health by its strength |
+| 2 | a zone that changes health by its strength a second: below 0 it hurts, above 0 it heals |
 | 3 | a zone with its own temperature (strength -80 freezes) |
 | 4 | a zone taken by the team alone in it |
 | 5 | a clock, ms |
@@ -752,6 +752,9 @@ listed objects, and always the listed props, must be **destroyed** first.
 
 A rule takes the object **nearest** its place, however far (ENG `800ABD20`), so moving or deleting an object in the
 editor can change a rule. Type 11 wants the object **at** its place; the code does not check that there is one.
+
+In a Death Match and in Domination the teams get the bases in an order drawn for each battle (ENG `80071078`), so a
+place says nothing about whose base it is.
 
 **Ending**: s8 n conditions, s8 n teams (-1 all), s8 n unlocks, u8 message when lost, u8 kept but its reader is *open*,
 u8 not read, u8 message when won (255 the usual), u8 not read, s32 n missions; then conditions, teams, unlocks, and the

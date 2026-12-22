@@ -240,7 +240,7 @@ export function describe(m, ctx) {
     info.forEach((s, i) => {
       const P = `records.${sensors[i].ri}`;
       if (!s.r.enabled) out.push(`Off until a rule switches it on: ${sensorName(i)}`);
-      if (s.r.mode === 2) out.push(`${zoneOf(s)} changes the health of ${esc(who(s.r))}: strength ${num(P + '.strength', s.r.strength)} <span class="hint">(above 0 it hurts)</span>`);
+      if (s.r.mode === 2) out.push(`${zoneOf(s)} changes the health of ${esc(who(s.r))}: strength ${num(P + '.strength', s.r.strength)} <span class="hint">(health a second: below 0 it hurts, above 0 it heals)</span>`);
       if (s.r.mode === 3) out.push(`${zoneOf(s)} has its own temperature for ${esc(who(s.r))}: ${num(P + '.strength', s.r.strength)} <span class="hint">(-80 freezes)</span>`);
       if (s.r.mode === 6) out.push(`${zoneOf(s)} is the goal of ${esc(teamName(s.r.owner))}`);
     });
