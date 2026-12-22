@@ -1,13 +1,15 @@
 """A plan read from a file, checked before anything is built: whoever wrote it, a person or an AI, gets told in words
 what is wrong. The format is in docs/LEVELGEN.md."""
 from .design import IDEAS
+from .extras import POWERS, TURRETS
 from .kit import WORLDS
 from .objectives import GOALS
 
 KINDS = ("hill", "plateau", "hollow", "patch", "water")
 SHAPES = ("round", "square", "blob", "ring", "way", "polygon", "outline")
 KNOWN = {"name", "goal", "world", "textures", "teams", "symmetry", "seed", "idea", "ground", "rim", "regions", "landmark",
-         "bases", "crates", "points", "about", "pieces", "objects", "furniture", "flowers", "props"}
+         "bases", "crates", "points", "about", "pieces", "objects", "furniture", "flowers", "props",
+         "turrets", "vehicles", "jumps", "powerups", "items"}
 
 
 def _number(v, low, high, what):
@@ -77,6 +79,31 @@ def _things(plan, key, name, kind):
             raise ValueError(f"plan: the turn of {key} {i + 1} must be 0, 1, 2 or 3 quarter turns")
 
 
+def _special(plan):
+    """turrets, vehicles, launch pads, power-ups and items (extras.py)"""
+    _things(plan, "turrets", "turret", str)
+    _things(plan, "vehicles", "vehicle", str)
+    for t in plan.get("turrets", []):
+        if t["turret"] not in TURRETS:
+            raise ValueError(f"plan: there is no turret {t['turret']!r}: one of {', '.join(TURRETS)}")
+    for key in ("jumps", "powerups", "items"):
+        v = plan.get(key, [])
+        if not isinstance(v, list) or len(v) > 12 or not all(isinstance(t, dict) for t in v):
+            raise ValueError(f"plan: {key} must be a list of at most 12")
+    for t in plan.get("jumps", []):
+        _place(t.get("from"), "where a launch pad is (from)")
+        _place(t.get("to"), "where a launch pad throws (to)")
+    for t in plan.get("items", []):
+        _place(t.get("at"), "the place (at) of an item")
+    for t in plan.get("powerups", []):
+        _place(t.get("at"), "the place (at) of a power-up")
+        drops = t.get("drops")
+        if not isinstance(drops, list) or not drops or not all(isinstance(v, str) and v in POWERS for v in drops):
+            raise ValueError(f"plan: drops of a power-up are some of {', '.join(p for p in POWERS if p)}")
+        for k, low in (("every", 15), ("start", 0)):
+            _number(t.get(k, 60), low, 900, f"the {k} of a power-up, seconds,")
+
+
 def check(plan):
     """the plan with what it leaves out filled in; ValueError says what is wrong"""
     if not isinstance(plan, dict):
@@ -105,6 +132,7 @@ def check(plan):
     _places(plan, "points")
     _things(plan, "pieces", "piece", int)
     _things(plan, "objects", "object", str)
+    _special(plan)
     if len(plan["bases"]) * plan["symmetry"] != plan["teams"]:
         raise ValueError(f"plan: {len(plan['bases'])} bases with symmetry {plan['symmetry']} make "
                          f"{len(plan['bases']) * plan['symmetry']} teams, not {plan['teams']}")

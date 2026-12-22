@@ -1,5 +1,6 @@
 """A drawn level as the game's seven files, and the .tbmap package they go in (docs/TBMAP_FORMAT.md)."""
 import json
+import math
 import os
 import struct
 import sys
@@ -13,9 +14,11 @@ import tb_teams  # noqa: E402
 import tb_walls  # noqa: E402
 
 from . import objectives  # noqa: E402
+from .extras import TURRETS  # noqa: E402
 from .canvas import shut  # noqa: E402
 from .level import BLOCKED, draw, one, read, steep, uv_bytes  # noqa: E402
 
+AUTO = {b for _, b in TURRETS.values()}
 PLAIN = bytes.fromhex("80808000") * 4      # the four corners' colours, the same on every tile of every level
 
 
@@ -80,7 +83,9 @@ def pld(canvas, kit, outlines):
     for zone in canvas.zones:
         cells = sorted(r * 128 + c for r, c in zone)
         s[3] += struct.pack(f"<I{len(cells)}H", len(cells), *cells) + b"\0\0" * (len(cells) & 1)
-    s[4] = s[10] = s[13] = s[16] = struct.pack("<I", 0)
+    s[4] = s[13] = s[16] = struct.pack("<I", 0)
+    s[10] = struct.pack("<I", len(canvas.tunnels)) + b"".join(
+        struct.pack("<2H4h", to, flags, *(round(v * 2) for v in (x0, z0)), *(round(v * 2) - 1 for v in (x1, z1))) for to, flags, x0, z0, x1, z1 in canvas.tunnels)
     s[6] = struct.pack("<2H", 0, 1)            # no units of the story
     if canvas.pens:
         s[6], s[16] = objectives.animals(kit, canvas.pens), objectives.route_bytes(canvas.route)
@@ -137,6 +142,10 @@ def package(canvas, kit, path, name, author, ident, description="", goal="deathm
     man = {"format": 2, "id": ident, "version": "1.0.0", "name": name, "author": author, "description": description,
            "base": base_for(kit.world, len(canvas.pads)), "battles": [{"type": goal, "players": len(canvas.pads)}],
            "zones": zone_rows(canvas)}
+    if canvas.timers:
+        man["powerups"] = canvas.timers
+    if any(v >= 0 for v in canvas.items):
+        man["hidden"] = canvas.items
     if kit.entry - 512 != man["base"]:
         man["made_from"] = kit.entry - 512
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -152,8 +161,9 @@ TEAMS = ((40, 80, 255), (230, 30, 30), (20, 160, 20), (240, 220, 0))
 
 
 def preview(canvas, kit, scale=16):
-    """a picture from above: the ground with the bases (team colours), crate zones (pink) and objects (dots)"""
-    from PIL import Image, ImageDraw
+    """a picture from above: the ground with the bases (team colours), crate zones (pink), objects (dots) and special things
+    (letters: T turret, A one that fires by itself, V vehicle, J launch pad and L where it throws, P power-up, I item)"""
+    from PIL import Image, ImageDraw, ImageFont
     d = pnd(canvas, kit)
     at = 12 + len(kit.level.models) * 32 + len(canvas.props) * 20 + 2 + 20 * len(canvas.turrets) + 65 * 65 * 2
     tiles = np.frombuffer(d, np.uint8, 4096 * 28, at).reshape(64, 64, 28)
@@ -172,6 +182,23 @@ def preview(canvas, kit, scale=16):
         name = p.model.lower()
         home = name.startswith("bse")
         dot(p.x, p.z, .5 if home else .3, outline=(0, 0, 0), fill=(255, 60, 0) if home else (255, 255, 255) if "flag" in name else (0, 255, 255))
+    def mark(x, z, letter, fill):
+        dot(x, z, .75, fill=fill, outline=(0, 0, 0), width=max(scale // 12, 1))
+        pen.text((x * scale, z * scale), letter, fill=(0, 0, 0), anchor="mm", font=ImageFont.load_default(scale))
+    for i, (to, flags, x0, z0, x1, z1) in enumerate(canvas.tunnels):
+        if flags >> 8 and to < len(canvas.tunnels):
+            a = canvas.tunnels[to]
+            pen.line([(x0 + x1) / 2 * scale, (z0 + z1) / 2 * scale, (a[2] + a[4]) / 2 * scale, (a[3] + a[5]) / 2 * scale], fill=(255, 150, 0), width=max(scale // 8, 1))
+            mark((a[2] + a[4]) / 2, (a[3] + a[5]) / 2, "L", (255, 210, 130))
+            mark((x0 + x1) / 2, (z0 + z1) / 2, "J", (255, 150, 0))
+    for t in canvas.turrets:
+        a = (t.yaw / 4096) * math.tau
+        pen.line([t.x * scale, t.z * scale, (t.x + 2 * math.sin(a)) * scale, (t.z - 2 * math.cos(a)) * scale], fill=(0, 0, 0), width=max(scale // 5, 1))
+        letter = "V" if t.raw[9] else "A" if t.kind in AUTO else "T"
+        mark(t.x, t.z, letter, {"V": (120, 220, 255), "A": (255, 80, 80), "T": (255, 255, 255)}[letter])
+    for places, letter, fill in ((canvas.powerups, "P", (90, 230, 120)), (canvas.hidden, "I", (230, 160, 255))):
+        for p in places:
+            mark(*p[:2], letter, fill)
     for x, z in canvas.points:
         dot(x, z, 1, outline=(255, 0, 0), width=3)
     return im

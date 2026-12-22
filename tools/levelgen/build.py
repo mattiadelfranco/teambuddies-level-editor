@@ -6,7 +6,7 @@ from collections import Counter
 
 import numpy as np
 
-from . import objectives, shapes
+from . import extras, objectives, shapes
 from .canvas import ALL, FREE, KEPT, PIECE, TAKEN, Canvas, grow, moved, turned, yaw  # noqa: F401
 from .kit import DEEP
 from .pieces import grounds, label
@@ -266,7 +266,7 @@ class Builder:
         if not all(c.fits(piece, *s, gap) for s in spots):
             return False
         before = {k: copy.copy(getattr(c, k)) for k in ("at", "height", "look", "turn", "use", "surface", "props",
-                                                       "turrets", "zones", "hidden", "powerups", "placed")}
+                                                       "turrets", "zones", "hidden", "powerups", "placed", "jumps")}
         before = {k: v.copy() for k, v in before.items()}
         for s in spots:
             if not c.fits(piece, *s, gap):
@@ -280,7 +280,7 @@ class Builder:
         p = piece.piece
         if objectives.belongs(p):
             return False
-        return not piece.piece.edge and not piece.house and not p.zones and not p.turrets \
+        return not piece.piece.edge and not piece.house and not p.zones and not p.turrets and not p.jumps \
             and not any("flag" in q.model.lower() or "goal" in q.model.lower() for q in p.props)
 
     def middle(self):
@@ -474,6 +474,7 @@ class Builder:
             objectives.place_points(self)
         if self.goal != "bombball":                    # no crates fall in the game's own Bomb Ball maps
             self.crates()
+        extras.put(self)
         self.put_objects()
         self.furnish(cover)
         self.flowers(plan.get("flowers", .06))

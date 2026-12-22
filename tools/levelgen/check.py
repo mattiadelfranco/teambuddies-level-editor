@@ -4,6 +4,7 @@ from collections import Counter
 
 import numpy as np
 
+from . import extras
 from .canvas import TAKEN, shut
 from .level import CORNERS, steep
 
@@ -101,7 +102,10 @@ def problems(canvas, now):
             out.append("a base is not on level ground")
     if now["reach"] < .6:
         out.append("much of the map cannot be reached")
-    return out + broken(canvas)
+    for _, flags, x0, z0, x1, z1 in canvas.tunnels:
+        if not np.isfinite(walk[min(int((z0 + z1) / 2), 63), min(int((x0 + x1) / 2), 63)]):
+            out.append("a launch pad cannot be reached, or throws where there is no way back")
+    return out + extras.problems(canvas) + broken(canvas)
 
 
 def broken(canvas):

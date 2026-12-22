@@ -3,7 +3,7 @@ from collections import Counter
 
 import numpy as np
 
-from .level import CORNERS, Hidden, Prop, steep
+from .level import CORNERS, Prop, steep
 from .pieces import label
 
 ALL = tuple((k, f) for f in (False, True) for k in range(4))    # the 8 ways to turn a square: (quarter turns, mirrored)
@@ -97,6 +97,8 @@ class Canvas:
         self.surface = np.zeros((128, 128), np.uint8)
         self._surfaces(np.ones((64, 64), bool))
         self.props, self.turrets, self.zones, self.hidden, self.powerups = [], [], [], [], []
+        self.jumps, self.tunnels = [], []          # the launch pads' pictures; what throws where (extras.py)
+        self.timers, self.items = [], []           # what drops at each of powerups; the toy at each of hidden, or -1
         self.pads, self.finale, self.posts, self.homes = [], [], [], []
         self.pens, self.points, self.route = [], [], []     # of Capture and Domination (objectives.py)
         self.placed = []                       # (piece, row, column, turn), for whoever looks at the result
@@ -228,8 +230,9 @@ class Canvas:
         for zone in p.zones:
             cells = [there(b / 2 + .25, a / 2 + .25) for a, b in zone]
             self.zones.append([(int(z * 2), int(x * 2)) for x, z in cells])
-        self.hidden += [Hidden(*there(x, z), w_) for x, z, w_ in p.hidden]
-        self.powerups += [there(x, z) for x, z in p.powerups]
+        for x0, z0, x1, z1, effect in p.jumps:
+            (a, b_), (e, d) = there(x0, z0), there(x1, z1)
+            self.jumps.append((min(a, e), min(b_, d), max(a, e), max(b_, d), effect))
         self.placed.append((piece, r, c, op))
 
     # ---------------------------------------------------------------- props --
