@@ -16,8 +16,8 @@ SameSite=Strict cookie. TB_EDITOR_TOKEN (the launcher makes one at each start) o
 address. The page's first address has a key instead (?key=, from TB_EDITOR_KEYS_FILE or printed here), good once: the server
 swaps it for the cookie, so the address the browser keeps in its history opens nothing.
 """
-import base64, hmac, json, os, secrets, shutil, struct, subprocess, sys
-from http.server import HTTPServer, BaseHTTPRequestHandler
+import base64, hmac, io, json, os, secrets, shutil, struct, subprocess, sys, threading
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import parse_qsl, urlencode
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1194,6 +1194,7 @@ if not KEYS and not KEYS_FILE and not LEGACY_TOKEN_URL:
     KEYS = [secrets.token_hex(16)]
 FIRST_KEY = KEYS[0] if KEYS else ""
 USED = set()   # the file's keys taken already
+KEY_LOCK = threading.Lock()   # each request has a thread of its own: a key is still good once
 
 
 def file_keys():
@@ -1206,15 +1207,18 @@ def file_keys():
 
 def take_key(given):
     """True once for each key: it is used up"""
-    for k in KEYS:
-        if hmac.compare_digest(given.encode(), k.encode()):
-            KEYS.remove(k)
-            return True
-    for k in file_keys() if KEYS_FILE else []:
-        if k not in USED and hmac.compare_digest(given.encode(), k.encode()):
-            USED.add(k)
-            return True
+    with KEY_LOCK:
+        for k in KEYS:
+            if hmac.compare_digest(given.encode(), k.encode()):
+                KEYS.remove(k)
+                return True
+        for k in file_keys() if KEYS_FILE else []:
+            if k not in USED and hmac.compare_digest(given.encode(), k.encode()):
+                USED.add(k)
+                return True
     return False
+
+
 PORT = 8787
 
 # The launcher's editor (TB_EDITOR_WORK + TB_EDIT_LEVEL): one custom map per server. A page left open from an earlier
@@ -1258,6 +1262,21 @@ def export_to_game(entry, body=None):
                 os.remove(p)
                 r.setdefault("replaced", []).append(f)
     return r
+
+
+# The level's files and the caches made from them are one request's at a time: a page read during a save would see half
+# of it. Only the work holds this lock, never a wait for the browser (H._one_at_a_time).
+WORK_LOCK = threading.Lock()
+
+
+class Server(ThreadingHTTPServer):
+    """A thread per connection. Browsers open spare connections and send nothing on them for a while: with a single
+    thread one of those stopped the server, the next ones filled the queue, and Windows refuses a connection when the
+    queue is full (Linux and macOS let it wait), so the page came up without some of its scripts: black."""
+    daemon_threads = True      # a connection still open doesn't keep the process alive
+    request_queue_size = 128   # connections waiting for accept(); the default is 5
+    # Windows lets two programs share a port with SO_REUSEADDR: the launcher counts on a port taken stopping this one
+    allow_reuse_address = os.name != "nt"
 
 
 class H(BaseHTTPRequestHandler):
@@ -1328,10 +1347,31 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _one_at_a_time(self, work, *args):
+        """runs work with WORK_LOCK; its answer is kept and sent after, so a slow browser holds nobody else"""
+        out, self.wfile = self.wfile, io.BytesIO()
+        try:
+            with WORK_LOCK:
+                work(*args)
+            answer = self.wfile.getvalue()
+        finally:
+            self.wfile = out
+        self.wfile.write(answer)
+
     def do_GET(self):
         if not self._allowed():
             return
         self.path = self.path.split("?", 1)[0]   # ?level=NNNN is the page's own (main.js)
+        if self.path in ("/", "/editor"):
+            return self._file(os.path.join(WEB, "index.html"))
+        if self.path.startswith(("/js/", "/css/")) or self.path == "/editor.css":
+            p = os.path.normpath(os.path.join(WEB, self.path.lstrip("/")))
+            if p.startswith(WEB) and os.path.isfile(p):
+                return self._file(p)
+            return self._json({"err": "not found"}, 404)
+        self._one_at_a_time(self._get_level)
+
+    def _get_level(self):
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
             return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map()})
         if self.path.startswith("/api/tbmap/"):   # the package this level was imported from / exported as ({} none)
@@ -1340,13 +1380,6 @@ class H(BaseHTTPRequestHandler):
                 return self._json({})
             # hasSong: the level's folder has its own music.mp3 (the Export dialog says so)
             return self._json(dict(tb_tbmap.saved_manifest(entry), hasSong=tb_tbmap.has_song(entry)))
-        if self.path in ("/", "/editor"):
-            return self._file(os.path.join(WEB, "index.html"))
-        if self.path.startswith(("/js/", "/css/")) or self.path == "/editor.css":
-            p = os.path.normpath(os.path.join(WEB, self.path.lstrip("/")))
-            if p.startswith(WEB) and os.path.isfile(p):
-                return self._file(p)
-            return self._json({"err": "not found"}, 404)
         if self.path == "/api/levels":
             return self._json(tb_level.list_levels())
         if self.path.startswith("/api/mission/"):
@@ -1424,6 +1457,9 @@ class H(BaseHTTPRequestHandler):
             return
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
+        self._one_at_a_time(self._post, body)
+
+    def _post(self, body):
         try:
             entry = ""
             try:   # the level a request changes: one of the game's, its edit in the data folder
@@ -1488,7 +1524,7 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
-    server = HTTPServer(("127.0.0.1", PORT), H)   # first: a port taken stops here, before the address is printed
+    server = Server(("127.0.0.1", PORT), H)   # first: a port taken stops here, before the address is printed
     if "TB_EDITOR_TOKEN" in os.environ:
         print(f"Editor: http://127.0.0.1:{PORT}/  (the launcher opens it with its key; Ctrl+C to quit)", flush=True)
     else:   # a key good once: the browser keeps a cookie after it
