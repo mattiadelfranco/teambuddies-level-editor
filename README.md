@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/banner.png" width="100%" alt="Team Buddies Online and its Level Editor"></p>
+
 # Team Buddies Level Editor
 
 OFFICIAL DISCORD SERVER: https://discord.gg/wfwM72u8E5
