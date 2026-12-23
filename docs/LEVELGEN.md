@@ -102,6 +102,6 @@ two nearer each team; hills not wider than about 9 tiles; ways at least 4 tiles 
 
 ## Limits
 
-- 2 or 4 teams from the designer. Tried in the PC port with the European disc; not with the USA disc, nor online.
+- 2 or 4 teams from the designer. Tried in the PC port, not online.
 - No tunnels, teleports or story missions.
 - The bank of lava is closed to walkers, as on the game's SPACECITY: the computer's buddies would walk in.

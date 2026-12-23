@@ -88,7 +88,7 @@ that map; the package's level replaces its files while the custom level is picke
 base map's; format 2 can change each of them (below). The sky and the look are the level's own files.
 
 `base` = n is the game's BUDDIES.DAT level entry 512 + n in the level editor's numbering (the European disc,
-SCES-02986; entry 513 + n in the port's own count, 213 + n on the USA disc). The level editor's `--import` puts a
+SCES-02986; entry 513 + n in the port's own count). The level editor's `--import` puts a
 package back as the edit of entry 512 + `base`.
 
 | base | map | base | map |
@@ -202,7 +202,7 @@ How the port does it (`runtime/cdrom.cpp`):
 
 - **battles**: BATTLE SELECT's map table (MNU file 2; per map a list of records: most players, battle type, mission)
   is copied to the port's RAM (`MAPS_TABLE`) with records of the level's own (`maps_table`). The mission of a record
-  picks the script: BUDDIES.DAT entry levels + 46 + mission (European 559 + mission, USA 259 + mission).
+  picks the script: BUDDIES.DAT entry levels + 46 + mission (559 + mission).
 - **crates**: the config bundle (the BIND whose first file is `TOYS.BIN`) is served with every `*_BT_*.BIN` recipe
   (the TOYS row's 25 choices) replaced: `u32 6`, then 6 `u16` pairs.
 - **rules, units**: served in place of the battle's mission script and of the base map's unit stats BIND (the BIND
@@ -220,8 +220,8 @@ of the game changes. Online every player has the same package (its hash), so the
    A package that fails a check above is left out with a line in the log (`cd: custom level ... left out: <why>`).
 2. **BATTLE SELECT** lists them after the game's maps: the first package is file 48, the next 49 and so on. The
    name shows when the game's map-label letters have it (A D E F G H I L M N O P R S T U), else the base map's name.
-3. **When one is picked**, the base map's entry in the game's copy of the BUDDIES.DAT index (in RAM: `0x80043B60` USA,
-   `0x800450E4` European) points at sectors past the end of the disc, and the CD emulation serves the package's BIND
+3. **When one is picked**, the base map's entry in the game's copy of the BUDDIES.DAT index (in RAM:
+   `0x800450E4`) points at sectors past the end of the disc, and the CD emulation serves the package's BIND
    from there. Its pictures go to the renderer. Nothing is written to the disc image.
 4. **The launcher** (Maps page) lists the same folder: name, version, author, base map, battle types, level size,
    pictures; Add from file copies a package in as `<id>.tbmap` (replacing one with the same id), Remove deletes it,
