@@ -2,7 +2,7 @@
 
 # Team Buddies Level Editor
 
-OFFICIAL DISCORD SERVER: https://discord.gg/wfwM72u8E5
+OFFICIAL DISCORD SERVER: https://discord.gg/WtsFn2d9ad
 
 OFFICIAL FACEBOOK PAGE: https://www.facebook.com/teambuddiesonline
 
