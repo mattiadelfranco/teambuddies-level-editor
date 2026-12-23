@@ -166,7 +166,7 @@ function kits(big) {
   const levels = new Map((store.cat.levels || []).map(l => [+l.entry - 512, l.name]));
   const all = [['BATTLE SELECT\'s toys', store.cat.toySets.map(t => [title(t.name), t.pairs])],
     ['Story missions', Object.entries(store.cat.recipes).filter(([m]) => levels.has(+m)).map(([m, r]) => [mapName(+m), r.pairs])]];
-  // one of the story's has a toy the game never finished
+  // two of the story's have a toy the picker doesn't offer: never finished, or a mission's boss
   for (const g of all) g[1] = g[1].filter(([, pairs]) => pairs.every(p => p.every(toyGroup)));
   if (!big) return all;
   const { bigger } = store.cat.toySets.find(t => same(t.pairs, pairsNow(false))) || store.cat.toySets[0];
