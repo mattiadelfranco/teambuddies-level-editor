@@ -25,6 +25,7 @@
 
 <div id="body">
   <nav id="rail" aria-label="What to edit">
+    <button class="nav" data-go="ai" id="nav-ai" hidden><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM19 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>AI</button>
     <button class="nav" data-go="teams"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.5 2.6-5.6 6-5.6s6 2.1 6 5.6M16 5.2a3.2 3.2 0 0 1 0 5.8M17.5 14c2.2.8 3.5 2.6 3.5 5"/></svg>Teams</button>
     <button class="nav" data-go="crates"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 4l16 16M20 4L4 20"/></svg>Crates</button>
     <button class="nav" data-go="things"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-6M12 15c-4 0-6-2.4-6-5.2C6 6 9 3 12 3s6 3 6 6.8C18 12.6 16 15 12 15z"/></svg>Things</button>
@@ -37,6 +38,62 @@
   </nav>
 
   <aside id="panel">
+    <section id="sec-ai" class="sec">
+      <h2>Create with AI</h2>
+      <p class="lead">Say what map you want, or let the AI surprise you. It invents one, looks at it, corrects it and puts it here.</p>
+      <div id="ai-ways" class="box" hidden>
+        <h3>Choose how, once</h3>
+        <p class="hint">With a Claude API key you talk to the AI here. You pay Anthropic for what you use.</p>
+        <form id="ai-keyform" class="line" autocomplete="off">
+          <input id="ai-key" type="password" placeholder="sk-ant-…" aria-label="Claude API key" autocomplete="off" spellcheck="false">
+          <button class="pill main">Use this key</button>
+        </form>
+        <p class="hint">Get one at <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. It stays on this computer.</p>
+        <p class="hint">Do you have the Claude app, or another AI app? <button type="button" class="link" id="ai-toapps">Connect it</button> and ask there: no key needed.</p>
+      </div>
+      <div id="ai-talk" role="log" aria-live="polite"></div>
+      <form id="ai-form">
+        <textarea id="ai-text" rows="3" maxlength="4000" aria-label="What map do you want?"></textarea>
+        <div class="line">
+          <button id="ai-send" class="pill main">Create</button>
+          <button id="ai-any" type="button" class="pill">Surprise me</button>
+          <button id="ai-stop" type="button" class="pill danger" hidden>Stop</button>
+          <span class="grow"></span>
+          <button id="ai-undo" type="button" class="link" hidden>Bring back the map before</button>
+        </div>
+      </form>
+      <div class="box">
+        <h3>What to put on the map</h3>
+        <div id="ai-special" class="picks"></div>
+        <p class="hint">Launch pads: not in the park and temple worlds. Items on the ground: only in Bomb Ball.</p>
+      </div>
+      <details id="ai-random">
+        <summary>Random map, without AI</summary>
+        <p class="hint">Free and at once: put together by chance with fixed rules, so the maps look alike more than the AI's.</p>
+        <div class="field"><label for="ai-world">World</label><select id="ai-world"><option value="">Any</option><option value="park">Park</option><option value="farm">Farm</option><option value="desert">Desert</option><option value="woods">Woods</option><option value="snow">Snow</option><option value="jungle">Jungle</option><option value="temple">Temple</option><option value="space">Space</option></select></div>
+        <div class="field"><label for="ai-goal">Battle</label><select id="ai-goal"><option value="deathmatch">Death Match</option><option value="domination">Domination</option><option value="capture">Capture</option><option value="bombball">Bomb Ball</option></select></div>
+        <button id="ai-roll" class="pill">Make a random map</button>
+      </details>
+      <details id="ai-apps">
+        <summary>Use the Claude app or another AI app</summary>
+        <p class="hint">The app designs the map with this editor's tools. While the editor is open the map appears here; otherwise it goes to the launcher's Maps page.</p>
+        <div id="ai-claude"></div>
+        <details>
+          <summary>Claude Code and other apps</summary>
+          <p class="hint">Claude Code: run this in a terminal.</p>
+          <textarea id="ai-line" rows="3" readonly aria-label="Command for Claude Code"></textarea>
+          <p class="hint">Any other app that takes MCP servers: add this to its settings.</p>
+          <textarea id="ai-json" rows="6" readonly aria-label="MCP settings"></textarea>
+        </details>
+      </details>
+      <details id="ai-settings" hidden>
+        <summary>Key and model</summary>
+        <div class="field"><label for="ai-model">Model</label><select id="ai-model"></select></div>
+        <div class="field"><label>API key</label><span id="ai-end"></span> <button id="ai-forget" class="link">Remove</button></div>
+        <p class="hint">What you write and pictures of the maps, made with the game's own art, go to Anthropic. If the chosen model declines a request, another Claude model may answer it.</p>
+      </details>
+    </section>
+
     <section id="sec-teams" class="sec">
       <h2>Teams</h2>
       <p class="lead">Where each team starts and stacks its crates.</p>

@@ -32,6 +32,7 @@ export const api = {
   tbmap: entry => j('/api/tbmap/' + entry),
   config: () => j('/api/config'),
   build: () => j('/api/build', { method: 'POST', body: '{}' }),
+  ai: (what, body) => j('/api/ai/' + what, body && { method: 'POST', body: JSON.stringify(body) }),
   exportTbmap: opts => j('/api/export_tbmap', { method: 'POST', body: JSON.stringify(withSession(opts)) }),
 };
 

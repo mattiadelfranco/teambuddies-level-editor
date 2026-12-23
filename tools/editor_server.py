@@ -31,6 +31,9 @@ import tb_tbmap
 import tb_toys
 import tb_teams
 import tb_walls
+import tb_ai
+import tb_aichat
+import tb_aidesk
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1386,6 +1389,9 @@ def export_to_game(entry, body=None):
 WORK_LOCK = threading.Lock()
 
 
+AI = tb_aidesk.Desk(sys.modules[__name__])   # the maps an AI makes (docs/AI.md)
+
+
 class Server(ThreadingHTTPServer):
     """A thread per connection. Browsers open spare connections and send nothing on them for a while: with a single
     thread one of those stopped the server, the next ones filled the queue, and Windows refuses a connection when the
@@ -1422,6 +1428,10 @@ class H(BaseHTTPRequestHandler):
             self._refuse("another site")
             return False
         path, _, query = self.path.partition("?")
+        given = self.headers.get("X-TB-AI")   # tb_mcp.py, the AI apps' way in: two requests, never from a page
+        if given is not None and origin is None and path in ("/api/ai/open", "/api/ai/put"):
+            if hmac.compare_digest(given.encode(), AI.key.encode()):
+                return True
         args = parse_qsl(query, keep_blank_values=True)
         name = "token" if LEGACY_TOKEN_URL else "key"
         given = next((v for k, v in args if k == name), None)
@@ -1486,7 +1496,24 @@ class H(BaseHTTPRequestHandler):
             if p.startswith(WEB) and os.path.isfile(p):
                 return self._file(p)
             return self._json({"err": "not found"}, 404)
+        if self.path.startswith("/api/ai/"):   # takes WORK_LOCK itself when it touches the map: a drawing is long
+            return self._ai(AI.get, dict(parse_qsl(self.query)))
         self._one_at_a_time(self._get_level)
+
+    def _ai(self, work, arg):
+        try:
+            r = work(self.path[len("/api/ai/"):], arg)
+        except (tb_ai.Problem, tb_aichat.Refused, ValueError) as e:
+            return self._json({"ok": False, "err": str(e)}, 400)
+        except Exception as e:
+            return self._json({"ok": False, "err": f"{type(e).__name__}: {e}"}, 500)
+        if not isinstance(r, bytes):
+            return self._json(r)
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(r)))
+        self.end_headers()
+        self.wfile.write(r)
 
     def _get_level(self):
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
@@ -1593,6 +1620,8 @@ class H(BaseHTTPRequestHandler):
             return
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
+        if self.path.startswith("/api/ai/"):
+            return self._ai(AI.post, body)
         self._one_at_a_time(self._post, body)
 
     def _post(self, body):
@@ -1682,6 +1711,7 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
     server = Server(("127.0.0.1", PORT), H)   # first: a port taken stops here, before the address is printed
+    AI.announce(PORT)
     if "TB_EDITOR_TOKEN" in os.environ:
         print(f"Editor: http://127.0.0.1:{PORT}/  (the launcher opens it with its key; Ctrl+C to quit)", flush=True)
     else:   # a key good once: the browser keeps a cookie after it

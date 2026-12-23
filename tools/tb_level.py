@@ -401,6 +401,18 @@ S6_NAMES = [
     "Capture Sheep", "Capture Dog"]
 
 
+def toy_names():
+    """{toy: its English name} (DAT entry 0015: string i + 1 = toy i)"""
+    toys = {}
+    tp = os.path.join(RAW, "0015.bin")
+    if os.path.exists(tp):
+        lines = [l for l in open(tp, "rb").read().decode("latin-1").splitlines()
+                 if l.strip()]
+        for i, line in enumerate(lines[1:181]):
+            toys[i] = re.sub(r"^_C", "", line).strip()
+    return toys
+
+
 def catalogs():
     out = {"levels": list_levels(), "s6Names": S6_NAMES}
 
@@ -446,15 +458,7 @@ def catalogs():
     s6m[60] = s6m.get(32, 1036)
     out["s6Models"] = s6m
 
-    # toy names (DAT entry 0015 = English): string i+1 = toy i
-    toys = {}
-    tp = os.path.join(RAW, "0015.bin")
-    if os.path.exists(tp):
-        lines = [l for l in open(tp, "rb").read().decode("latin-1").splitlines()
-                 if l.strip()]
-        for i, line in enumerate(lines[1:181]):
-            toys[i] = re.sub(r"^_C", "", line).strip()
-    out["toyNames"] = toys
+    out["toyNames"] = toys = toy_names()
     names = vehicle_toys(toy_table)
     out["staticVehicles"] = {i: toys.get(names.get(v), f"vehicle {v}") for i, v in placed.items()}
 
