@@ -5,6 +5,7 @@
 import { api, cfg } from './api.js';
 import { store } from './store.js';
 import { toyPicture } from './itempicker.js';
+import { drawPad } from './recipes.js';
 import * as INFO from './mapinfo.js';
 
 const $ = id => document.getElementById(id);
@@ -21,6 +22,7 @@ const SPECIAL = [
   ['vehicles', 'Vehicles', () => toyPicture(toyNamed('medium tank'))],
   ['jumps', 'Launch pads', () => { const b = el('span', 'toy-pic'); b.innerHTML = PAD; return b; }, 'not in Park, Temple'],
   ['powerups', 'Power-ups', () => toyPicture(toyNamed('shield'))], ['items', 'Items on the ground', () => toyPicture(toyNamed('bazooka')), 'only Bomb Ball'],
+  ['bigpads', '3 × 3 pads', () => { const b = el('span', 'toy-pic'); b.append(drawPad(3)); return b; }, 'European disc'],
 ];
 function count() {
   const n = SPECIAL.filter(([k]) => state.special[k]).length;

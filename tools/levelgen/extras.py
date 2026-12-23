@@ -18,7 +18,9 @@ from .level import Hidden, Turret, read  # noqa: E402
 # what the player may ask for or do without, by the plan's key and, for turrets, how they fire
 KINDS = {"manual": "turrets a buddy climbs on to fire", "auto": "turrets that fire by themselves", "vehicles": "vehicles waiting on the map",
          "jumps": "launch pads that throw a buddy to another place", "powerups": "power-ups that drop from time to time",
-         "items": "weapons and power-ups lying about when a Bomb Ball match starts"}
+         "items": "weapons and power-ups lying about when a Bomb Ball match starts",
+         "bigpads": "pads of 3 x 3 crates for every team, which build six bigger piles too"}
+ASKED = {"bigpads"}  # only on a map when asked for: the others are, unless told otherwise
 # name: the extra list's type, fired by a buddy and by itself (docs/FORMATS.md, "Static objects")
 TURRETS = {"cannon": (113, 115), "gatling": (116, 117), "homing": (133, 121), "flame": (122, 123), "ice": (124, 125),
            "laser": (126, 127), "fourpack": (128, 129), "deathray": (131, 132)}
@@ -314,7 +316,7 @@ def got(canvas):
     """which of KINDS were really put on a map"""
     fires = {k: ("manual", "auto")[a] for pair in TURRETS.values() for a, k in enumerate(pair)}
     out = {"vehicles" if t.raw[9] else fires.get(t.kind, "vehicles") for t in canvas.turrets}
-    return out | {k for k, on in (("jumps", canvas.tunnels), ("powerups", canvas.powerups), ("items", canvas.hidden)) if on}
+    return out | {k for k, on in (("jumps", canvas.tunnels), ("powerups", canvas.powerups), ("items", canvas.hidden), ("bigpads", canvas.pad == 3)) if on}
 
 
 def able(kit, goal):
@@ -322,8 +324,7 @@ def able(kit, goal):
     out = set(KINDS)
     if not launch_pads(kit):
         out.discard("jumps")
-    if goal != "bombball":
-        out.discard("items")
+    out.discard("items" if goal != "bombball" else "bigpads")
     return out
 
 
@@ -335,7 +336,7 @@ def random_ones(rng, kit, plan, want):
     def ring(low, high, lean=0.0):
         r = float(rng.uniform(low, high))
         return [round(32 + r * math.cos(turn + lean)), round(32 + r * math.sin(turn + lean))]
-    out = {}
+    out = {"pads": 3} if "bigpads" in want else {}
     if "manual" in want:
         out["turrets"] = [{"turret": str(rng.choice(mine)), "at": ring(8, 15)}]
     if "auto" in want:

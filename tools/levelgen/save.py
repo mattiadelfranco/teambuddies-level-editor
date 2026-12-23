@@ -10,6 +10,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tb_padart  # noqa: E402
+import tb_toys  # noqa: E402
 import tb_walls  # noqa: E402
 from tb_paths import DATA  # noqa: E402
 
@@ -74,10 +75,12 @@ def pld(canvas, kit, outlines):
         return struct.pack("<I", len(places)) + b"".join(
             struct.pack("<4h", _w(p[0]), 0, _w(p[1]), p[2] if len(p) > 2 else 0) for p in places)
     s = list(kit.level.sec)
-    # a pad's record is its picture's middle, half a tile up and to the left (level.py reads it the same way)
+    # a pad's record is its picture's middle, half a tile up and to the left (level.py reads it the same way), three
+    # quarters for a pad of 3 x 3 crates
+    corner = canvas.pad / 4
     pads = kit.level.sec[0][8:12] if len(kit.level.sec[0]) >= 12 else struct.pack("<2h", 0, 0)
     s[0] = struct.pack("<I", len(canvas.pads)) + b"".join(
-        struct.pack("<2h", _w(x - .5), _w(z - .5)) + pads for x, z in canvas.pads)
+        struct.pack("<2h", _w(x - corner), _w(z - corner)) + pads for x, z in canvas.pads)
     s[1], s[2] = points(canvas.finale), points(canvas.hidden)
     s[3] = struct.pack("<I", len(canvas.zones))
     for zone in canvas.zones:
@@ -108,10 +111,13 @@ def files(canvas, kit):
     cl2, outlines, _ = tb_walls.walls_build(walk.tobytes(), seeds, tb_walls.heights_ram(canvas.height.ravel().tolist()))
     place = pld(canvas, kit, outlines)
     ground = pnd(canvas, kit)
-    tb_padart.settle_pads(ground, place, tb_padart.PadArt(lv.pnd, lv.pld))
+    art, atlas = tb_padart.PadArt(lv.pnd, lv.pld), bytearray(read(one(lv.folder, ".TIM")))
+    if canvas.pad == 3:
+        tb_padart.enlarge(art, atlas, ground, True)
+    tb_padart.settle_pads(ground, place, art)
     path = one(lv.folder, ".PTH")
     n = lv.name
-    return {n + ".TIM": read(one(lv.folder, ".TIM")), "TIM.BND": read(os.path.join(lv.folder, "TIM.BND")),
+    return {n + ".TIM": bytes(atlas), "TIM.BND": read(os.path.join(lv.folder, "TIM.BND")),
             "MDL.BND": read(os.path.join(lv.folder, "MDL.BND")), n + ".PLD": place, n + ".PND": bytes(ground),
             n + ".CL2": cl2, n + ".PTH": walk.tobytes() + read(path)[128 * 128:]}
 
@@ -145,10 +151,29 @@ def base_for(world, teams):
     return next((n for n in maps if room(n) >= teams), world.base)
 
 
+TOYS_OF = {"woods": ("WOOD", "FOREST"), "snow": ("SNOW", "ICE")}      # words of the names of a world's sets of toys
+
+
+def recipes(canvas, kit, base):
+    """what the 12 piles of pads of 3 x 3 crates build: the world's own set of toys and, for the bigger piles, others of
+    the game's; no vehicle among those when a battle would have more than its 8"""
+    sets, toys = tb_toys.battle_sets(kit.data), tb_toys.catalog(kit.data)
+    words = TOYS_OF.get(kit.world.name, (kit.world.name.upper(),))
+    n = next((i for i, s in enumerate(sets) if any(w in s["name"].upper() for w in words)), 0)
+    small, more = sets[n]["pairs"], tb_toys.bigger_piles(sets, toys)[n]
+    with open(os.path.join(kit.data, "0955", "LEVELS.BIN"), "rb") as f:
+        own = struct.unpack_from("<2H", f.read(), 4 + base * 0x80 + 0x7c)
+    built = [t for p in small + more[:6] for t in p] + [t for t in own if t < len(toys)]
+    vehicles = sum(toys[t]["vehicle"] for t in built) + len({(t.kind, t.raw[9]) for t in canvas.turrets})
+    return small + more[:5] + [more[5] if vehicles <= 8 else more[6]]
+
+
 def package(canvas, kit, path, name, author, ident, description="", goal="deathmatch"):
     man = {"format": 2, "id": ident, "version": "1.0.0", "name": name, "author": author, "description": description,
            "base": base_for(kit.world, len(canvas.pads)), "battles": [{"type": goal, "players": len(canvas.pads)}],
            "zones": zone_rows(canvas)}
+    if canvas.pad == 3:
+        man["pad_size"], man["crates"] = 3, recipes(canvas, kit, man["base"])
     if canvas.timers:
         man["powerups"] = canvas.timers
     if any(v >= 0 for v in canvas.items):
@@ -184,7 +209,8 @@ def preview(canvas, kit, scale=16):
         z2, x2 = (np.max(zone, 0) + 1) * scale / 2
         pen.rectangle([x, z, x2, z2], outline=(255, 0, 255), width=2)
     for i, (x, z) in enumerate(canvas.pads):
-        pen.rectangle([(x - 1) * scale, (z - 1) * scale, (x + 1) * scale, (z + 1) * scale], fill=TEAMS[i % 4], outline=(255, 255, 255))
+        half = canvas.pad / 2
+        pen.rectangle([(x - half) * scale, (z - half) * scale, (x + half) * scale, (z + half) * scale], fill=TEAMS[i % 4], outline=(255, 255, 255))
     for p in canvas.props:
         name = p.model.lower()
         home = name.startswith("bse")

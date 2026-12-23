@@ -224,7 +224,7 @@ def settle(d, pads, art, bare_ok=(), was=(), keep=()):
         return False
     off = tiles_offset(d)
     here = {t for t in pads if t is not None}
-    own = {t + q for t in here for q in art.span} | set(keep)
+    own = {t + q for t in here for q in art.span}
     before = bytes(d)
     # a picture with no pad (left by a copy, or by a pad taken away)
     gone = set()
@@ -232,6 +232,7 @@ def settle(d, pads, art, bare_ok=(), was=(), keep=()):
         cells = {t + q for q in art.span}
         if t % 64 <= 64 - art.size and not cells & (own | gone) and art.painted(d, t, off):
             fill = _ground(d, off, t)
+            cells -= set(keep)
             for c in cells:
                 d[off + c * REC:off + (c + 1) * REC] = fill
             gone |= cells

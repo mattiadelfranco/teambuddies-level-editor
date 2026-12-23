@@ -94,7 +94,7 @@ function chooseSize(size) {
 }
 
 // a pad from above, with its squares and the arrows around them
-function drawPad(n) {
+export function drawPad(n) {
   const c = document.createElement('canvas'), x = c.getContext('2d'), S = 11, half = n * S / 2;
   c.width = c.height = 128;
   c.className = 'rc-pad';
@@ -190,6 +190,7 @@ export function render() {
   shown = now;
   tab.replaceChildren(div('rc-label', 'Pads, for every team'), sizeChoice());
   if (big) tab.append(div('hint', `3 × 3 pads work in the PC game with the European disc${cfg.port ? '' : ', not in an ISO'}.`));
+  if (big && store.lvl.padArt && !store.lvl.padArt.room) tab.append(div('rc-warn', '⚠ The textures of this map have no room left for the picture of a 3 × 3 pad: the pads would work, but nobody would see them in the game.'));
   tab.append(div('rc-label', 'Toys'));
   const seg = div('seg');
   for (const [label, on, set, tip] of [

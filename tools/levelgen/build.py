@@ -119,12 +119,12 @@ class Builder:
         return bool((h == h[0, 0]).all() and (m == m[0, 0]).all() and (c.use[r0:r1, c0:c1] == FREE).all()
                     and not self.wet(int(m[0, 0])))
 
-    def near(self, x, z, r, reach=8, away=(), step=1):
-        """the nearest place to (x, z), a tile corner, with level ground around it"""
+    def near(self, x, z, r, reach=8, away=(), step=1, half=0):
+        """the nearest place to (x, z), a tile corner (half .5: a tile's middle), with level ground around it"""
         best = None
         for dz in np.arange(-reach, reach + 1, step):
             for dx in np.arange(-reach, reach + 1, step):
-                a, b = round(x) + dx, round(z) + dz
+                a, b = round(x - half) + half + dx, round(z - half) + half + dz
                 d = math.hypot(dx, dz)
                 if (best is None or d < best[0]) and d <= reach and all(math.hypot(a - p, b - q) > n for p, q, n in away) \
                         and self.flat(a, b, r):
@@ -142,13 +142,15 @@ class Builder:
         c = self.canvas
         want = self.plan["bases"]
         teams = self.plan.get("teams", len(want) * self.folds)
+        c.pad = self.plan.get("pads", 2)
+        big = (c.pad - 2) / 2                            # a pad of 3 x 3 crates has its middle on a tile's
         for x, z in want:
-            spot = self.near(x, z, 3)
+            spot = self.near(x, z, 3, half=big)
             if not spot:
                 raise Failed(f"no level ground for a base near {x}, {z}")
             for p in self.orbit(*spot):
                 c.pads.append(p)
-                self.keep(*p, 3.2)
+                self.keep(*p, 3.2 + big)
         if len(c.pads) != teams:
             raise Failed(f"{len(c.pads)} bases for {teams} teams")
         if self.goal == "capture":                       # the largest thing first
@@ -201,7 +203,7 @@ class Builder:
                         fx = (x * .35 + hx * .65) + d * math.cos(side + lean) * s
                         fz = (z * .35 + hz * .65) + d * math.sin(side + lean) * s
                         fx, fz = math.floor(fx) + .5, math.floor(fz) + .5
-                        if flag is None and self.level_tile(fx, fz) and math.hypot(fx - x, fz - z) > 2.8 and math.hypot(fx - hx, fz - hz) > 2:
+                        if flag is None and self.level_tile(fx, fz) and math.hypot(fx - x, fz - z) > 2.3 + c.pad / 4 and math.hypot(fx - hx, fz - hz) > 2:
                             flag = fx, fz
             if flag is None:
                 continue
@@ -229,7 +231,7 @@ class Builder:
     def crates(self):
         """where the crates fall: squares of 2 x 2 tiles, level and clear"""
         c = self.canvas
-        away = [(x, z, 4.4) for x, z in c.pads] + [(x, z, 5) for x, z in c.points]
+        away = [(x, z, 3.4 + c.pad / 2) for x, z in c.pads] + [(x, z, 5) for x, z in c.points]
         for x, z in self.plan.get("crates", []):
             middle = self.folds > 1 and abs(x - 32) + abs(z - 32) < 1
             spot = self.near(x, z, 1, 6, away)
