@@ -99,6 +99,23 @@ function loose(tl, base, cur, acts) {
   return { fills, pads };
 }
 
+// what is under the pads' pictures painted in the level's tiles: tile -> its ground's record. A copy of the ground takes
+// that: a picture goes nowhere without its pad, and turned it would not even be known as one
+export function groundUnderPads() {
+  const out = new Map(), tl = store.ed.tiles;
+  if (!padArt()) return out;
+  const put = (t, q) => {
+    const under = (store.lvl.padUnder || {})[t], off = under ? 0 : ringFillerOff(tl, t % 64 + 0.5, (t >> 6) + 0.5);
+    out.set(t + q, under ? b64u8(under) : tl.slice(off, off + 28));
+  };
+  for (let t = 0; t < 63 * 64; t++) if (t % 64 < 63 && painted(tl, t)) for (const q of QUAD) put(t, q);
+  for (const p of store.lvl.s0) {                 // one painted over in part
+    const t = squareOf([ct(p[0]), ct(p[1])]);
+    if (t >= 0) QUAD.forEach((q, k) => { if (looksLike(tl, t + q, k)) put(t, q); });
+  }
+  return out;
+}
+
 // recompute the overlay; returns true if the ground canvas changed
 export function update(force) {
   if (!store.ed || !store.lvl) return false;

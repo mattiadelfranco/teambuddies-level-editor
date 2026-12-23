@@ -27,7 +27,7 @@ const TOOLS = [
     { id: 'shade', tool: 'tiles', label: 'Darken', how: 'Drag on the map to make it darker. Hold Alt for lighter.', body: 'M12 3.5a8.5 8.5 0 0 1 0 17z', icon: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 3.5v17' }]],
   ['Copy', [
     { id: 'copy', tool: 'tiles', label: 'Copy an area', how: 'Drag a rectangle around the part to copy, ground shape included.', body: 'M9 9h11.5v11.5H9z', icon: 'M9 9h11.5v11.5H9zM5.5 15H3.5V3.5H15v2' },
-    { id: 'paste', tool: 'tiles', label: 'Paste', how: 'Click where the copy goes, as many times as you like.', body: 'M8.5 11h7v6h-7z', icon: 'M8.5 5H5v15.5h14V5h-3.5M8.5 3h7v4h-7z' },
+    { id: 'paste', tool: 'tiles', label: 'Paste', how: 'Click where the copy goes, as many times as you like. R turns it.', body: 'M8.5 11h7v6h-7z', icon: 'M8.5 5H5v15.5h14V5h-3.5M8.5 3h7v4h-7z' },
     { id: 'clone', tool: 'tiles', label: 'Copy as you paint', how: 'Click a place, then drag somewhere else: its tiles are copied there.', body: 'M12.5 12.5h8v8h-8z', icon: 'M3.5 3.5h8v8h-8zM12.5 12.5h8v8h-8zM7.5 14.5V18H10M8.5 16.5L10 18l-1.5 1.5' }]],
 ];
 const ALL = TOOLS.flatMap(([, list]) => list);
@@ -65,6 +65,7 @@ export function menu(wx, wz) {
   const now = inHand(), stamp = now === 'paint' || now === 'fill', out = [], tool = id => ({ label: ALL.find(t => t.id === id).label, run: () => take(id) });
   if (now !== 'move') out.push({ label: now === 'paste' ? 'Stop pasting' : 'Put the tool down', run: () => take('move') });
   if (stamp) out.push({ label: 'Turn the tile', run: rotStamp }, { label: 'Flip the tile', run: mirStamp });
+  if (now === 'paste') out.push({ label: 'Turn the copy', run: turn });
   if (out.length) out.push('-');
   if (TL.T.clip) out.push({ label: 'Paste here', run: () => { take('paste'); TL.pasteRegion(wx / 8, wz / 8); } });
   out.push({ label: 'Paint with this tile', run: () => { TL.readTile(wx / 8, wz / 8); take('paint'); } });
@@ -99,7 +100,8 @@ export function render() {
   $('gb-stamp').hidden = pick;
   $('tl-sizerow').hidden = pick || !(m === 'paint' || m === 'shade' || m === 'clone');
   $('tl-again').hidden = m !== 'clone' || !TL.T.cloneSrc;
-  $('tl-relrow').hidden = m !== 'paste';
+  $('tl-relrow').hidden = $('tl-turnrow').hidden = m !== 'paste';
+  $('tl-turned').textContent = TL.T.clip && TL.T.clip.turns ? `Turned ${TL.T.clip.turns * 90}°` : 'Not turned';
   if (!$('gb-card').hidden && held) beside(held);
   $('ly-hm').checked = store.view.layers.hm;
   $('ai-tools').hidden = t !== 'ai';
@@ -116,6 +118,14 @@ function beside(b) {
 // ---- palette ----
 const ACROSS = 8;      // tiles in a row: the atlas has them in sixteens, too small to tell apart here
 function rotStamp() { TL.T.stamp.orient = (TL.T.stamp.orient & 4) | ((TL.T.stamp.orient + 1) & 3); store.emit('stamp'); }
+// what is in hand, a quarter turn on: the copy to paste, or the tile to paint with
+export function turn() {
+  const now = inHand();
+  if (now === 'paint' || now === 'fill') rotStamp();
+  if (now !== 'paste' || !TL.T.clip) return;
+  TL.T.clip = TL.turnedCopy(TL.T.clip);
+  store.emit('stamp');
+}
 function mirStamp() { TL.T.stamp.orient ^= 4; store.emit('stamp'); }
 
 export function drawPalette() {
@@ -182,6 +192,7 @@ function initPalette() {
   };
   $('pl-rot').onclick = rotStamp;
   $('pl-mir').onclick = mirStamp;
+  $('tl-turn').onclick = turn;
   $('tl-size').oninput = e => { TL.T.size = +e.target.value; $('tl-sizev').textContent = e.target.value; };
   $('tl-rel').onchange = e => { TL.T.rel = e.target.checked; };
   $('tl-again').onclick = () => { TL.T.cloneSrc = null; store.emit('stamp'); };
