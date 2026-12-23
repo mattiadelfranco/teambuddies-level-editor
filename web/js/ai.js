@@ -115,8 +115,8 @@ async function apps() {
     apps();
   };
   $('ai-claude').replaceChildren(...(s.connected ? [
-    el('p', 'ai-ok', 'The Claude app is connected.'),
-    el('p', 'hint', 'Quit Claude completely and open it again, once. Then ask it: “Create a Team Buddies map”.'),
+    el('p', 'ai-ok', 'Added to the Claude app.'),
+    el('p', 'hint', 'Claude sees it only after a restart: quit it completely (⌘Q on a Mac, closing the window is not enough) and open it again, once. Then ask in a new chat: “Create a Team Buddies map”.'),
   ] : s.claude ? [b] : [el('p', 'hint', 'The Claude app is not on this computer. Get it from claude.com/download, open it once, then come back here.')]));
 }
 
