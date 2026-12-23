@@ -55,6 +55,14 @@ class ShapesTest(unittest.TestCase):
         self.assertTrue(wall[19].all() and not wall[18].any() and not wall[20].any())
         self.assertTrue(wall[39:43, 39:43].all() and not wall[38, 38:44].any())
 
+    def test_lava_is_open_with_a_line_round_it(self):
+        h, s = np.zeros((65, 65), int), np.zeros((128, 128), np.uint8)
+        h[20:, :] = 24
+        s[80:88, 80:88] = 4
+        walk, cl2, outlines = save.ways(h, s, [(32, 50)])
+        self.assertTrue((walk[80:88, 80:88] == 4).all() and (walk[38:40] == 0x10).all())
+        self.assertEqual([struct.unpack_from("<I", b)[0] for b in (cl2, outlines)], [2, 2])      # the cliff's and the lava's
+
 
 class PlansTest(unittest.TestCase):
     def test_fills_in(self):

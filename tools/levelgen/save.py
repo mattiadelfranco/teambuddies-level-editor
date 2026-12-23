@@ -16,7 +16,6 @@ from tb_paths import DATA  # noqa: E402
 
 from . import objectives  # noqa: E402
 from .extras import TURRETS  # noqa: E402
-from .canvas import shut  # noqa: E402
 from .level import BLOCKED, draw, one, read, steep, uv_bytes  # noqa: E402
 
 AUTO = {b for _, b in TURRETS.values()}
@@ -102,13 +101,19 @@ def pld(canvas, kit, outlines):
     return kit.level.pld[:8] + struct.pack("<17I", *table) + b"".join(s)
 
 
+def ways(height, surface, pads):
+    """(the .PTH's cells, the .CL2, PLD block 7). Only the slopes are no-go: on a no-go cell lava burns nobody. The lines
+    round the lava turn the computer's units away"""
+    walk = (np.repeat(np.repeat(steep(height), 2, 0), 2, 1) * BLOCKED | surface & 15).astype(np.uint8)
+    seeds = [(int(x * 2), int(z * 2)) for x, z in pads]
+    cl2, outlines, _ = tb_walls.walls_build(walk.tobytes(), seeds, tb_walls.heights_ram(height.ravel().tolist()))
+    return (walk, *tb_walls.with_lines(cl2, outlines, tb_walls.burning_lines(walk.tobytes())))
+
+
 def files(canvas, kit):
     """{the seven files' names: bytes}, in the game's order"""
     lv = kit.level
-    walk = shut(canvas.height, canvas.surface) * BLOCKED | canvas.surface & 15
-    walk = walk.astype(np.uint8)
-    seeds = [(int(x * 2), int(z * 2)) for x, z in canvas.pads]
-    cl2, outlines, _ = tb_walls.walls_build(walk.tobytes(), seeds, tb_walls.heights_ram(canvas.height.ravel().tolist()))
+    walk, cl2, outlines = ways(canvas.height, canvas.surface, canvas.pads)
     place = pld(canvas, kit, outlines)
     ground = pnd(canvas, kit)
     art, atlas = tb_padart.PadArt(lv.pnd, lv.pld), bytearray(read(one(lv.folder, ".TIM")))

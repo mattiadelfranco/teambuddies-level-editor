@@ -104,5 +104,5 @@ two nearer each team; hills not wider than about 9 tiles; ways at least 4 tiles 
 
 - 2 or 4 teams from the designer. Tried in the PC port with the European disc; not with the USA disc, nor online.
 - No tunnels, teleports or story missions.
-- Lava and its bank are closed to the computer (no-go cells, with lines round them), which the game's own levels do not do.
-  The game takes no-go lava for plain ground, so it burns nobody.
+- Lava burns who walks in. The way to every base and crate zone goes round it, and the computer's units walk round it too
+  (docs/FORMATS.md, "Lines round painted lava").
