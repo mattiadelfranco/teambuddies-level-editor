@@ -10,8 +10,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tb_padart  # noqa: E402
-import tb_teams  # noqa: E402
 import tb_walls  # noqa: E402
+from tb_paths import DATA  # noqa: E402
 
 from . import objectives  # noqa: E402
 from .extras import TURRETS  # noqa: E402
@@ -132,10 +132,17 @@ def zone_rows(canvas):
     return rows
 
 
+def room(mission):
+    """the teams the game has first units for on a map (DAT 956, as on the disc: a .tbmap does not carry it)"""
+    with open(os.path.join(DATA, "dat_estratto/raw/0956.bin"), "rb") as f:
+        f.seek(8 + mission * 8)
+        return struct.unpack("<I", f.read(4))[0]
+
+
 def base_for(world, teams):
     """the BATTLE SELECT map that lends its battles and music: the world's first with room for the teams"""
     maps = [world.base] + [e - 512 for e in world.entries]
-    return next((n for n in maps if tb_teams.slots(n) >= teams), world.base)
+    return next((n for n in maps if room(n) >= teams), world.base)
 
 
 def package(canvas, kit, path, name, author, ident, description="", goal="deathmatch"):
