@@ -278,6 +278,9 @@ body.placing #viewport::after { content: ""; position: absolute; inset: 0; borde
 .card-pic .chip { min-width: 30px; height: 30px; font-size: 17px; border-radius: 9px; }
 .card-body { padding: 6px 14px 10px; overflow-y: auto; flex: 1; min-height: 0; }
 .card-body > p { margin: 8px 0; }
+.card-body > .inside { display: flex; align-items: center; gap: 9px; }
+.inside > span:first-child { color: var(--dim); }
+.inside .toy-pic { width: 56px; flex: none; }
 #card > footer { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
 #card-arrow { position: absolute; left: 0; top: 0; z-index: 7; fill: var(--panel); stroke: var(--edge); pointer-events: none; }
 .parts { list-style: none; margin: 8px 0; }

@@ -258,6 +258,10 @@ function drawMarkers() {
       ctx.fillStyle = `rgba(255,159,26,${isSelected(it) ? 0.3 : 0.12})`; ctx.strokeStyle = isSelected(it) ? '#fff' : 'rgba(255,159,26,0.9)';
       ctx.lineWidth = (isSelected(it) ? 3 : 1.5) * px;
       ctx.fillRect(it.x - 32, it.z - 32, 64, 64); ctx.strokeRect(it.x - 32, it.z - 32, 64, 64);
+    } else if (it.k === 'sw') {
+      ctx.fillStyle = it.col + '66'; ctx.strokeStyle = isSelected(it) ? '#fff' : it.col;
+      ctx.lineWidth = (isSelected(it) ? 3 : 1.5) * px;
+      ctx.fillRect(it.x - it.w / 2, it.z - it.h / 2, it.w, it.h); ctx.strokeRect(it.x - it.w / 2, it.z - it.h / 2, it.w, it.h);
     } else if (it.k === 'tp') {
       // teleport zone: its rect, plus an arrow to the paired destination
       const w = Math.max(it.w, 4), h = Math.max(it.h, 4);
@@ -309,7 +313,7 @@ function drawMarkers() {
     const wp = it.k === 'wp';
     const r = Math.max((wp ? 3 : it.small ? 4.5 : 7) * px, wp ? 1 : it.small ? 1.5 : 2.5);
     ctx.beginPath();
-    if (it.k === 'hw' || it.k === 'pu') ctx.rect(it.x - r, it.z - r, 2 * r, 2 * r);   // things to take: square
+    if (it.k === 'hw' || it.k === 'pu' || it.k === 'bc') ctx.rect(it.x - r, it.z - r, 2 * r, 2 * r);   // things to take: square
     else ctx.arc(it.x, it.z, r, 0, 7);
     ctx.fill(); ctx.stroke();
   }
@@ -371,7 +375,7 @@ export function init2d(canvas) {
   ctx = cv.getContext('2d');
   new ResizeObserver(draw).observe(cv);
   const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  const under = (e, w) => LABELS.hit(...local(e)) || pick(...w);
+  const under = (e, w) => LABELS.hit(...local(e)) || STAGE.switchAt(...w) || pick(...w);
   const inMap = v => Math.max(0, Math.min(W, v));
 
   cv.addEventListener('contextmenu', e => e.preventDefault());

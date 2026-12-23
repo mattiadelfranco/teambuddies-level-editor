@@ -77,15 +77,15 @@ function setLimit(m, ms) {
 // ---- sentences ----
 // ctx: {units: {id: name}, battle: a battle's script (else the story's), teams, nearest(x, z) -> {label, far} of the
 // object at a spot of the world, send: the unit types a rule can send in here, weapon(kind): the name of what a hidden
-// weapon crate gives, '' when it has none}
+// weapon crate gives, '' when it has none, plain: only to be read, without fields and places}
 export function describe(m, ctx) {
   const sensors = ofType(m, 3), conds = ofType(m, 4), rules = ofType(m, 1);
-  const num = (path, v, w = 4) => `<input type="number" class="ms-v" style="width:${w}em" data-p="${path}" value="${v}">`;
-  const time = (path, v) => `<input class="ms-v" style="width:4.6em" data-p="${path}" data-f="time" value="${timeText(v)}">`;
-  const pick = (path, v, names) => `<select class="ms-v" data-p="${path}">`
+  const num = (path, v, w = 4) => ctx.plain ? String(v) : `<input type="number" class="ms-v" style="width:${w}em" data-p="${path}" value="${v}">`;
+  const time = (path, v) => ctx.plain ? timeText(v) : `<input class="ms-v" style="width:4.6em" data-p="${path}" data-f="time" value="${timeText(v)}">`;
+  const pick = (path, v, names) => ctx.plain ? esc(names[v] === undefined ? v : names[v]) : `<select class="ms-v" data-p="${path}">`
     + Object.entries(names[v] === undefined ? { [v]: v, ...names } : names)
       .map(([k, n]) => `<option value="${k}"${+k === v ? ' selected' : ''}>${esc(n)}</option>`).join('') + '</select>';
-  const spot = (text, shapes, move) => `<span class="ms-spot" tabindex="0" data-spot='${JSON.stringify(shapes)}'`
+  const spot = (text, shapes, move) => ctx.plain ? esc(text) : `<span class="ms-spot" tabindex="0" data-spot='${JSON.stringify(shapes)}'`
     + (move ? ` data-move="${move}" title="click, then click its new place on the map"` : '') + `>${esc(text)}</span>`;
   const unit = id => ctx.units[id] || 'unit type ' + id;
   const teamName = t => (t >= 4 ? `Team ${t - 3}'s animals` : 'Team ' + (t + 1) + (t === 0 && !ctx.battle ? ' (you)' : ''));
@@ -228,7 +228,7 @@ export function describe(m, ctx) {
     if (r.mode === 7) r.spawnProps.forEach((q, k) => then.push(`bring in ${num(`${P}.spawnProps.${k}.1`, q[1], 3)} props of type ${num(`${P}.spawnProps.${k}.0`, q[0])} ${place('spawnProps', k)}`));
     r.crates.forEach((q, k) => {
       const what = ctx.weapon(q[3]);
-      then.push(`drop a crate with <button type="button" class="ms-weapon" data-weapon="${P}.crates.${k}.3" title="Choose what is in the crate">${esc(what || 'nothing in it')}</button> ${place('crates', k)}`
+      then.push(ctx.plain ? `drop a black crate with ${esc(what || 'nothing in it')}` : `drop a black crate with <button type="button" class="ms-weapon" data-weapon="${P}.crates.${k}.3" title="Choose what is in the crate">${esc(what || 'nothing in it')}</button> ${place('crates', k)}`
         + (what ? '' : ' <span class="ms-warn">⚠ this map has no such weapon: choose one</span>'));
     });
     if (r.ownerPoints) then.push(`give ${num(P + '.ownerPoints', r.ownerPoints)} points to the zone's team`);
@@ -306,6 +306,7 @@ export function describe(m, ctx) {
   return {
     goals: m.records.map((r, ri) => ({ r, ri })).filter(x => isEnding(x.r.t)).map(ending),
     rules: rules.map(rule), effects: effects(), setup: setup(),
+    who: Object.fromEntries(sensors.map(({ r, ri }) => [ri, esc(who(r))])),      // who counts for each sensor, by its record
   };
 }
 

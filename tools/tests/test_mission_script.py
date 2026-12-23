@@ -104,7 +104,7 @@ class WordsTest(unittest.TestCase):
     def test_sentences(self):
         d = self.run_js("console.log(JSON.stringify(say()))")
         self.assertEqual(d["goals"], ["Win when only 1 team is left alive", "Team 1 loses when clock 1 reaches 1:00"])
-        self.assertEqual(d["rules"][0], "Team 2's base is destroyed > drop a crate with Shotgun here, "
+        self.assertEqual(d["rules"][0], "Team 2's base is destroyed > drop a black crate with Shotgun here, "
                                         "add 1 to counter 1")
         self.assertIn("any team takes zone 1", d["rules"][1])
         self.assertIn("send in 1 Farmer here", d["rules"][2])

@@ -10,6 +10,9 @@ import * as ZC from './zonecard.js';
 import { chooseHidden, dropPics, fillPics, hiddenPicture } from './hiddenpicker.js';
 import { toyPicture } from './itempicker.js';
 import { armCopy, armRoute, catalogPicture, RISKY } from './catalog.js';
+import { words } from './mission.js';
+import { timeText } from './script.js';
+import { crateIcon } from './zonecard.js';
 import { isFlagPole, isTeamHouse, placeName, unitName } from './names.js';
 
 const $ = id => document.getElementById(id);
@@ -231,8 +234,33 @@ function tunnelCard(F, i) {
   $('if-tpw').onchange = $('if-tph').onchange = size;
 }
 
+// ---- a black crate that a rule drops, and the switch that sets it off: told here, changed in the rule ----
+const again = c => (c.again === null ? 'Only once in a battle.' : c.again ? `Then the switch rests: it works again after ${timeText(c.again)}.` : 'Every time.');
+const things = (k, list) => list.map(i => `<button type="button" class="link" data-thing="${k}${i}">${esc(item(k, i).lbl)}</button>`).join(', ');
+function wireRules(F) {
+  F.querySelectorAll('[data-rule]').forEach(b => { b.onclick = () => openRule(+b.dataset.rule); });
+  F.querySelectorAll('[data-thing]').forEach(b => { b.onclick = () => store.apply(() => It.setSelection([item(b.dataset.thing.slice(0, 2), +b.dataset.thing.slice(2))]), 'select'); });
+}
+function blackCard(F, i) {
+  const c = It.ruleThings().crates[i], r = words(true).rules[c.rule], it = item('bc', i), src = It.hiddenSource(c.kind);
+  F.innerHTML = `<p class="inside"><span>Inside</span> <b>${esc(it.lbl.split(': ')[1])}</b></p>
+    ${c.switches.length ? `<p>Falls here when a team steps on ${things('sw', c.switches)}. ${again(c)}</p>`
+    : `<p>Falls here ${r.when.length ? 'when ' + r.when.join(' and ') : 'at once'}.</p>`}
+    <p class="hint">${src.own ? '' : 'What it is depends on the toys of the battle. '}It is big and can’t be picked up: break it to get what is inside.</p>
+    <button type="button" class="pill" data-rule="${c.rule}">Change it in its rule</button>`;
+  F.querySelector('.inside span').after(hiddenPicture(c.kind));
+  wireRules(F);
+}
+function switchCard(F, i) {
+  const own = It.ruleThings(), o = own.switches[i], first = own.crates[o.crates[0]], who = words(true).who[o.ri];
+  F.innerHTML = `<p>When ${who} steps on it, it drops ${things('bc', o.crates)}. ${again(first)}</p>
+    <p class="hint">${o.painted ? 'It is painted on the ground, so it can’t be dragged. Its picture changes while it rests.' : 'Nothing is painted here: in the battle nobody sees it.'}</p>
+    <button type="button" class="pill" data-rule="${first.rule}">Show its rule</button>`;
+  wireRules(F);
+}
+
 const KIND = { s0: 'teams', cz: 'crate zones', tp: 'tunnel ends', s6: 'units', tr: 'turrets and vehicles', in: 'objects',
-  fs: 'ending spots', hw: 'items at the start', pu: 'power-ups', fp: 'forward posts', hp: 'home posts', wp: 'route points' };
+  fs: 'ending spots', hw: 'items at the start', pu: 'power-ups', fp: 'forward posts', hp: 'home posts', wp: 'route points', bc: 'black crates', sw: 'switches' };
 function groupCard(F, sel) {
   const n = {};
   for (const s of sel) n[s.k] = (n[s.k] || 0) + 1;
@@ -245,6 +273,7 @@ export function remove() {
   const team = teamOf(), n = It.selection().length;
   let err;
   if (!n) return;
+  if (It.selection().every(s => It.isRules(s.k))) { store.say(It.OF_RULES); return; }
   const what = team >= 0 && n > 1 ? `Team ${team + 1}` : n > 1 ? n + ' things' : item(store.sel.k, store.sel.i).lbl;
   const left = store.ed.s0.length + store.ed.s3.length + store.ed.pts.s1.length;
   store.apply(() => { err = team >= 0 && n > 1 ? T.deleteTeam(team) : It.deleteSelection(); });
@@ -252,6 +281,7 @@ export function remove() {
   else store.say(`${what} deleted.${err ? ' ' + err : ''}`, 'undo');
 }
 export function duplicate() {
+  if (It.selection().every(s => It.isRules(s.k))) { store.say(It.OF_RULES); return; }
   const team = teamOf();
   if (team >= 0) { if (T.room()) armCopy(team); else store.say(T.FULL()); return; }
   if (It.selection().some(s => s.k === 's0') && !T.room()) { store.say(T.FULL()); return; }
@@ -259,7 +289,7 @@ export function duplicate() {
 }
 
 // ---- the card itself ----
-const C = { s6: unitCard, tr: turretCard, in: objectCard, tp: tunnelCard, cz: zoneCard, ...POINTS };
+const C = { s6: unitCard, tr: turretCard, in: objectCard, tp: tunnelCard, cz: zoneCard, bc: blackCard, sw: switchCard, ...POINTS };
 let shut = '', shown = '', dragging = false;       // shut: the selection whose card was closed with ✕
 const nameOf = () => It.selection().map(s => s.k + s.i).join();
 
@@ -282,8 +312,10 @@ export function render() {
   card.querySelector('h3').textContent = o.title.split(':')[0];
   const pic = card.querySelector('.card-pic');
   if (team >= 0) pic.innerHTML = `<i class="chip" style="background:${o.colour}">${team + 1}</i>`;
+  else if (sel.length < 2 && It.isRules(one.k)) pic.innerHTML = one.k === 'bc' ? crateIcon(2, 26) : `<i class="dot" style="background:${item('sw', one.i).col}"></i>`;
   else if (sel.length < 2 && (one.k === 'pu' || one.k === 'hw')) { pic.innerHTML = dropPics(item(one.k, one.i)); fillPics(pic); }
   else if (sel.length < 2) catalogPicture(one.k, one.i).then(u => { if (u) { const im = new Image(); im.alt = ''; im.src = u; pic.replaceChildren(im); } }).catch(() => {});
+  card.querySelector('footer').hidden = sel.every(s => It.isRules(s.k));
   $('card-x').onclick = () => { shut = key; render(); };
   $('ins-dup').onclick = duplicate;
   $('ins-dup').hidden = team >= 0 && !T.room();

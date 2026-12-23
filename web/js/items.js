@@ -7,11 +7,15 @@
 import { store, tos16, snapOdd } from './store.js';
 import { OWN_TOY, recordName, newRecord, defaultProfile, title } from './statics.js';
 import { modelName, placeNames, unitName } from './names.js';
+import { specials } from './specials.js';
+import { moveTo } from './script.js';
 import { COLORS, addPart, cratesNear, joinSide, parts as teamParts, wantsCrates } from './teams.js';
 
 const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
 // PLD section of each kind of marker (mappanel.js shows and hides them by it); 'in' and 'tr' are not in the PLD
-export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 14, hp: 15, wp: 16 };
+export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 14, hp: 15, wp: 16, bc: 20, sw: 20 };
+// 20 is none of the PLD's: the black crates and their switches are the rules' (specials.js)
+export const isRules = k => k === 'bc' || k === 'sw';
 // the markers that are one point of a list in store.ed.pts, and that list
 const LIST = { fs: 's1', hw: 's2', pu: 's12', fp: 's14', hp: 's15' };
 const COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff' };
@@ -65,11 +69,25 @@ export function items() {
     k: 'wp', i: ri * WP + j, x: t2w(p[0]), z: t2w(p[1]), col: routeColor(ri), small: true,
     lbl: `Route ${ri + 1}, point ${j + 1} of ${r.pts.length}`,
   })));
+  const own = ruleThings();
+  own.switches.forEach((o, i) => out.push({ k: 'sw', i, x: o.x, z: o.z, w: o.w, h: o.h, col: '#7ee04a', to: o.crates, lbl: 'Switch' + (own.switches.length > 1 ? ' ' + (i + 1) : '') }));
+  own.crates.forEach((o, i) => out.push({ k: 'bc', i, x: o.x, z: o.z, col: '#4a4d57',
+    lbl: `Black crate${own.crates.length > 1 ? ' ' + (i + 1) : ''}: ${hiddenWeapon(o.kind) || 'nothing in it'}` }));
   st.inst.forEach((r, i) => out.push({
     k: 'in', i, x: r[1], z: 512 - r[3], alt: r[2], rot: r[5], m: r[0],
     raw: l.models[r[0]] || '', lbl: modelName(l.models[r[0]]), col: '#a29bfe', small: true,
   }));
   return out;
+}
+
+// the black crates and switches of the battle whose rules are shown (store.msn)
+let things = null, thingsRev = -1;
+export function ruleThings() {
+  if (thingsRev !== store.rev || !things) {
+    things = store.msn && store.msn.model ? specials(store.script()) : { crates: [], switches: [] };
+    thingsRev = store.rev;
+  }
+  return things;
 }
 
 // "Tunnel 1, way in" and "way out": the two ends that lead to each other share a number
@@ -174,6 +192,13 @@ export function moveItem(it, wx, wz) {
     r[2] = Math.max(0, Math.min(128 - w, cx - (w >> 1)));
     r[3] = Math.max(0, Math.min(128 - h, cz - (h >> 1)));
     r[4] = r[2] + w; r[5] = r[3] + h;
+  } else if (isRules(it.k)) {      // a place of the script; a switch painted on the ground stays where its picture is
+    const own = ruleThings(), o = (it.k === 'bc' ? own.crates : own.switches)[it.i];
+    if (!o || o.painted) return;
+    const m = JSON.parse(JSON.stringify(store.script()));
+    moveTo(m, `records.${o.ri}.${it.k === 'bc' ? 'crates' : 'zones'}.${o.k}`, wx, wz);
+    st.scripts[store.msn.mode] = { ...st.scripts[store.msn.mode], model: m };
+    things = null;
   }
 }
 
@@ -385,6 +410,7 @@ export function addTeleportPair(wx, wz) {
 export function duplicateSel() {
   const st = store.ed, sel = store.sel;
   if (!sel) return;
+  if (isRules(sel.k)) { store.sel = null; return; }
   if (sel.k === 's6') {
     const r = st.s6.records[sel.i].slice(); r[3] = (r[3] + 1024) & 0xffff;
     st.s6.records.push(r); store.sel = { k: 's6', i: st.s6.records.length - 1 };
@@ -430,9 +456,11 @@ export function duplicateSel() {
   }
 }
 
+export const OF_RULES = 'A black crate and its switch belong to a rule: copy it or take it out in Rules.';
 export function deleteSel() {
   const st = store.ed, sel = store.sel;
   if (!sel) return null;
+  if (isRules(sel.k)) return OF_RULES;
   if (sel.k === 's6') st.s6.records.splice(sel.i, 1);
   else if (sel.k === 'tr') st.extra.splice(sel.i, 1);
   else if (sel.k === 'in') st.inst.splice(sel.i, 1);

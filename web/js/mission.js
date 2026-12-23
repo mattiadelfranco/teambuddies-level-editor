@@ -36,6 +36,15 @@ function nearestObject(x, z) {
 // numbered" (Teams): there a base has only a number
 const basesDealt = () => !!store.msn && (store.msn.mode === 1 || store.msn.mode === 3) && store.ed.teams.starts !== 'fixed';
 
+// what the rules say, in words; plain: only to be read
+export function words(plain) {
+  const msn = store.msn;
+  return MS.describe(store.script(), {
+    plain, units: store.cat.s6Names.map(unitName), battle: msn.mode >= 1 && msn.mode <= 4, mode: msn.mode, mission: store.mission(),
+    teams: teamCount(), nearest: nearestObject, send: unitsToSend(), weapon: k => (It.hiddenWeapon(k) || '').replace(/^What/, 'what'),
+  });
+}
+
 export function render() {
   const A = $('lv-almx'), R = $('lv-msrec'), B = $('lv-msbattle');
   setSpots(null);
@@ -54,10 +63,7 @@ export function render() {
   const sel = B.querySelector('select');
   if (sel) sel.onchange = () => store.loadMission(+sel.value);
 
-  const d = MS.describe(m, {
-    units: store.cat.s6Names.map(unitName), battle: msn.mode >= 1 && msn.mode <= 4, mode: msn.mode, mission: store.mission(),
-    teams: teamCount(), nearest: nearestObject, send: unitsToSend(), weapon: k => (It.hiddenWeapon(k) || '').replace(/^What/, 'what'),
-  });
+  const d = words();
   const note = n => (n.length ? ` <span class="hint">(${n.join('; ')})</span>` : '');
   const card = (html, cls = '') => `<div class="ms-card ${cls}">${html}</div>`;
   const tools = (ri, copy = true) => `<span class="ms-tools">${copy ? `<button data-copy="${ri}" title="Copy" aria-label="Copy">⧉</button>` : ''}`
@@ -188,7 +194,7 @@ function renderAlliances(M) {
 const weaponAt = b => b.dataset.weapon.split('.').reduce((o, k) => o[k], store.script());
 async function pickWeapon(b) {
   const path = b.dataset.weapon, script = scriptKey(), was = weaponAt(b);
-  const kind = await chooseHidden('What is in this crate?', was);
+  const kind = await chooseHidden('What is in this crate?', null, was);
   if (kind !== null && kind !== was && script === scriptKey()) store.editScript('model', m => MS.setAt(m, path, kind));
   const again = $('lv-msrec').querySelector(`[data-weapon="${path}"]`);
   if (again) again.focus();

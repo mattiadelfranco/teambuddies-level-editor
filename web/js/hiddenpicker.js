@@ -1,6 +1,6 @@
 // Picks what a hidden crate has in it, in the same window as the toys (itempicker.js): what some piles of crates build
 // (docs/FORMATS.md, "s2": eight of the game's ten choices), or any weapon, vehicle or power-up (statics.js OWN_TOY).
-import { hiddenSource, hiddenWeapon, HIDDEN_CHOICES, pileBuilds } from './items.js';
+import { hiddenSource, hiddenWeapon, HIDDEN_CHOICES, pileBuilds, ruleThings } from './items.js';
 import { MAX_VEHICLES, OWN_TOY, ownToys, vehiclePlaces } from './statics.js';
 import { cfg } from './api.js';
 import { store } from './store.js';
@@ -19,7 +19,8 @@ export function hiddenPicture(which) {
 // small pictures of what a power-up or a hidden crate gives, for html made as text: dropPics(it) stands for them (a dot
 // when there are none), fillPics(root) puts them in
 export function dropPics(it) {
-  const t = it.k === 'pu' ? store.ed.pts.timers[it.i] : null, own = it.k === 'hw' ? hiddenSource(store.ed.pts.s2[it.i][2]).toy : null;
+  const t = it.k === 'pu' ? store.ed.pts.timers[it.i] : null;
+  const own = it.k === 'hw' ? hiddenSource(store.ed.pts.s2[it.i][2]).toy : it.k === 'bc' ? hiddenSource(ruleThings().crates[it.i].kind).toy : null;
   const ids = t ? t.items.slice(0, 3) : own !== null ? [own] : [];
   return ids.length ? `<span class="drops" data-toys="${ids.join(' ')}">${'<i></i>'.repeat(ids.length)}</span>` : `<i class="dot" style="background:${it.col}"></i>`;
 }
@@ -40,28 +41,30 @@ function refuse(i, which) {
     ? `A battle has room for ${MAX_VEHICLES} kinds of vehicle and turret, and this would be one too many: it would not start.` : '';
 }
 
-// answers the choice's number for record i of s2, null when closed without picking
-export function chooseHidden(title, i) {
+// answers the choice's number for record i of s2, null when closed without picking. i null: for a crate that a rule drops,
+// which has now; the game gives those only what its ten choices say, so no toys of their own
+export function chooseHidden(title, i, now) {
+  const byRule = i === null;
   const search = el('input');
   search.type = 'text';
   search.placeholder = 'Search by name…';
   search.setAttribute('aria-label', 'Search by name');
-  const { top, grid, side, close, open } = pickWindow({ title, sub: 'Something the crates of this map build, or anything else.', extra: search });
+  const { top, grid, side, close, open } = pickWindow({ title, sub: byRule ? 'One of this map\'s own two items, or something its crates build.' : 'Something the crates of this map build, or anything else.', extra: search });
   // the game's first two choices are the two toys of the map it was made from: shown as what they are
-  const current = store.ed.pts.s2[i][2], own = current < 2 ? hiddenSource(current).toy : null;
+  const current = byRule ? now : store.ed.pts.s2[i][2], own = current < 2 && !byRule ? hiddenSource(current).toy : null;
   let picked = own === null ? current : OWN_TOY + own, group = '';
   const same = w => w === picked;
   const mark = () => grid.querySelectorAll('.toy').forEach(c => {
     c.classList.toggle('on', same(+c.dataset.which));
     c.setAttribute('aria-pressed', String(same(+c.dataset.which)));
   });
-  const from = w => (w >= OWN_TOY ? 'Always this, whatever crates build.' : hiddenSource(w).toy === null
+  const from = w => (w < 2 ? 'Always this, whatever crates build.' : w >= OWN_TOY ? 'Always this, whatever crates build.' : hiddenSource(w).toy === null
     ? 'What it is depends on the battle\'s toys: this map\'s, unless the host picks others.' : `It is ${lower(pileBuilds(hiddenSource(w)))}.`);
   function preview() {
     side.replaceChildren();
     const name = hiddenWeapon(picked), go = el('div', 'pk-go'), use = el('button', 'pill main', 'Use it');
     if (!name) { side.append(el('p', 'hint', 'Nothing chosen yet: pick one on the left.')); return; }
-    const big = el('div', 'pk-big'), why = picked === current || own !== null && picked === OWN_TOY + own ? '' : refuse(i, picked);
+    const big = el('div', 'pk-big'), why = picked === current || own !== null && picked === OWN_TOY + own || byRule ? '' : refuse(i, picked);
     big.append(hiddenPicture(picked));
     side.append(big, el('h3', '', name), el('div', 'hint', from(picked)));
     if (why) side.append(el('div', 'rc-warn', why));
@@ -71,7 +74,7 @@ export function chooseHidden(title, i) {
     go.append(use);
     side.append(go);
   }
-  const chips = el('div', 'pk-chips'), kinds = Object.entries(GROUPS).filter(([k]) => k !== 'buddy');   // the game leaves buddies out
+  const chips = el('div', 'pk-chips'), kinds = Object.entries(GROUPS).filter(([k]) => k !== 'buddy' && !byRule);   // the game leaves buddies out
   for (const [k, label] of [['', 'All'], ['crates', 'What crates build'], ...kinds]) {
     const b = el('button', '', label);
     b.type = 'button';
@@ -79,7 +82,7 @@ export function chooseHidden(title, i) {
     b.onclick = () => { group = k; list(); };
     chips.append(b);
   }
-  top.after(chips);
+  if (!byRule) top.after(chips);
   function list() {
     const q = search.value.trim().toLowerCase(), shown = q ? '' : group;   // a search looks everywhere
     chips.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.group === shown));
@@ -95,17 +98,18 @@ export function chooseHidden(title, i) {
         b.title = hiddenWeapon(w);
         b.append(hiddenPicture(w), el('span', 'toy-name', hiddenWeapon(w)));
         b.onclick = () => { picked = w; mark(); preview(); };
-        b.ondblclick = () => { if (!refuse(i, w)) close(w); };
+        b.ondblclick = () => { if (byRule || !refuse(i, w)) close(w); };
         box.append(b);
       }
       grid.append(el('h4', '', label), box);
     };
+    if (byRule) add('This map\'s own', [0, 1].filter(hiddenWeapon));
     if (!shown || shown === 'crates') add('What crates build', Array.from({ length: HIDDEN_CHOICES - 2 }, (_, k) => k + 2));
     for (const [g, label] of kinds) {
       if (!shown || shown === g) add(label, store.cat.toys.map((_, t) => t).filter(t => toyGroup(t) === g).map(t => OWN_TOY + t));
     }
     if (!grid.firstChild) grid.append(el('div', 'hint', `Nothing called “${search.value.trim()}” here.`));
-    else if (!cfg.port) grid.append(el('p', 'hint pk-more', 'On a disc image (ISO), only what crates build can lie here: anything else works in the PC game.'));
+    else if (!cfg.port && !byRule) grid.append(el('p', 'hint pk-more', 'On a disc image (ISO), only what crates build can lie here: anything else works in the PC game.'));
     mark();
   }
   search.oninput = list;

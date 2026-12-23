@@ -34,7 +34,7 @@ export const store = {
   view: {
     mode: '3d', mirrorX: false, mirrorY: true, rot: 0, zoom: 1, cx: 256, cz: 256,      // zoom, cx, cz: from above
     layers: { ground: true, hm: false, pth: false, obj: true },
-    sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16]),   // PLD lists shown on the map (ui.js)
+    sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16, 20]),   // PLD lists shown on the map (ui.js)
     coords: false,      // the pointer's coordinates shown
     spot: null,         // while the pointer is on a row of that panel: the only list shown
   },

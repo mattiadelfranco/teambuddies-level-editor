@@ -512,6 +512,8 @@ function render() {
       const c = isSel ? [0.93, 0.76, 0.28, 1] : [1, 0.5, 0.05, 0.9], w = isSel ? 0.22 : 0.12, x = it.tx, z = it.tz;
       drapedQuad(x, z, 4, [c[0], c[1], c[2], isSel ? 0.45 : 0.3]);
       for (const q of [[x - 4, z - 4, x + 4, z - 4 + w], [x - 4, z + 4 - w, x + 4, z + 4], [x - 4, z - 4, x - 4 + w, z + 4], [x + 4 - w, z - 4, x + 4, z + 4]]) drapedQuadRect(...q, c);
+    } else if (it.k === 'sw') {
+      drapedQuadRect(it.tx - it.w / 16, it.tz - it.h / 16, it.tx + it.w / 16, it.tz + it.h / 16, rgba(it.col, isSel ? 0.7 : 0.35));
     } else if (it.k === 'tp') {
       const hw = Math.max(it.w / 16, 0.25), hh = Math.max(it.h / 16, 0.25);
       const col = it.entrance ? [0.77, 0.42, 0.94, isSel ? 0.6 : 0.32]
@@ -554,7 +556,7 @@ function render() {
           [0, 0.82, 0.83, isSel ? 1 : 0.85], null, true);
       }
     } else if (it.k !== 'in') {   // a point of a PLD list
-      drawMesh(it.k === 'hw' ? E3.gizmo.box : E3.gizmo.cone, it.tx, heightAt(it.tx, it.tz), it.tz, 0,
+      drawMesh(it.k === 'hw' || it.k === 'bc' ? E3.gizmo.box : E3.gizmo.cone, it.tx, heightAt(it.tx, it.tz), it.tz, 0,
         rgba(it.col, isSel ? 1 : 0.85), null, true);
     }
   }
@@ -771,7 +773,8 @@ function drapedRing(cx, cz, r, col, w = 0.08) {
 function pick3(mx, my) {
   const tag = LABELS.hit(mx, my);
   if (tag) return { ...tag, tx: tag.x / 8, tz: tag.z / 8 };
-  const w = E3.cv.clientWidth, h = E3.cv.clientHeight;
+  const w = E3.cv.clientWidth, h = E3.cv.clientHeight, g = groundHit(mx, my, w, h), sw = g && STAGE.switchAt(g[0] * 8, g[1] * 8);
+  if (sw) return { ...sw, tx: sw.x / 8, tz: sw.z / 8 };
   let best = null, bd = 26;
   for (const it of items3()) {
     if (it.k === 'in' && !store.view.layers.obj) continue;

@@ -54,7 +54,7 @@ export function openFor(x, y, it, w) {
   const n = It.selection().length;
   const team = teamOf(), what = team >= 0 ? ' team' : n > 1 ? ` all ${n}` : '';
   const entries = [];
-  if (n) {
+  if (n && !It.selection().every(s => It.isRules(s.k))) {
     if (team < 0 || room()) entries.push({ label: (team >= 0 ? 'Copy' : 'Duplicate') + what, run: duplicate });
     if (team < 0 || store.ed.s0.length > 1) entries.push({ label: 'Delete' + what, danger: true, run: remove });
     entries.push('-');

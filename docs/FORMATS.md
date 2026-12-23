@@ -858,6 +858,12 @@ editor can change a rule. Type 11 wants the object **at** its place; the code do
 In a Death Match and in Domination the teams get the bases in an order drawn for each battle (ENG `80071078`), so a
 place says nothing about whose base it is.
 
+The crates a rule drops are the **black** ones (GAME `800EF270` makes each one black with `800E9120`): big, not to be picked
+up, with one of s2's ten choices inside, 0 and 1 the map's own two toys. On Sphinx Jinx each of the two green squares
+drops one in the middle of the map, with the Plane and the Motorbike; the square's ground animation goes grey and a second rule makes
+it ready again after 60 seconds. Tried in a Death Match on the European disc: a buddy walks over the square, the crate falls.
+The editor shows them as black crates and switches (`web/js/specials.js`).
+
 **Ending**: s8 n conditions, s8 n teams (-1 all), s8 n unlocks, u8 message when lost, u8 kept but its reader is *open*,
 u8 not read, u8 message when won (255 the usual), u8 not read, s32 n missions; then conditions, teams, unlocks, and the
 missions to have done for the unlocks.
