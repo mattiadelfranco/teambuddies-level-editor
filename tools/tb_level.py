@@ -207,6 +207,9 @@ def parse_level(entry):
                      "bare": sorted(bare)} if art and art.pads else None
     if lvl["padArt"]:                    # and that of a pad of 3 x 3 crates
         recs, cells = tb_padart.big_for_page(art)
+        small = tb_padart.small_for_page(art, tb_padart.atlas_of(folder), len(cells)) if cells else None
+        if small:                        # the larger one has the smaller one's place in the atlas
+            lvl["padArt"]["small"], cells = {i: _b64(b"".join(r)) for i, r in small[0].items()}, cells + small[1]
         lvl["padArt"].update(big={i: _b64(b"".join(r)) for i, r in recs.items()}, room=art.room,
                              cells=cells and [_b64(c) for c in cells])
     # and what each pad leaves on its tiles when it is moved or taken away

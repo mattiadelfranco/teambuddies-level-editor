@@ -33,7 +33,8 @@ function centerOf(cx, cz) {
 }
 // ---- pads of 3 x 3 crates: one of them here now, or in what was read ----
 // Simpler than the moves below, as the save does it: what was a pad becomes the ground the server says fits there,
-// and every pad gets its picture. The larger one's cells may not be in the atlas before the first save: art.cells.
+// and every pad gets its picture. The larger one's cells may not be in the atlas before the first save (art.cells), nor
+// the smaller one's after it (art.small).
 const NINE = [0, 1, 2, 64, 65, 66, 128, 129, 130];
 const firstTile = p => (Math.floor(ct(p[1])) << 6) + Math.floor(ct(p[0]));
 function sized(base, cur, was, size) {
@@ -41,12 +42,12 @@ function sized(base, cur, was, size) {
   const at = cur.map(firstTile), stay = t => was === size && at.includes(t);
   for (const p of base) {
     const t = firstTile(p), under = (store.lvl.padUnder || {})[t];
-    if (under && !stay(t)) { const rec = b64u8(under); for (const q of span(was)) draw.push([t + q, rec, 0, false]); }
+    if (under && !stay(t)) { const rec = b64u8(under); span(was).forEach((q, k) => draw.push([t + q, rec, rec.length > 28 ? k * 28 : 0, false])); }
   }
   const a = padArt();
   if (a) at.forEach((t, i) => {
-    const from = size === 3 ? a.big : a.recs, recs = from.get(i) || from.values().next().value;
-    if (recs && !(size === 2 && a.bare.has(t))) span(size).forEach((q, k) => draw.push([t + q, recs, k * 28, size === 3 && a.own]));
+    const from = size === 3 ? a.big : a.small || a.recs, recs = from.get(i) || from.values().next().value;
+    if (recs && !(size === 2 && a.bare.has(t))) span(size).forEach((q, k) => draw.push([t + q, recs, k * 28, size === 3 ? a.own : !!a.small]));
   });
   return draw;
 }
@@ -84,7 +85,7 @@ function padArt() {
   if (!a) return art;
   const recs = new Map(Object.entries(a.recs).map(([i, b]) => [+i, b64u8(b)]));
   if (a.cells) TL.setOwnCells(a.cells);
-  art = { recs, own: !!a.cells, big: new Map(Object.entries(a.big || {}).map(([i, b]) => [+i, b64u8(b)])), first: recs.values().next().value, bare: new Set(a.bare),
+  art = { recs, small: a.small && new Map(Object.entries(a.small).map(([i, b]) => [+i, b64u8(b)])), own: !!a.cells, big: new Map(Object.entries(a.big || {}).map(([i, b]) => [+i, b64u8(b)])), first: recs.values().next().value, bare: new Set(a.bare),
           looks: QUAD.map((_, k) => [...recs.values()].map(r => r.subarray(k * 28, k * 28 + 7))) };
   return art;
 }

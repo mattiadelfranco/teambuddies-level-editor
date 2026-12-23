@@ -113,11 +113,15 @@ class PadArt:
                                 "frames": [bytes(pnd[at + s * 12:at + (s + n) * 12]) for s, n in zip(runs, size)]}
         if not self.pads and len(recs) == len(pads) >= 2 and len({tuple(x[:7] for x in r) for r in recs.values()}) == 1:
             self.pads = {i: {"recs": r, "anim": None, "frames": None} for i, r in recs.items()}
+        # in the woods that still picture is the grass itself: what looks like it elsewhere is no pad's
+        still = {r[0][:7] for r in recs.values()} if self.pads and not next(iter(self.pads.values()))["anim"] else set()
+        self.grass = bool(still) and sum(bytes(pnd[o:o + 7]) in still for o in range(off, off + 4096 * REC, REC)) > 8 * len(pads)
         self.bare = {pads[i] for i in recs if i not in self.pads}
         self.looks = [{p["recs"][k][:7] for p in self.pads.values()} for k in range(4)]   # texture, not colour
         self.big = None       # the PadArt of its pads of 3 x 3 crates, and for the page its cells (enlarge())
         self.cells = None
         self.room = True
+        self.tim = None       # the atlas of the game's level the picture is from; None: the folder's own has it
 
     def sized(self, size):
         """the picture of pads this many crates wide; its pads are {} when the level has none"""
@@ -228,7 +232,7 @@ def settle(d, pads, art, bare_ok=(), was=(), keep=()):
     before = bytes(d)
     # a picture with no pad (left by a copy, or by a pad taken away)
     gone = set()
-    for t in range((65 - art.size) * 64):
+    for t in range(0 if art.grass else (65 - art.size) * 64):
         cells = {t + q for q in art.span}
         if t % 64 <= 64 - art.size and not cells & (own | gone) and art.painted(d, t, off):
             fill = _ground(d, off, t)
@@ -236,7 +240,7 @@ def settle(d, pads, art, bare_ok=(), was=(), keep=()):
             for c in cells:
                 d[off + c * REC:off + (c + 1) * REC] = fill
             gone |= cells
-    for t in was:
+    for t in () if art.grass else was:
         rest = [t + q for k, q in enumerate(art.span) if t is not None and t + q not in own
                 and bytes(d[off + (t + q) * REC:off + (t + q) * REC + 7]) in art.looks[k]]
         if rest:
@@ -496,22 +500,81 @@ def _big_cells(first):
             for x, y in ((0, 0), (64, 0), (64, 64))]
 
 
-def _free_cells(tim, pnd):
-    """the cells of an atlas no tile and no animation of the level uses, the empty ones first"""
+def _cell_of(rec, cols):
+    """the atlas cell of a tile's or a frame's record"""
+    return (rec[2] >> 6) * cols + (struct.unpack_from("<H", rec)[0] >> 6)
+
+
+def _small_cells(art, cols):
+    """the atlas cells of the 2 x 2 picture, all its frames"""
+    return {_cell_of(r[k:k + n], cols) for p in art.pads.values()
+            for rows, n in ((p["recs"], REC), (p["frames"] or (), 12)) for r in rows for k in range(0, len(r), n)}
+
+
+def _free_cells(tim, pnd, art=None, pads=()):
+    """the cells of an atlas no tile and no animation of the level uses, the empty ones first. Most atlases have fewer
+    than a pad of 3 x 3 crates needs: after them come those of the 2 x 2 picture (art), which such a map doesn't show,
+    when only its pads (pads: their first tiles, while they are still there) use them. restore_small() puts them back."""
     _, _, _, cols, rows = _tim(tim)
     off = tiles_offset(pnd)
     n1 = max(struct.unpack_from("<h", pnd, off + ANIM)[0], 0)
-    used = {(pnd[o + 2] >> 6) * cols + (struct.unpack_from("<H", pnd, o)[0] >> 6)
-            for o in [off + i * REC for i in range(4096)] + [off + ANIM + 2 + i * 12 for i in range(n1)]}
-    return sorted((c for c in range(cols * rows) if c not in used),
+    tiles = [_cell_of(pnd[off + i * REC:off + i * REC + 3], cols) for i in range(4096)]
+    runs = [bytes(pnd[off + ANIM + 2 + i * 12:off + ANIM + 14 + i * 12]) for i in range(n1)]
+    used = {*tiles, *(_cell_of(r, cols) for r in runs)}
+    free = sorted((c for c in range(cols * rows) if c not in used),
                   key=lambda c: any(any(tim[o:o + 32]) for o in _cell(tim, c)))
+    if not art or not art.tim:
+        return free
+    own = {t + q for t in pads if t is not None for q in QUAD}
+    shown = set()                                    # the frames of what isn't a pad
+    for t, r in _entries(pnd, off).items():
+        if t not in own:
+            start = struct.unpack_from("<I", r, 12)[0]
+            shown.update(range(start, start + struct.unpack_from("<H", r, 8)[0]))
+    others = {c for t, c in enumerate(tiles) if t not in own}
+    others |= {_cell_of(r, cols) for i, r in enumerate(runs) if i in shown}
+    return free + sorted(_small_cells(art, cols) - others - set(free))
 
 
-def enlarge(art, tim, pnd, make=False):
+def restore_small(art, tim):
+    """The cells of the 2 x 2 picture that enlarge() used for the larger one get their own again (tim: bytearray).
+    True: some did"""
+    if not (art.tim and art.cells):
+        return False
+    first = next(iter(art.pads.values()))
+    looks = [art.cells] + ([_big_cells(_pixels(art.tim, _lit(first["frames"][0])))] if first["frames"] else [])
+    big = {b"".join(c) for look in looks for c in look}
+    changed = False
+    for c in _small_cells(art, _tim(tim)[3]):
+        if b"".join(bytes(tim[o:o + 32]) for o in _cell(tim, c)) in big:
+            for o, s in zip(_cell(tim, c), _cell(art.tim, c)):
+                tim[o:o + 32] = art.tim[s:s + 32]
+            changed = True
+    return changed
+
+
+def _lit(frames):
+    """of a tile's frames, the one with the lamps lit"""
+    return frames[len(frames) // 24 * 12:][:12]
+
+
+def small_for_page(art, tim, first):
+    """what the page draws a 2 x 2 pad with while its cells hold the larger picture: the 4 tiles per pad, on cells
+    numbered from first, and those cells; None: the atlas has them"""
+    cols = _tim(tim)[3]
+    cells = sorted({_cell_of(r, cols) for p in art.pads.values() for r in p["recs"]})
+    if not art.tim or all(tim[a:a + 32] == art.tim[b:b + 32] for c in cells for a, b in zip(_cell(tim, c), _cell(art.tim, c))):
+        return None
+    recs = {i: [struct.pack("<HB", (first + cells.index(_cell_of(r, cols))) * 64 + (r[0] & 63), r[2] & 63) + r[3:]
+                for r in p["recs"]] for i, p in art.pads.items()}
+    return recs, [b"".join(bytes(art.tim[o:o + 32]) for o in _cell(art.tim, c)) for c in cells]
+
+
+def enlarge(art, tim, pnd, make=False, pads=()):
     """Gives a level's PadArt the picture of its pads of 3 x 3 crates (art.big) and, for the page, its three cells with
     the lamps off (art.cells) and whether the atlas has room for them (art.room). tim: the level's atlas, a bytearray:
     with make, the cells that are not in it are put into free ones (True: some were); without, art.big stays None until
-    they are there."""
+    they are there. pads: the pads of 2 x 2 crates still on the ground, whose picture's cells may be used too."""
     if not art.pads:
         return False
     if all(len({r[:7] for r in p["recs"]}) == 1 for p in art.pads.values()):   # the same tile 4 times: here it is 9
@@ -522,10 +585,9 @@ def enlarge(art, tim, pnd, make=False):
         art.big = big
         return False
     first = next(iter(art.pads.values()))
-    frames = first["frames"] and [first["frames"][0][k:k + 12] for k in range(0, len(first["frames"][0]), 12)]
-    looks = [_big_cells(_pixels(tim, first["recs"][0]))]                       # the lamps off, and lit
-    if frames:
-        looks.append(_big_cells(_pixels(tim, frames[len(frames) // 2])))
+    looks = [_big_cells(_pixels(art.tim or tim, first["recs"][0]))]            # the lamps off, and lit
+    if first["frames"]:
+        looks.append(_big_cells(_pixels(art.tim or tim, _lit(first["frames"][0]))))
     art.cells = looks[0]
     _, _, _, cols, rows = _tim(tim)
     have = {}
@@ -533,7 +595,7 @@ def enlarge(art, tim, pnd, make=False):
         have.setdefault(b"".join(bytes(tim[o:o + 32]) for o in _cell(tim, c)), c)
     at = [[have.get(b"".join(c)) for c in look] for look in looks]
     changed = False
-    free = [c for c in _free_cells(tim, pnd) if c not in {n for a in at for n in a}] if None in at[0] + at[-1] else []
+    free = [c for c in _free_cells(tim, pnd, art, pads) if c not in {n for a in at for n in a}] if None in at[0] + at[-1] else []
     art.room = at[0].count(None) <= len(free)
     if make:
         for a, look in zip(at, looks):
@@ -640,18 +702,23 @@ def source(bind, folder, entry, write=False):
     here, places = (_one(folder, e) for e in (".PND", ".PLD"))
     if art and here and places:
         with open(here, "rb") as a, open(places, "rb") as b:
-            enlarge_in(folder, art, a.read(), write and pad_size(b.read()) == 3)
+            enlarge_in(folder, art, a.read(), b.read(), write)
     return art, bare
 
 
-def enlarge_in(folder, art, pnd, make):
-    """enlarge() with the atlas of a level's folder, which with make is written again when it needed the cells"""
+def enlarge_in(folder, art, pnd, pld, write, to=None):
+    """enlarge() with the atlas of a level's folder. write: the atlas gets the cells of the pads the level has (pld), or
+    is to have (to: 2 or 3 crates wide), when they are not in it"""
     tim = _one(folder, ".TIM")
     if not (tim and art and art.pads):
         return
     with open(tim, "rb") as f:
         atlas = bytearray(f.read())
-    if enlarge(art, atlas, pnd, make):
+    size = pad_size(pld)
+    changed = enlarge(art, atlas, pnd, write and (to or size) == 3, pad_tiles(pld) if size == 2 else ())
+    if write and (to or size) == 2:
+        changed = restore_small(art, atlas)
+    if changed:
         with open(tim, "wb") as f:
             f.write(atlas)
 
@@ -664,6 +731,8 @@ def _source(bind, folder, entry, write):
         return None, set()
     with open(pnd, "rb") as a, open(pld, "rb") as b:
         art = PadArt(a.read(), b.read())
+    if art.pads:
+        art.tim = atlas_of(src)
     if src == os.path.join(bind, entry):
         return art, art.bare
     return (art if art.pads else lend(bind, folder, write) or art), set()

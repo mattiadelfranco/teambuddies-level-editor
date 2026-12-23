@@ -133,6 +133,17 @@ class PadArtTest(unittest.TestCase):
         self.assertEqual((len(starts), len(set(starts))), (27, 27))      # frames of their own, 9 tiles for each pad
         crates = [row[16:48] for row in P._pixels(tim, three.for_pad(0)["recs"][4])[16:48]]
         self.assertEqual({v for row in crates for v in row}, {5})        # the middle crate's square is in the middle
+        # an atlas with too few free cells: the 2 x 2 picture's own are used, once only pads show it, and come back
+        art.tim, full = bytes(tim), bytearray(tim)
+        self.assertEqual(P._free_cells(full, before, art), P._free_cells(full, before))
+        self.assertEqual(P._free_cells(full, before, art, PADS), P._free_cells(full, before) + [0, 1])
+        for o, line in zip(P._cell(full, 0), art.cells[2]):
+            full[o:o + 32] = line
+        self.assertEqual(len(P.small_for_page(art, full, 3)[1]), 1)
+        self.assertTrue(P.restore_small(art, full))
+        self.assertEqual(full, tim)
+        self.assertIsNone(P.small_for_page(art, full, 3))
+        self.assertFalse(P.restore_small(art, full))
         # and back: only the 2 x 2 pictures are left
         self.assertTrue(P.settle_pads(level, small, art))
         self.assertEqual([self.tile(level, t) for t in range(4096)], [bytes(before[off + t * 28:off + t * 28 + 28]) for t in range(4096)])

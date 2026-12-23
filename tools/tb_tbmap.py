@@ -98,6 +98,14 @@ def big_crates(entry):
     return kept if tb_toys.valid_pairs(kept) else None
 
 
+def pad_ground(entry):
+    """what was under each pad of 3 x 3 crates before it was one, by its first tile (editor_server._keep_ground)"""
+    kept = saved_manifest(entry).get("pad_ground")
+    keys = {"tiles", "moving", "heights", "small", "level"}
+    return {t: k for t, k in kept.items() if t.isdigit() and int(t) < 4096 and isinstance(k, dict) and keys <= set(k)
+            and len(k["tiles"]) == 336 and len(k["heights"]) == 16} if isinstance(kept, dict) else {}
+
+
 def check_crates(pairs, size, kept=None):
     """ValueError when the recipes are not those of pads of this size"""
     if size not in tb_toys.PILES:
@@ -249,11 +257,11 @@ def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=
     music.mp3 (MP3 bytes; song_clear: none)"""
     dst = edit_folder(entry)
     man = saved_manifest(entry)
-    for key in ("battles", "crates", "pad_size", "big_crates", "music", "hidden"):
+    for key in ("battles", "crates", "pad_size", "big_crates", "pad_ground", "music", "hidden"):
         if key not in s:
             continue
         v = s[key]
-        if v in (None, [], ""):
+        if v in (None, [], {}, ""):
             man.pop(key, None)
         else:
             man[key] = v
@@ -309,7 +317,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         manifest["modes"] = modes
     # format 2 (the port's docs/TBMAP_FORMAT.md): battles, crates and music from the level's tbmap.json (edited by
     # hand or kept from an imported package); rules/, units/ and loading.png from the level's folder
-    for key in ("battles", "crates", "pad_size", "big_crates", "music", "starts", "hidden"):
+    for key in ("battles", "crates", "pad_size", "big_crates", "pad_ground", "music", "starts", "hidden"):
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2

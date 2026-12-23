@@ -81,16 +81,20 @@ async function boot() {
   const sel = $('level');
   sel.innerHTML = store.cat.levels.map(l => `<option value="${l.entry}">${mapName(l.entry - 512)}</option>`).join('');
 
+  let atlasPads = 2;                  // the size of the pads the atlas was read with
   store.onChange(what => {
     if (what === 'log') return;
     if (what === 'level') {
       loadGround(() => { PAD.update(true); V3.composeGround(); });
       V3.reload();
+      atlasPads = store.lvl.padSize;
       TL.loadAtlas(store.entry).then(() => store.emit('atlas')).catch(() => {});
       if (sel.value !== store.entry) sel.value = store.entry;
     }
     if (what === 'saved') {           // baseline reloaded from disk
-      if (store.lvl.padSize === 3) TL.loadAtlas(store.entry, true).then(() => store.emit('atlas')).catch(() => {});   // the save may have put the pads' cells in it
+      const size = store.lvl.padSize;
+      if (size === 3 || size !== atlasPads) TL.loadAtlas(store.entry, true).then(() => store.emit('atlas')).catch(() => {});   // the save may have put the pads' cells in it
+      atlasPads = size;
       reloadGround(() => { PAD.update(true); V3.composeGround(); });
       V3.refreshTerrainMesh();
     }

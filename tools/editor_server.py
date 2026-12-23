@@ -113,31 +113,73 @@ def _repaint_pads(d, off_hm, off_tiles, moves, atlas=None):
         _level_ground(d, off_hm, nc)
 
 
-def _change_pads(d, off_hm, off_tiles, was, was_size, now, size, art, atlas):
+def _change_pads(d, off_hm, off_tiles, was, was_size, now, size, art, atlas, kept):
     """Pads of 3 x 3 crates moved, added or taken away, or all the pads made of the other size: was, now = their first
     tiles before and after. The old pictures become the ground around them and the ground under the new ones is made
-    level and still; the new pictures come from tb_padart.settle_pads()."""
+    level and still; the new pictures come from tb_padart.settle_pads(). kept: what was under the pads of 3 x 3 crates
+    before (the manifest's "pad_ground", _keep_ground()), which comes back when they go: returned with the new ones."""
     old = art.sized(was_size) if art and art.sized(was_size).pads else None
     stay = set(now) & set(was) if was_size == size else set()
-    left = {}
+    kept = {int(t): k for t, k in kept.items()}
+    left, moving, again = {}, [], set()              # tiles that change, their animations, 2 x 2 pads back in place
     for t in was:
-        if t is not None and t not in stay:
-            fill = tb_padart.ground_under(d, off_tiles, t, atlas, was_size)
-            left.update({t + q: fill for k, q in enumerate(tb_padart.span(was_size)) if old is None
-                         or bytes(d[off_tiles + (t + q) * 28:off_tiles + (t + q) * 28 + 7]) in old.looks[k]})
+        if t is None or t in stay:
+            continue
+        before = kept.pop(t, None) if was_size == 3 else None
+        recs = before and base64.b64decode(before["tiles"])
+        fill = None if before else tb_padart.ground_under(d, off_tiles, t, atlas, was_size)
+        here = {t + q: recs[k * 28:k * 28 + 28] if before else fill for k, q in enumerate(tb_padart.span(was_size))
+                if old is None or bytes(d[off_tiles + (t + q) * 28:off_tiles + (t + q) * 28 + 7]) in old.looks[k]}
+        left.update(here)
+        if before:
+            rows = base64.b64decode(before["moving"])
+            moving += [r for r in (rows[i:i + 16] for i in range(0, len(rows), 16)) if struct.unpack_from("<H", r)[0] in here]
+            at = _square_at(off_hm, t % 64, t // 64, 4)
+            if all(struct.unpack_from("<h", d, o)[0] == before["level"] for o in at):
+                for o, y in zip(at, before["heights"]):
+                    struct.pack_into("<h", d, o, y)
+                again.add(before["small"])
     for t, fill in left.items():
         d[off_tiles + t * 28:off_tiles + (t + 1) * 28] = fill
+    _drop_anim_at(d, off_tiles, {(t % 64, t // 64) for t in left})
+    al = tb_padart.anim_desc(d, off_tiles)
+    if al and moving:
+        d[al[0] + 2 + al[1] * 16:al[0] + 2 + al[1] * 16] = b"".join(moving)
+        struct.pack_into("<H", d, al[0], al[1] + len(moving))
     new = [t for t in now if t is not None and t not in stay]
-    _drop_anim_at(d, off_tiles, {(t % 64, t // 64) for t in left}
-                  | {((t + q) % 64, (t + q) // 64) for t in new for q in tb_padart.span(size)})
+    if size == 3:
+        small = {t for t in was if t is not None} if was_size == 2 else again
+        for t in new:
+            kept[t] = _keep_ground(d, off_hm, off_tiles, t, small)
+    _drop_anim_at(d, off_tiles, {((t + q) % 64, (t + q) // 64) for t in new for q in tb_padart.span(size)})
     for t in new:
-        _level_square(d, off_hm, t % 64, t // 64, size + 1)
+        if size == 3 or t not in again:              # one that is back has the ground it had
+            _level_square(d, off_hm, t % 64, t // 64, size + 1)
+        if size == 3:
+            kept[t]["level"] = struct.unpack_from("<h", d, _square_at(off_hm, t % 64, t // 64, 1)[0])[0]
+    return {str(t): k for t, k in kept.items() if size == 3 and t in now}
+
+
+def _square_at(off_hm, vx, vz, n):
+    """where the heights of n x n vertices are"""
+    return [(zz * 65 + xx) * 2 + off_hm for zz in range(vz, vz + n) for xx in range(vx, vx + n) if 0 <= zz < 65 and 0 <= xx < 65]
+
+
+def _keep_ground(d, off_hm, off_tiles, t, small):
+    """What is under a pad of 3 x 3 crates (its first tile t) before it comes: its 9 tiles, their animations, the heights
+    of their corners, and the pad of 2 x 2 (one of small) it takes the place of, by its first tile, or None"""
+    tiles = [t + q for q in tb_padart.NINE]
+    al = tb_padart.anim_desc(d, off_tiles) or (0, 0)
+    rows = [bytes(d[al[0] + 2 + i * 16:al[0] + 18 + i * 16]) for i in range(al[1])]
+    return {"tiles": base64.b64encode(b"".join(bytes(d[off_tiles + c * 28:off_tiles + c * 28 + 28]) for c in tiles)).decode(),
+            "moving": base64.b64encode(b"".join(r for r in rows if struct.unpack_from("<H", r)[0] in tiles)).decode(),
+            "heights": [struct.unpack_from("<h", d, o)[0] for o in _square_at(off_hm, t % 64, t // 64, 4)],
+            "small": next((s for s in (t, t + 1, t + 64, t + 65) if s in small), None)}
 
 
 def _level_square(d, off_hm, vx, vz, n):
     """n x n vertices at the height most of them are"""
-    at = [(zz * 65 + xx) * 2 + off_hm for zz in range(vz, vz + n) for xx in range(vx, vx + n)
-          if 0 <= zz < 65 and 0 <= xx < 65]
+    at = _square_at(off_hm, vx, vz, n)
     med = sorted(struct.unpack_from("<h", d, o)[0] for o in at)[len(at) // 2]
     for o in at:
         struct.pack_into("<h", d, o, med)
@@ -909,11 +951,13 @@ def apply_edits(entry, edits):
     pld_now = open(pld_path, "rb").read()
     was, now = tb_padart.pad_tiles(pld_before), tb_padart.pad_tiles(pld_now)
     was_size, size = tb_padart.pad_size(pld_before), tb_padart.pad_size(pld_now)
-    if size == 3:
-        tb_padart.enlarge_in(dst, art, bytes(d), True)
+    if max(was_size, size) == 3:
+        tb_padart.enlarge_in(dst, art, bytes(d), pld_before, True, size)
     if "s0" in edits and max(was_size, size) == 3:
         _, _, off_hm, off_tiles = _tiles_layout(d)
-        _change_pads(d, off_hm, off_tiles, was, was_size, now, size, art, tb_padart.atlas_of(dst))
+        kept = _change_pads(d, off_hm, off_tiles, was, was_size, now, size, art, tb_padart.atlas_of(dst),
+                            tb_tbmap.pad_ground(entry))
+        tb_tbmap.settings(entry, {"pad_ground": kept})
         was = []
     elif "s0" in edits:
         orig = pld_before          # stato PRE-edit del PLD (mod o vanilla)
@@ -1595,6 +1639,10 @@ class H(BaseHTTPRequestHandler):
                 if lvl:
                     lvl["crates"], lvl["padSize"] = tb_tbmap.own_crates(entry), tb_tbmap.pad_size(entry)
                     lvl["bigCrates"] = tb_tbmap.big_crates(entry)
+                    for t, k in tb_tbmap.pad_ground(entry).items():   # what comes back when the pads are small again
+                        if lvl["padSize"] == 3 and int(t) in lvl["padUnder"]:
+                            lvl["padUnder"][int(t)] = k["tiles"]
+                            lvl.setdefault("smallPads", {})[t] = k["small"]
                     lvl["s2"] = tb_tbmap.own_hidden(entry, lvl["s2"])
                 return self._json(lvl)
             except Exception as e:

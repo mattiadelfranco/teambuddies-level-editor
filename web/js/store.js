@@ -190,6 +190,7 @@ export const store = {
         cratesTouched: false,
         padSize: l.padSize || 2,          // how many crates wide every team's pad is, 2 or 3 (then crates has 12 pairs)
         bigCrates: copyPairs(l.bigCrates),   // with 2: the recipes of the piles only the larger pads have, kept aside
+        smallPads: {},                    // where a pad of 3 x 3 (its first tile) stood when it was of 2 x 2: its record
       };
     }
     this.ed = this.edits[entry];
