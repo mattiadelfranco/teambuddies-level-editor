@@ -4,7 +4,7 @@ import { cfg } from './api.js';
 import { store } from './store.js';
 import { title, mapName, leftOut, vehiclePlaces, MAX_OTHERS, MAX_VEHICLES } from './statics.js';
 import { setPadSize } from './teams.js';
-import { GROUPS, pickToy, toyCard, toyGroup, toyName } from './itempicker.js';
+import { GROUPS, pickToy, pickWindow, toyCard, toyGroup, toyName, toyPicture } from './itempicker.js';
 
 // the six piles the game knows, in the recipes' order: crates across, up and deep. needs: what the red pile must give,
 // because every team starts with it and the game doesn't check
@@ -155,31 +155,120 @@ async function choose(i, j) {
   if (card) card.focus();
 }
 
-// where to start from: BATTLE SELECT's sets, then the story missions' ones
-function startFrom() {
-  const s = document.createElement('select');
-  s.setAttribute('aria-label', 'Start from');
-  const mine = new Option('your own mix', '');
-  s.append(mine);
+// ---- where to start from: a whole set of toys, for the piles of any pad or for those only the larger one has ----
+// a set's piles on the larger ones, the fewest crates first as there (9 come before 12)
+const BIGGER = [0, 1, 2, 4, 3, 5];
+const pairsNow = big => (big ? store.ed.crates.slice(SMALL) : store.ed.crates.slice(0, SMALL));
+const withKit = (big, pairs) => (big ? [...pairsNow(false), ...pairs] : [...pairs, ...pairsNow(true)]).map(p => p.slice());
+
+// [heading, [[name, pairs]]]: BATTLE SELECT's sets, then the story missions' ones
+function kits(big) {
   const levels = new Map((store.cat.levels || []).map(l => [+l.entry - 512, l.name]));
-  const sets = [];
-  const add = (label, list) => {
-    const g = document.createElement('optgroup');
-    g.label = label;
-    for (const [name, pairs] of list) {
-      g.append(new Option(name, sets.length));
-      sets.push(pairs);
-    }
-    s.append(g);
-  };
-  add('BATTLE SELECT\'s toys', store.cat.toySets.map(t => [title(t.name), t.pairs]));
-  add('Story missions', Object.entries(store.cat.recipes).filter(([m]) => levels.has(+m)).map(([m, r]) => [mapName(+m), r.pairs]));
-  const more = store.ed.crates.slice(SMALL);          // the bigger piles keep theirs: no set of the game has any
-  const at = sets.findIndex(p => same(p, store.ed.crates.slice(0, SMALL)));
-  s.value = at < 0 ? '' : String(at);
-  mine.disabled = true;
-  s.onchange = () => change([...sets[+s.value], ...more].map(p => p.slice()));
+  const all = [['BATTLE SELECT\'s toys', store.cat.toySets.map(t => [title(t.name), t.pairs])],
+    ['Story missions', Object.entries(store.cat.recipes).filter(([m]) => levels.has(+m)).map(([m, r]) => [mapName(+m), r.pairs])]];
+  if (!big) return all;
+  const { bigger } = store.cat.toySets.find(t => same(t.pairs, pairsNow(false))) || store.cat.toySets[0];
+  const mix = bigger.slice(0, SMALL);
+  if (leftOut(withKit(true, mix)).length) mix[5] = bigger[6];         // no room for one more vehicle
+  return [['Toys the smaller piles don\'t build', [['No repeats', mix]]], ...all.map(([h, list]) => [h, list.map(([n, p]) => [n, BIGGER.map(k => p[k])])])];
+}
+
+const kitNow = (big, groups = kits(big)) => groups.flatMap(([, list]) => list).find(([, p]) => same(p, pairsNow(big)));
+
+// the pictures of a set's toys, those of all red crates
+function strip(pairs) {
+  const s = div('kit-toys');
+  for (const [toy] of pairs) { const p = toyPicture(toy); p.title = toyName(toy); s.append(p); }
   return s;
+}
+
+function kitWarning(big, pairs) {
+  const all = withKit(big, pairs), out = leftOut(all).length, had = leftOut().length;
+  return tooMany(all) || (out > had || (big && out) ? `⚠ ${out === 1 ? 'One toy' : out + ' toys'} of the bigger piles would not come out: a battle has room for ${MAX_VEHICLES} vehicles and turrets, `
+    + `${MAX_OTHERS} buddies and ${MAX_OTHERS} weapons.` : '');
+}
+
+// the window of the sets: each with its toys' pictures, and on the right what every pile of the one picked builds
+async function chooseKit(big) {
+  const entry = store.entry, groups = kits(big);
+  const search = Object.assign(document.createElement('input'), { type: 'text', placeholder: 'Search a set or a toy…' });
+  search.setAttribute('aria-label', 'Search a set or a toy');
+  const { grid, side, close, open } = pickWindow({ title: big ? 'Toys for the 3 × 3 piles' : 'Toys to start from',
+    sub: `Fills ${big ? 'the six bigger piles' : 'the six piles'} at once. You can still change them one by one.`, extra: search });
+  let picked = kitNow(big, groups);
+
+  function preview() {
+    side.replaceChildren();
+    if (!picked) { side.append(div('hint', 'Now: your own mix. Pick a set to see what each pile would build.')); return; }
+    const pairs = picked[1], why = kitWarning(big, pairs), go = div('pk-go'), use = document.createElement('button');
+    const name = document.createElement('h3');
+    name.textContent = picked[0];
+    side.append(name);
+    pairs.forEach((pair, i) => {
+      const p = PILES[i + (big ? SMALL : 0)], row = div('kit-row'), pile = drawPile(p.size, false);
+      pile.title = p.name;
+      row.append(pile);
+      pair.forEach((toy, j) => {
+        const c = div('kit-toy' + (j ? ' blue' : ''));
+        c.append(toyPicture(toy), Object.assign(document.createElement('small'), { textContent: toyName(toy) }));
+        row.append(c);
+      });
+      side.append(row);
+    });
+    if (why) side.append(div('rc-warn', why));
+    use.type = 'button';
+    use.className = 'pill main';
+    use.textContent = 'Use this set';
+    use.onclick = () => close(pairs);
+    go.append(use);
+    side.append(go);
+  }
+
+  const mark = () => grid.querySelectorAll('.kit').forEach(b => {
+    const on = !!picked && b.kit === picked[1];
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  function list() {
+    const q = search.value.trim().toLowerCase();
+    grid.replaceChildren();
+    for (const [label, sets] of groups) {
+      const some = sets.filter(([n, pairs]) => n.toLowerCase().includes(q) || pairs.some(p => p.some(t => toyName(t).toLowerCase().includes(q))));
+      if (!some.length) continue;
+      const box = div('kit-grid');
+      for (const set of some) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'kit';
+        b.kit = set[1];
+        b.append(Object.assign(document.createElement('b'), { textContent: set[0] }), strip(set[1]));
+        b.onclick = () => { picked = set; mark(); preview(); };
+        b.ondblclick = () => close(set[1]);
+        box.append(b);
+      }
+      grid.append(Object.assign(document.createElement('h4'), { textContent: label }), box);
+    }
+    if (!grid.firstChild) grid.append(Object.assign(div('hint'), { textContent: `Nothing called “${search.value.trim()}” here.` }));
+    mark();
+  }
+  search.oninput = list;
+  list();
+  preview();
+  const pairs = await open();
+  if (pairs && store.entry === entry && !same(pairs, pairsNow(big))) change(withKit(big, pairs));
+  const again = document.querySelector(`#tab-recipes [data-kit="${big ? 'big' : 'small'}"]`);
+  if (again) again.focus();
+}
+
+function startFrom(big) {
+  const row = div('rc-from', '<span>Start from</span>'), b = document.createElement('button'), now = kitNow(big);
+  b.type = 'button';
+  b.dataset.kit = big ? 'big' : 'small';
+  b.append(Object.assign(document.createElement('b'), { textContent: now ? now[0] : 'Your own mix' }), Object.assign(document.createElement('span'), { textContent: 'See the sets ›' }));
+  b.setAttribute('aria-label', `Start from: ${now ? now[0] : 'your own mix'}. See the sets with their pictures`);
+  b.onclick = () => chooseKit(big);
+  row.append(b);
+  return row;
 }
 
 const div = (cls, html) => { const e = document.createElement('div'); e.className = cls; if (html) e.innerHTML = html; return e; };
@@ -216,14 +305,12 @@ export function render() {
     return;
   }
   tab.append(div('hint', `By default, a battle here gives these toys. The host can still pick other toys before a battle${big ? ', for the piles of up to 8 crates' : ''}.`));
-  const from = div('rc-from', '<span>Start from</span>');
-  from.append(startFrom());
-  tab.append(from);
+  tab.append(startFrom(false));
   const warn = tooMany(own);
   if (warn) tab.append(div('rc-warn', warn));
   tab.append(div('rc-row rc-head', '<span>Pile on the pad</span><span class="rc-red">All red crates</span><span class="rc-blue">At least one blue</span>'));
   PILES.slice(0, own.length).forEach((p, i) => {
-    if (i === SMALL) tab.append(div('rc-row rc-head rc-more', '<span>Only on a 3 × 3 pad</span>'));
+    if (i === SMALL) tab.append(div('rc-row rc-head rc-more', '<span>Only on a 3 × 3 pad</span>'), startFrom(true));
     const row = div('rc-row'), pile = div('rc-pile');
     pile.append(drawPile(p.size, false), p.name);
     if (p.needs) pile.append(Object.assign(document.createElement('small'), { textContent: `red: ${GROUPS[p.needs].toLowerCase()} only`, title: p.why }));

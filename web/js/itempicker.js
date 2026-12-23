@@ -126,7 +126,7 @@ export function pickWindow({ title, sub, picture, extra }) {
     document.body.append(d);
     place();
     d.showModal();
-    const on = grid.querySelector('.toy.on') || extra || grid.querySelector('.toy');
+    const on = grid.querySelector('.toy.on, .kit.on') || extra || grid.querySelector('.toy');
     if (on !== extra) on.scrollIntoView({ block: 'center' });
     on.focus();
   });
