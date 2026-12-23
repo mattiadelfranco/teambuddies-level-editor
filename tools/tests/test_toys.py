@@ -110,6 +110,14 @@ class OwnCratesTest(unittest.TestCase):
 
     def test_kept_with_the_level(self):
         self.assertIsNone(tb_tbmap.own_crates("0512"))
+        page = [[0, 512, 3], [512, 0, 151], [0, 0, 100]]   # a crate recipe's, and two toys of the map's own: 51 and 0
+        pld, own = tb_tbmap.split_hidden(page)
+        self.assertEqual((pld, own), ([[0, 512, 3], [512, 0, 2], [0, 0, 2]], [-1, 51, 0]))
+        self.assertIsNone(tb_tbmap.split_hidden(page[:1])[1])
+        tb_tbmap.settings("0512", {"hidden": own})
+        self.assertEqual(tb_tbmap.own_hidden("0512", pld), page)
+        tb_tbmap.settings("0512", {"hidden": None})
+        self.assertEqual(tb_tbmap.own_hidden("0512", pld), pld)
         tb_tbmap.set_crates("0512", PAIRS)
         self.assertEqual(tb_tbmap.own_crates("0512"), PAIRS)
         tb_tbmap.settings("0512", {"battles": [], "music": 3})   # the Export dialog, which doesn't have them

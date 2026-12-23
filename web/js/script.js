@@ -76,7 +76,8 @@ function setLimit(m, ms) {
 
 // ---- sentences ----
 // ctx: {units: {id: name}, battle: a battle's script (else the story's), teams, nearest(x, z) -> {label, far} of the
-// object at a spot of the world, send: the unit types a rule can send in here}
+// object at a spot of the world, send: the unit types a rule can send in here, weapon(kind): the name of what a hidden
+// weapon crate gives, '' when it has none}
 export function describe(m, ctx) {
   const sensors = ofType(m, 3), conds = ofType(m, 4), rules = ofType(m, 1);
   const num = (path, v, w = 4) => `<input type="number" class="ms-v" style="width:${w}em" data-p="${path}" value="${v}">`;
@@ -154,8 +155,28 @@ export function describe(m, ctx) {
         return r.value ? `${teamsOf(s.r).length > 1 && !everyone(s.r) ? 'one of ' : ''}${esc(who(s.r))} is in ${zoneOf(s)}` : `nobody of ${esc(who(s.r))} is in ${zoneOf(s)}`;
       return `${s.r.units.length ? 'the number of ' + esc(who(s.r)) : 'the number of teams (' + esc(who(s.r)) + ')'} in ${zoneOf(s)} ${cmp} ${num(p, r.value, 3)}`;
     }
-    const still = s.kind === 'counter' && r.value && !changed.has(r.a) ? ` <span class="ms-warn">⚠ nothing changes ${sensorName(r.a)}</span>` : '';
-    return `${sensorName(r.a)} ${cmp} ${num(p, r.value)}${still}`;
+    if (s.kind !== 'counter') return `${sensorName(r.a)} ${cmp} ${num(p, r.value)}`;
+    const broken = countsBroken(r.a), by = rules.map((x, n) => (x.r.conds.some(c => changes(c, r.a)) ? n + 1 : 0)).filter(n => n);
+    if (broken) {
+      const all = spot(broken.what, broken.places), many = broken.places.length;
+      return `${['', 'fewer than ', 'more than '][r.op]}${num(p, r.value, 3)} of the ${many} ${all} are destroyed <span class="hint">(${sensorName(r.a)})</span>`
+        + (r.value > many ? ` <span class="ms-warn">⚠ only ${many} are counted</span>` : '');
+    }
+    const still = r.value && !changed.has(r.a) ? ` <span class="ms-warn">⚠ nothing changes ${sensorName(r.a)}</span>` : '';
+    return `${sensorName(r.a)} ${cmp} ${num(p, r.value)}${by.length ? ` <span class="hint">(changed by ${by.length > 4 ? by.length + ' rules' : `rule${by.length > 1 ? 's' : ''} ${list(by)}`})</span>` : ''}${still}`;
+  }
+  const changes = (ci, a) => !!conds[ci] && (conds[ci].r.op === 3 || conds[ci].r.op === 4) && conds[ci].r.a === a;
+  // a counter that only counts destroyed objects, one for each of several rules: {what: their name, places}; else null
+  function countsBroken(a) {
+    const mine = rules.filter(x => x.r.conds.some(c => changes(c, a))), touches = c => conds[c] && isAction(conds[c].r.op) && conds[c].r.a === a;
+    if (mine.length < 2 || m.start.some(touches) || rules.some(x => !mine.includes(x) && x.r.conds.some(touches))) return null;
+    const again = new Set(rules.flatMap(x => x.r.rearm));
+    const plain = mine.every(({ r }) => r.objs.length === 1 && !r.props.length && !(r.mode >= 4 && r.mode <= 6) && !again.has(rules.findIndex(x => x.r === r))
+      && r.conds.every(c => conds[c] && isAction(conds[c].r.op)) && r.conds.filter(touches).length === 1
+      && r.conds.filter(touches).every(c => conds[c].r.op === 4 && conds[c].r.value === 1));
+    if (!plain || new Set(mine.map(x => x.r.objs[0].join())).size < mine.length) return null;
+    const near = mine.map(({ r }) => { const at = objectSpot(...r.objs[0]); return { at, near: ctx.nearest && ctx.nearest(at.x, at.z) }; });
+    return { what: near.every(o => o.near && /\bhouse\b/.test(o.near.label)) ? 'houses' : 'objects', places: near.map(o => (o.near && o.near.at) || o.at) };
   }
   const changed = new Set([...m.start, ...rules.flatMap(x => x.r.conds)].map(c => conds[c] && conds[c].r).filter(r => r && (r.op === 3 || r.op === 4)).map(r => r.a));
   const teamNames = (none = true) => ({ ...(none ? { '-1': 'nobody' } : {}), ...Object.fromEntries([...Array(Math.max(ctx.teams, 2)).keys()].map(t => [t, teamName(t)])) });
@@ -205,7 +226,11 @@ export function describe(m, ctx) {
     if (objs.length && r.mode === 5) then.push(`switch ${list(objs)} off`);
     if (objs.length && r.mode === 6) then.push(`paint ${list(objs)} in the colour of the zone's team`);
     if (r.mode === 7) r.spawnProps.forEach((q, k) => then.push(`bring in ${num(`${P}.spawnProps.${k}.1`, q[1], 3)} props of type ${num(`${P}.spawnProps.${k}.0`, q[0])} ${place('spawnProps', k)}`));
-    r.crates.forEach((q, k) => then.push(`drop a hidden weapon crate (kind ${num(`${P}.crates.${k}.3`, q[3], 3)}) ${place('crates', k)}`));
+    r.crates.forEach((q, k) => {
+      const what = ctx.weapon(q[3]);
+      then.push(`drop a crate with <button type="button" class="ms-weapon" data-weapon="${P}.crates.${k}.3" title="Choose what is in the crate">${esc(what || 'nothing in it')}</button> ${place('crates', k)}`
+        + (what ? '' : ' <span class="ms-warn">⚠ this map has no such weapon: choose one</span>'));
+    });
     if (r.ownerPoints) then.push(`give ${num(P + '.ownerPoints', r.ownerPoints)} points to the zone's team`);
     if (r.otherPoints) then.push(`give ${num(P + '.otherPoints', r.otherPoints)} points to the other teams`);
     r.anims.forEach(a => then.push('change ' + ground(a)));

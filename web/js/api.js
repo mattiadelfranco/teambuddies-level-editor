@@ -29,8 +29,10 @@ export const api = {
   groundUrl: entry => '/ground3d/' + entry + '.png?v=' + Date.now(),
   save: (entry, edits) => j('/api/save', { method: 'POST', body: JSON.stringify(withSession({ entry, edits })) }),
   importCell: body => j('/api/import_cell', { method: 'POST', body: JSON.stringify(withSession(body)) }),
+  tbmap: entry => j('/api/tbmap/' + entry),
   config: () => j('/api/config'),
   build: () => j('/api/build', { method: 'POST', body: '{}' }),
+  ai: (what, body) => j('/api/ai/' + what, body && { method: 'POST', body: JSON.stringify(body) }),
   exportTbmap: opts => j('/api/export_tbmap', { method: 'POST', body: JSON.stringify(withSession(opts)) }),
 };
 

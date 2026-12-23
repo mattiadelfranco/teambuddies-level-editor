@@ -1,9 +1,24 @@
 // STATICS.BIN in the editor's words (tools/tb_statics.py, docs/FORMATS.md "Static objects"): what an extra-list
 // entry really places, and what an object does when it is hit.
 import { store } from './store.js';
+import { turretName } from './names.js';
 
 // the toys' names as the game spells them, in small letters: "BABY ICE TANK FLAME" -> "Baby Ice Tank Flame"
 export const title = t => String(t).toLowerCase().replace(/(^|[ (])([a-z])/g, (_, a, b) => a + b.toUpperCase());
+
+// the maps as the launcher names them, by their number (entry - 512); a level's own file name has no spaces
+const MAPS = (
+  "Battle Hill|That's Rubbish (story)|Bow Wow Kapow|Piggy in the Middle|Rong Bros|Countryvile|Quarrelsome "
+  + "Quarry|A Nile-ation (story)|Sphinx Jinx|Camel Strain|Who'ra|Flock Rocking Bleats|Camouflage Sabotage|Nursery"
+  + " Crimes|Ewe Fiend|Sub Zero Hero|Herdie Birdie|Ice Scream|Kill 'Em 'n' Scarpa|Chinese Burn (story)|Return to "
+  + "Sender|Chocks Wahay!|Mad Mechs|Inflammable Cannibals|Fumble in the Jungle|Temple Tantrum|In for a Pound|On "
+  + "Yer Bike|Gangstar|Lava Palaver|Bossa Nova|Space City|Tutorial||Footie Loose|Virtual Brutality|A Nile-"
+  + "ation|Chinese Burn|The Running Lamb|Radjy Goo Goo Choppa|Hot Doggie|Pork Scratchin'|Flog Raw|Slippery Pop "
+  + "Shot|Moon Goes Boom|That's Rubbish").split('|');
+export const mapName = m => {
+  const l = store.cat.levels.find(x => +x.entry === 512 + m);
+  return MAPS[m] || title(l ? l.name : 'map ' + m);
+};
 
 export const isTurret = type => !!store.cat.staticModels[type] && /^Turret/i.test(store.cat.statics[type] || '');
 
@@ -13,23 +28,40 @@ export const isTurret = type => !!store.cat.staticModels[type] && /^Turret/i.tes
 const TOYS_TANK_TYPE = 6;   // a baby tank
 export const TOYS_TANK = -1;   // its id in the catalog, where the others have their type
 export const followsToys = r => r[9] === 1;
-export const newRecord = (id, x, z, team) => [0, 0, x, 16, z, id === TOYS_TANK ? TOYS_TANK_TYPE : id, 0, 512, team,
-  id === TOYS_TANK ? 1 : 0];
-export const recordName = r => (followsToys(r) ? 'Tank from the toys' : placedName(r[5]));
+// Any other vehicle: OWN + its index in the last field (the port's docs/TBMAP_FORMAT.md), the same type under it. Its id
+// in the catalog is that number too, past every type.
+const OWN = 0x100, VEHICLES = 84, FIRST_MODEL = 1120;   // vehicle v's model: DAT entry 1120 + v
+const ownVehicle = r => (r[9] >= OWN && r[9] < OWN + VEHICLES ? r[9] - OWN : -1);
+export const placesVehicle = r => followsToys(r) || ownVehicle(r) >= 0;
+export const newRecord = (id, x, z, team) => [0, 0, x, 16, z, id === TOYS_TANK || id >= OWN ? TOYS_TANK_TYPE : id, 0, 512, team,
+  id === TOYS_TANK ? 1 : id >= OWN ? id : 0];
+export const recordId = r => (followsToys(r) ? TOYS_TANK : ownVehicle(r) >= 0 ? r[9] : r[5]);
+// the model (DAT entry) of what a record places
+export const recordModel = r => (ownVehicle(r) >= 0 ? FIRST_MODEL + ownVehicle(r) : store.cat.staticModels[r[5]]);
+export const recordName = r => {
+  if (followsToys(r)) return 'Tank from the toys';
+  if (ownVehicle(r) < 0) return placedName(r[5]);
+  const toy = store.cat.toys.findIndex(t => t.vehicle && t.model === recordModel(r));
+  return title(store.cat.toyNames[toy] || 'Vehicle ' + ownVehicle(r));
+};
+// the ids of the vehicles the catalog offers, by name
+export const vehicles = () => [...new Set(store.cat.toys.filter(t => t.group === 'vehicle' && t.model).map(t => OWN + t.model - FIRST_MODEL))]
+  .sort((a, b) => recordName(newRecord(a, 0, 0, 0)).localeCompare(recordName(newRecord(b, 0, 0, 0))));
 
 export function placedName(type) {
-  if (isTurret(type)) return store.cat.statics[type];
+  if (isTurret(type)) return turretName(store.cat.statics[type]);
   const v = store.cat.staticVehicles[type];
   return v ? title(v) : 'Nothing certain (' + (store.cat.statics[type] || 'type ' + type) + ')';
 }
 
-// what the catalog offers: every turret. The types that place one fixed vehicle are left out: in the game the tank
-// changes with the toys (TOYS_TANK); maps that have them keep them
+// the turrets the catalog offers. The few types that place one fixed vehicle are left out: vehicles() has them all, and
+// maps made with those types keep them
 export const turrets = () => Object.keys(store.cat.staticModels).map(Number).filter(isTurret).sort((a, b) => a - b);
 
 // The game lists the vehicles a battle needs in an array of 8, with no check: with a ninth the battle never starts
 // (docs/FORMATS.md, "Crate recipes"). Each crate pile that builds a vehicle or a turret takes a place, even for the
-// same one twice; so do the map's two special toys; then each kind the map places that isn't there yet. The tank that
+// same one twice; so do the base map's two toys, unless the hidden crates have others and none picks them, and each
+// vehicle in a hidden crate that crates don't build; then each kind the map places that isn't there yet. The tank that
 // follows the toys is one of the crates' own, so it takes none, unless the recipes build no vehicle.
 export const MAX_VEHICLES = 8;
 const TOYS_ROW = 2;   // the most a choice of BATTLE SELECT's TOYS row takes
@@ -37,18 +69,28 @@ const vehicleModels = ids => ids.map(id => store.cat.toys[id]).filter(t => t && 
 function turretModels() {
   return new Set(turrets().map(t => store.cat.staticModels[t]));
 }
+// The toys the hidden crates have of their own (items.js OWN_TOY), without those the crates build anyway: each takes one
+// of the places the game's list of toys has left, 4, and the base map's own 2 when no hidden crate picks one of them
+export const OWN_TOY = 100;
+export function ownToys(pairs = store.ed.crates) {
+  const all = [...new Set(store.ed.pts.s2.map(p => p[2]).filter(w => w >= OWN_TOY).map(w => w - OWN_TOY))];
+  const built = new Set((pairs || []).flat());
+  return { all: all.length, toys: all.filter(t => !built.has(t)), most: store.ed.pts.s2.some(p => p[2] < 2) ? 4 : 6 };
+}
 export function vehiclePlaces(pairs = store.ed.crates, more = []) {   // more: records to be placed too
   const built = vehicleModels((pairs || []).flat()), turret = turretModels();
-  const listed = [...built, ...vehicleModels(store.cat.specialToys[store.mission()] || [])];
+  const crates = store.ed.pts.s2.map(p => p[2]), own = ownToys(pairs);
+  const special = own.all && !crates.some(w => w < 2) ? [] : store.cat.specialToys[store.mission()] || [];
+  const listed = [...built, ...vehicleModels(special), ...vehicleModels(own.toys.filter(t => !special.includes(t)))];
   const fromToys = !pairs || built.some(m => !turret.has(m));   // every choice of the TOYS row has a vehicle
   const placed = new Set([...(store.ed.extra || []), ...more].filter(r => !(fromToys && followsToys(r)))
-    .map(r => store.cat.staticModels[r[5]]).filter(Boolean));
+    .map(recordModel).filter(Boolean));
   return listed.length + (pairs ? 0 : TOYS_ROW) + [...placed].filter(m => !listed.includes(m)).length;
 }
 export function tooManyKinds(id) {   // with one of these added: why not, else ''
   const n = vehiclePlaces(undefined, [newRecord(id, 0, 0, 0)]);
   return n <= MAX_VEHICLES || n === vehiclePlaces() ? ''
-    : `not placed: a battle takes ${MAX_VEHICLES} kinds of vehicle and turret, those the crates build included, and with more it never starts. Use one of the kinds already on the map${store.ed.crates ? ', or fewer vehicles in the Recipes tab' : ''}.`;
+    : `A battle has room for ${MAX_VEHICLES} kinds of vehicle and turret, those that crates build included, and with more it never starts. Use a kind already on the map${store.ed.crates ? ', or let the crates build fewer vehicles (Crates, What they build)' : ''}.`;
 }
 
 // ---- objects: life and drops ----
@@ -70,7 +112,7 @@ function dropsText(p) {
 
 export function profileText(i) {
   const p = store.cat.profiles[i];
-  if (!p) return 'unknown record ' + i;
+  if (!p) return 'not known';
   return (p.flags & F_NO_DAMAGE ? '' : 'life ' + p.hp + ', ') + dropsText(p);
 }
 

@@ -17,8 +17,8 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
 
 ## Features
 
-- **Drag & drop editing** of every placeable element, on top of a rendered
-  top-down view of the real level terrain:
+- **Drag & drop editing** of every placeable element, in 3D or from above,
+  on the real level's terrain:
   - spawn points + capture pads (the engine draws pads at runtime; the editor
     moves logic, painted tiles and tile animations together: a pad always has its
     picture and a picture always has its pad, also in maps saved before that)
@@ -36,7 +36,7 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
   runnable ISO with mkpsxiso
 - **Insertion, deletion and duplication** of records everywhere — the tools
   handle the section shifting and offset-table fixups the formats require
-- "🛡 base defenses" helper: two turrets around every base, teams auto-assigned
+- Two turrets at every base with one click, teams assigned
 
 ## Requirements
 
@@ -62,16 +62,18 @@ backs up the originals and renders the terrain of all 45 levels.
 
 ### Using the editor
 
-1. Pick a level, tick **"Modalità modifica"** (edit mode) and drag the markers:
-   red = spawn/pad, yellow = units, cyan = turrets/vehicles, purple = objects.
-2. Add things with **+ unità** (units), **+ oggetto** (level objects),
-   **+ torretta/speciale** (turrets and vehicles). Select something to
-   duplicate, delete, or assign a **team** to a turret.
-3. **💾 salva livello** writes your edits to `teambudd/mods/<level>/`
-   (vanilla files are never modified).
-4. **🔨 compila ISO** produces `teambudd/rebuild.bin`/`.cue` — load it in
-   DuckStation or any emulator. After a build that relocates levels, restart
-   the emulated game fully (don't just load a savestate).
+1. Pick a level at the top. The buttons at the left are what you can change: **Teams**, **Crates**, **Things**
+   (scenery, turrets, animals), **Paths** (their routes, and tunnels), **Ground**, **Rules**. **Map info** holds the name, music and picture;
+   **Advanced** what a map works without.
+2. Click anything on the map: its settings open beside it. Drag it to move it.
+3. To add something, choose it at the left and click the map. While you place it the map has a yellow border and a bar
+   says what it is; Esc, a right-click or **Stop** ends it.
+4. Drag the disc at the bottom left (or the map with the right mouse button) to turn the view, drag the ground to move,
+   use the wheel to zoom. **From above** shows the map flat. The **?** button lists every way, keys included.
+5. The button beside **Save** says whether the map can be played, and what to put right.
+6. **Save level** writes your edits to `teambudd/mods/<level>/` (the game's files are never modified).
+7. **Build ISO** makes `teambudd/rebuild.bin`/`.cue`: load it in DuckStation or any emulator. After a build that
+   relocates levels, restart the emulated game fully (don't just load a savestate).
 
 ### The team patch
 
@@ -82,6 +84,17 @@ repurposes an unused field of the placement record as a forced team — ~38
 instructions rewritten in place inside the engine overlay, no code cave needed.
 `python3 tools/tb_patch_eng.py --revert` restores the vanilla binary.
 Verified on real gameplay: a team-1 auto turret ignores you and fires at enemies.
+
+## Create with AI
+
+The editor's **AI** section (from the PC port's launcher) has an AI invent a map with you, in the look of the game's own:
+with your Claude API key in the editor, or from Claude, ChatGPT and other AI apps, connected once. See [docs/AI.md](docs/AI.md).
+
+## New levels in the game's style
+
+`python3 tools/tb_levelgen.py --world snow --out snow.tbmap` designs a new level with the look, the shapes and the
+rules of the game's own, learned from your disc: any world, Death Match, Domination, Capture or Bomb Ball. It can also
+build a level from a short plan that you, or an AI assistant, write. See [docs/LEVELGEN.md](docs/LEVELGEN.md).
 
 ## Custom levels for the PC port (.tbmap)
 

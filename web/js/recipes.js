@@ -1,13 +1,13 @@
-// Recipes tab: what each pile of crates on a pad turns into (docs/FORMATS.md, "Crate recipes"). They belong to the map
-// (tbmap.json's "crates") and replace whatever the host picks on BATTLE SELECT's TOYS row.
+// What crates build (the Crates section): what each pile of crates on a pad turns into (docs/FORMATS.md, "Crate recipes"). They belong to the map
+// (tbmap.json's "crates") and are the map's default toys: the host can pick others before a battle.
 import { cfg } from './api.js';
 import { store } from './store.js';
-import { title, vehiclePlaces, MAX_VEHICLES } from './statics.js';
+import { title, mapName, vehiclePlaces, MAX_VEHICLES } from './statics.js';
 import { GROUPS, pickToy, toyCard, toyGroup, toyName } from './itempicker.js';
 
 // the six piles the game knows, in the recipes' order: crates across, up and deep. needs: what the red pile must give,
 // because every team starts with it and the game doesn't check
-const PILES = [
+export const PILES = [
   { size: [1, 1, 1], name: '1 crate', needs: 'weapon', why: 'Weapons only: it is also the one the teams\' buddies start with.' },
   { size: [2, 1, 1], name: '2 side by side' },
   { size: [1, 2, 1], name: '2 stacked', needs: 'buddy', why: 'Buddies only: every team also starts with this one.' },
@@ -19,7 +19,7 @@ const PILES = [
 const $ = id => document.getElementById(id);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-function drawPile([w, h, d], blue) {
+export function drawPile([w, h, d], blue) {
   const c = document.createElement('canvas');
   c.className = 'rc-stack';
   c.width = 140; c.height = 96;
@@ -93,7 +93,7 @@ function startFrom() {
     s.append(g);
   };
   add('BATTLE SELECT\'s toys', store.cat.toySets.map(t => [title(t.name), t.pairs]));
-  add('Story missions', Object.entries(store.cat.recipes).filter(([m]) => levels.has(+m)).map(([m, r]) => [title(levels.get(+m)), r.pairs]));
+  add('Story missions', Object.entries(store.cat.recipes).filter(([m]) => levels.has(+m)).map(([m, r]) => [mapName(+m), r.pairs]));
   const at = sets.findIndex(p => same(p, store.ed.crates));
   s.value = at < 0 ? '' : String(at);
   mine.disabled = true;
@@ -112,8 +112,8 @@ export function render() {
   tab.replaceChildren();
   const seg = div('seg');
   for (const [label, on, set, tip] of [
-    ['Host picks', !own, () => { last[store.entry] = own; change(null); }, 'The host chooses on the TOYS row of BATTLE SELECT'],
-    ['This map\'s own', !!own, () => change((last[store.entry] || store.cat.toySets[0].pairs).map(p => p.slice())), 'Always these, whatever the TOYS row says'],
+    ['The world\'s toys', !own, () => { last[store.entry] = own; change(null); }, 'The toys of the world this map was made from'],
+    ['This map\'s toys', !!own, () => change((last[store.entry] || store.cat.toySets[0].pairs).map(p => p.slice())), 'Toys you choose here, pile by pile'],
   ]) {
     const b = document.createElement('button');
     b.textContent = label;
@@ -125,11 +125,12 @@ export function render() {
   }
   tab.append(seg);
   if (!own) {
-    tab.append(div('hint', 'What the crates turn into is chosen before each battle, on the TOYS row of BATTLE SELECT. '
-      + 'Pick “This map\'s own” to decide it here, pile by pile.'
+    tab.append(div('hint', 'By default, a battle here gives the toys of the world this map was made from. '
+      + 'Choose “This map\'s toys” to decide them yourself, pile by pile. The host can still pick other toys before a battle.'
       + (cfg.port ? '' : ' (In an ISO\'s story mission, the mission\'s recipes stay as they are on the disc.)')));
     return;
   }
+  tab.append(div('hint', 'By default, a battle here gives these toys. The host can still pick other toys before a battle.'));
   const from = div('rc-from', '<span>Start from</span>');
   from.append(startFrom());
   tab.append(from);

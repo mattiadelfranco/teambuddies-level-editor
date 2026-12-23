@@ -1,16 +1,16 @@
-// A crate zone's settings in the Inspector: the form, a sentence that says what they do, and what will fall in the
+// A crate zone's settings, in the card beside it: the form, a sentence that says what they do, and what will fall in the
 // first minutes, worked out as the game does it. The numbers: docs/FORMATS.md, "Crate zones".
 //
 // A zone's row: [init0, init1, start0, start1, end0, end1, rate0, rate1, max0, max1], stream 0 the red crates, 1 the
-// blue (mega) ones, times in game ticks. No store here (ui.js gives the row and takes the new one), so node can test it.
+// blue (mega) ones, times in game ticks. No store here (card.js gives the row and takes the new one), so node can test it.
 
 export const TICKS = 25;                                              // a second, European disc
 export const GAME_DEFAULT = [0, 0, 0, 0, -1, -1, 60, 60, 5, 5];       // what the game does with a zone that has no row
 export const PRESETS = {
   Few: [1, 0, 0, 0, 45000, 0, 150, 0, 2, 0],
   Normal: [3, 0, 0, 0, 45000, 0, 150, 0, 4, 0],
-  Lots: [4, 0, 0, 0, -30, -30, 30, 3600, 8, 1],
-  Crazy: [10, 0, 0, 3600, -30, -30, 90, 900, 6, 1],
+  Lots: [6, 0, 0, 1500, -1, -1, 74, 1499, 8, 2],
+  Crazy: [10, 0, 0, 375, -1, -1, 29, 374, 10, 3],
 };
 const SHOWN = 180;                                                    // seconds of the timeline
 const MIN_RATE = 4;                                                   // ticks; 0 with an end divides by zero in the game
@@ -18,26 +18,23 @@ const MIN_RATE = 4;                                                   // ticks; 
 // ---- what the game does ----
 export const isOn = (row, k) => row[8 + k] > 0 && (row[4 + k] !== 0 || (k === 0 && row[0] + row[1] > 0));
 
-// the ticks at which stream k's crates fall in the first len ticks, every crate being picked up at once
+// the ticks at which stream k's crates fall in the first len ticks, every crate being picked up at once. As the PC port
+// plays a map with crate zones of its own (its runtime/crate_zones.cpp): the end is only a time
 export function drops(row, k, len) {
   const [start, end, max] = [row[2 + k], row[4 + k], row[8 + k]];
-  let rate = row[6 + k];
-  const out = [];
+  const rate = row[6 + k], out = [];
   if (max <= 0) return out;
-  // the most crates in all, those at the start included: the game keeps the low 16 bits of an unsigned division
-  const budget = end !== 0 && rate > 0 ? (Math.floor(((end - start) >>> 0) / rate) << 16) >> 16 : -1;
-  const drop = t => {
-    out.push(t);
-    if (budget > 0 && budget - out.length < 5) rate = (rate * 4915) >> 12;     // the last ones come slower and slower
-  };
-  if (k === 0) for (let i = Math.min(row[0] + row[1], max); i > 0; i--) drop(0);
+  if (k === 0) for (let i = Math.min(row[0] + row[1], max); i > 0; i--) out.push(0);
   for (let t = Math.max(0, start), wait = 0; t < len; t++) {
-    if ((end >= 0 && t >= end) || (budget >= 0 && out.length >= budget)) break;
+    if (end >= 0 && t >= end) break;
     if (wait > 0) wait--;
-    else { drop(t); wait = rate; }
+    else { out.push(t); wait = rate; }
   }
   return out;
 }
+
+// the same when nobody picks any up: once max of them wait, no more fall
+export const untouched = (row, k, len) => drops(row, k, len).slice(0, row[8 + k]);
 
 // What the mission script's rules do to the zones: [{zone, starts, rule}]. zones: their centres in tiles. rules: the
 // script's records of type 1 in order, {mode: 0 starts the zones, 1 stops them; zones: [[x, z]] in half-tiles, z mirrored}.
@@ -72,7 +69,7 @@ export function parseClock(text) {
   return p ? Math.round((+(p[1] || 0) * 60 + +p[2]) * TICKS) : null;
 }
 const count = (n, colour) => `<b class="zc-${colour}">${n} ${colour} crate${n === 1 ? '' : 's'}</b>`;
-const waiting = max => (max === 1 ? 'one at a time' : `up to ${max} waiting`);
+const waiting = max => `at most ${max} on the ground`;
 const until = end => (end > 0 ? `, until ${clock(end)}` : '');
 
 export function sentence(row) {
@@ -95,8 +92,7 @@ export function sentence(row) {
     parts.push(row[3] > 0 ? `From ${clock(row[3])} ${also}${what}` : (red ? 'Also a ' : 'A ') + what);
   }
   if (!parts.length) return 'No crates fall here.';
-  const n = [0, 1].map(k => drops(row, k, SHOWN * TICKS).length);
-  return `${parts.join(' ')}<br><span class="hint">In the first ${SHOWN / 60} minutes: up to ${n[0]} red and ${n[1]} blue.</span>`;
+  return parts.join(' ');
 }
 
 // ---- pictures: a crate as in the game, and the timeline ----
@@ -107,10 +103,11 @@ function crate(x, y, s, k) {
     + `<path d="M0 0L${s} ${s}M${s} 0L0 ${s}" stroke="${line}"/>`
     + `<rect x="${q}" y="${q}" width="${s - 2 * q}" height="${s - 2 * q}" fill="#f4ee00" stroke="${line}"/></g>`;
 }
-const icon = k => `<svg width="20" height="20">${crate(1, 1, 18, k)}</svg>`;
+export const crateIcon = (k, s = 20) => `<svg class="crate" width="${s}" height="${s}" viewBox="0 0 20 20">${crate(1, 1, 18, k)}</svg>`;
 
+// two lanes: what falls when every crate is picked up at once, and what falls when nobody touches them
 export function timeline(row) {
-  const S = 10, W = 320, len = SHOWN * TICKS, at = t => 4 + t / len * (W - 8 - S);
+  const S = 9, W = 320, len = SHOWN * TICKS, at = t => 4 + t / len * (W - 8 - S);
   // crates that would cover each other go on top, those at the start always
   const pile = (ticks, k) => {
     const levels = [];
@@ -121,37 +118,46 @@ export function timeline(row) {
       return [at(t), n, k];
     });
   };
-  const piles = [0, 1].map(k => pile(drops(row, k, len), k));
-  const high = piles.map(p => p.reduce((h, c) => Math.max(h, c[1] + 1), 0));
-  const top = high[1] * (S + 1) + 4, base = top + Math.max(1, high[0]) * (S + 1) + 2;
-  let g = '';
-  for (let s = 0; s <= SHOWN; s += 30) {
-    const x = at(s * TICKS) + (s === SHOWN ? S : 0);
-    g += `<line x1="${x}" x2="${x}" y1="0" y2="${base}" stroke="#2b2f3a"/>`
-      + `<text x="${x}" y="${base + 12}" fill="#8b93a1" font-size="10" text-anchor="${s ? (s === SHOWN ? 'end' : 'middle') : 'start'}">${clock(s * TICKS)}</text>`;
-  }
-  for (const [x, n, k] of piles.flat()) g += crate(x, (k ? top : base) - (n + 1) * (S + 1), S, k);
-  return `<svg class="zc-time" viewBox="0 0 ${W} ${base + 16}">${g}</svg>`;
+  const lane = (title, how) => {
+    const all = [0, 1].map(k => (isOn(row, k) ? how(row, k, len) : []));
+    const piles = all.map(pile), high = piles.map(p => p.reduce((h, c) => Math.max(h, c[1] + 1), 0));
+    const top = high[1] * (S + 1) + (high[1] ? 3 : 0), base = top + Math.max(1, high[0]) * (S + 1);
+    let g = '';
+    for (let s = 0; s <= SHOWN; s += 30) {
+      const x = at(s * TICKS) + (s === SHOWN ? S : 0);
+      g += `<line x1="${x}" x2="${x}" y1="0" y2="${base}"/>`
+        + `<text x="${x}" y="${base + 11}" text-anchor="${s ? (s === SHOWN ? 'end' : 'middle') : 'start'}">${clock(s * TICKS)}</text>`;
+    }
+    g += `<line x1="4" x2="${W - 4}" y1="${base}" y2="${base}"/>`;
+    for (const [x, n, k] of piles.flat()) g += crate(x, (k ? top - (high[1] ? 3 : 0) : base) - (n + 1) * (S + 1), S, k);
+    const n = all.map(a => a.length), said = [n[0] ? n[0] + ' red' : '', n[1] ? n[1] + ' blue' : ''].filter(Boolean).join(', ') || 'none';
+    return `<div class="zc-lane"><span>${title}</span><b>${said}</b></div><svg class="zc-time" viewBox="0 0 ${W} ${base + 14}">${g}</svg>`;
+  };
+  return lane('If players grab them at once', drops) + lane('If nobody touches them', untouched);
 }
 
 // ---- the form ----
 const rateOf = (row, k) => (row[6 + k] >= MIN_RATE - 1 ? row[6 + k] : k ? 899 : 149);
 const same = (a, b) => a.every((v, i) => v === b[i]);
+const stepper = (f, v, min, step, label) => `<span class="step"><button type="button" data-by="-1" aria-label="Less">−</button>`
+  + `<input type="number" data-zf="${f}" min="${min}" step="${step}" value="${v}" aria-label="${label}">`
+  + `<button type="button" data-by="1" aria-label="More">+</button></span>`;
 
-function streamForm(row, k) {
-  const end = row[4 + k], rate = rateOf(row, k);
-  const line = (label, field) => `<div class="row"><label>${label}</label>${field}</div>`;
-  const number = (f, v, min, step = 1) => `<input type="number" data-zf="${f}${k}" min="${min}" step="${step}" value="${v}">`;
-  const time = (f, v) => `<input type="text" data-zf="${f}${k}" value="${clock(v)}" title="minutes:seconds">`;
-  const stops = `<select data-zf="stop${k}"><option value="never"${end < 0 ? ' selected' : ''}>never</option>
+function streamForm(row, k, open) {
+  const end = row[4 + k], rate = rateOf(row, k), only = end === 0;
+  const line = (label, field) => `<div class="field"><label>${label}</label>${field}</div>`;
+  const number = (f, v, min, step, label) => stepper(f + k, v, min, step, label);
+  const time = (f, v, label) => `<input type="text" class="time" data-zf="${f}${k}" value="${clock(v)}" aria-label="${label}"> <small>min:sec</small>`;
+  const stops = `<select data-zf="stop${k}" aria-label="When they stop"><option value="never"${end < 0 ? ' selected' : ''}>never</option>
     <option value="at"${end > 0 ? ' selected' : ''}>at a time</option>
-    ${k ? '' : `<option value="start"${end === 0 ? ' selected' : ''}>right after the start</option>`}</select>`;
-  return (k ? '' : line('At the start', number('init', row[0] + row[1], 0) + ' crates'))
-    + (end === 0 ? '' : line(k ? 'One every' : 'Then one every', number('rate', seconds(rate + 1), 0.2, 0.2) + ' seconds')
-      + line(k ? 'First at' : 'First of these at', time('start', Math.max(0, row[2 + k]))))
-    + line('Stops', stops + (end > 0 ? ' ' + time('end', end) : ''))
-    + line('Waiting, at most', number('max', row[8 + k], k))
-    + (k ? '' : '<div class="hint">When that many are waiting none fall, until one is picked up. 0: no red crates.</div>');
+    ${k ? '' : `<option value="start"${only ? ' selected' : ''}>after those at the start</option>`}</select>`;
+  return (k ? '' : line('At the start', number('init', Math.min(row[0] + row[1], row[8] || 40), 0, 1, 'Crates at the start')))
+    + (only ? '' : line(k ? 'One every' : 'Then one every', number('rate', seconds(rate + 1), 0.2, 1, 'Seconds between two crates') + ' <small>seconds</small>'))
+    + line('Most on the ground', number('max', row[8 + k], 1, 1, 'Most crates on the ground'))
+    + (row[8 + k] === 1 && !only ? `<div class="zc-warn">Only one can lie here: the next falls when somebody has picked it up, however short the time
+      above is. <button type="button" class="link" data-zmax="${k}">Allow 3</button></div>` : '')
+    + `<details data-zd="${k}"${open ? ' open' : ''}><summary>When they begin and stop</summary>${only ? '' : line(k ? 'First one at' : 'First timed one at', time('start', Math.max(0, row[2 + k]), 'When the first one falls'))}`
+    + line('They stop', stops + (end > 0 ? ' ' + time('end', end, 'When they stop') : '')) + '</details>';
 }
 
 // the row after the field f (as in data-zf, without the stream) of stream k is given a new value; null: not a value
@@ -163,6 +169,7 @@ export function change(row, f, k, value) {
       if (r[4 + k] === 0) r[4 + k] = -1;
       r[8 + k] = Math.max(1, r[8 + k]);
     } else r[8 + k] = r[4 + k] = r[2 + k] = r[6 + k] = 0;
+    if (!k) { r[1] = 0; r[0] = value ? Math.max(1, r[0]) : 0; }
   } else if (f === 'stop') {
     r[4 + k] = value === 'never' ? -1 : value === 'start' ? 0 : Math.max(120 * TICKS, r[2 + k] + 60 * TICKS);
   } else if (f === 'start' || f === 'end') {
@@ -184,38 +191,41 @@ export function ruleText(row, starts) {
   if (!starts) return 'stops this zone: from then on nothing falls.';
   const never = [0, 1].some(k => isOn(row, k) && row[4 + k] < 0);
   return 'starts this zone: its timed crates wait until the rule fires, and their times count from then.'
-    + (never ? ' <b>With "Stops: never" they would not fall at all: choose a time.</b>' : '');
+    + (never ? ' <b>With “They stop: never” they would not fall at all: choose a time.</b>' : '');
 }
 
 // F: where the form goes. o: {row (null: the game's default), canReset: null allowed for this zone, effects: its
 // scriptEffects(), write(row), say(text), openRule(n)}
+const unfolded = [false, false];
 export function render(F, o) {
   const row = o.row || GAME_DEFAULT, preset = o.row && Object.keys(PRESETS).find(n => same(PRESETS[n], row));
-  const chip = (name, on, title = '') => `<button type="button" class="zc-chip${on ? ' on' : ''}" data-zp="${name}" title="${title}">${name}</button>`;
-  const blue = isOn(row, 1);
-  F.innerHTML = `<div class="zc">
-    <div class="zc-chips">${Object.keys(PRESETS).map(n => chip(n, n === preset)).join('')}
-      ${o.canReset || !o.row ? chip('Game default', !o.row, 'No settings of its own: the game drops red and blue crates, one of each every 2.4 s, up to 5 of each') : ''}
-      ${o.row && !preset ? '<span class="zc-chip on">My own</span>' : ''}</div>
-    <div class="zc-sum">${sentence(row)}</div>
-    ${o.effects.map(e => `<div class="zc-warn">⚠ A mission script rule ${ruleText(row, e.starts)} <a href="#" data-zr="${e.rule}">Open the rule</a></div>`).join('')}
-    <div class="zc-box red"><h4>${icon(0)} Red crates <span class="hint">normal</span></h4>${streamForm(row, 0)}</div>
-    <div class="zc-box blue"><h4>${icon(1)} Blue crates <span class="hint">mega</span>
-      <label class="xchk"><input type="checkbox" data-zf="on1"${blue ? ' checked' : ''}> on</label></h4>
-      <div class="hint">Same size as a red one. One blue crate in a stack is enough: the whole stack turns blue and builds
-        the super version.</div>${blue ? streamForm(row, 1) : ''}</div>
-    <h4>What will fall here</h4>${timeline(row)}
-    <div class="hint">The first ${SHOWN / 60} minutes, if every crate is picked up at once${o.effects.length ? ' and leaving the mission script out' : ''}.
-      Times of the European disc: on the American one everything comes a sixth sooner.</div></div>`;
+  const chip = (name, on, title = '') => `<button type="button" aria-pressed="${on}" data-zp="${name}" title="${title}">${name}</button>`;
+  const stream = (k, name, note) => {
+    const on = isOn(row, k);
+    return `<section class="zc-box ${k ? 'blue' : 'red'}"><label class="switch"><input type="checkbox" data-zf="on${k}"${on ? ' checked' : ''}>
+      ${crateIcon(k)} <b>${name}</b></label>${note ? `<p class="hint">${note}</p>` : ''}${on ? streamForm(row, k, unfolded[k]) : ''}</section>`;
+  };
+  F.innerHTML = `<div class="chips">${Object.keys(PRESETS).map(n => chip(n, n === preset)).join('')}${o.canReset || !o.row
+    ? chip('Game default', !o.row, 'Red and blue crates, one of each every 2.4 seconds, up to 5 of each on the ground') : ''}</div>
+    <p class="zc-sum">${sentence(row)}</p>
+    ${o.effects.map(e => `<div class="zc-warn">A rule of this map ${ruleText(row, e.starts)} <button type="button" class="link" data-zr="${e.rule}">Show the rule</button></div>`).join('')}
+    ${stream(0, 'Red crates', '')}
+    ${stream(1, 'Blue crates', 'One blue crate in a pile is enough to build the super version.')}
+    <h4>The first ${SHOWN / 60} minutes</h4>${timeline(row)}
+    <p class="hint">Each crate falls on a random spot of the square. With 40 crates on the whole map
+      the next ones wait for room, the blue ones first.${o.effects.length ? ' The rule above is left out of this picture.' : ''}
+      On the American disc times are a sixth shorter.</p>`;
   F.querySelectorAll('[data-zf]').forEach(el => {
     el.onchange = () => {
       const f = el.dataset.zf, r = change(row, f.slice(0, -1), +f.slice(-1), el.type === 'checkbox' ? el.checked : el.value);
       if (r) o.write(r);
-      else { o.say('that is not a value for this field'); render(F, o); }
+      else { o.say('Write a time as minutes:seconds, for example 1:30.'); render(F, o); }
     };
   });
+  F.querySelectorAll('[data-zmax]').forEach(el => { el.onclick = () => o.write(change(row, 'max', +el.dataset.zmax, 3)); });
+  F.querySelectorAll('[data-zd]').forEach(el => { el.ontoggle = () => { unfolded[+el.dataset.zd] = el.open; }; });
   F.querySelectorAll('[data-zp]').forEach(el => {
     el.onclick = () => o.write(PRESETS[el.dataset.zp] ? PRESETS[el.dataset.zp].slice() : null);
   });
-  F.querySelectorAll('[data-zr]').forEach(el => { el.onclick = e => { e.preventDefault(); o.openRule(+el.dataset.zr); }; });
+  F.querySelectorAll('[data-zr]').forEach(el => { el.onclick = () => o.openRule(+el.dataset.zr); });
 }

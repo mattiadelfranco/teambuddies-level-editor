@@ -9,7 +9,7 @@ import * as TL from './tiles.js';
 
 export const PA = {
   rect: null,        // [x0, z0, x1, z1] in tiles, the corners inclusive of x0/z0, exclusive of x1/z1
-  drawing: false,    // the next drag in the 2D view draws it
+  drawing: false,    // the next drag on the map draws it
   border: 'pit',     // 'pit' or 'wall'
   centre: false,     // move the kept part to the middle of the map
 };
@@ -22,11 +22,11 @@ export function setRect(ax, az, bx, bz) {
 
 const inside = (r, tx, tz) => tx >= r[0] && tx <= r[2] && tz >= r[1] && tz <= r[3];
 
-// the cut; returns a line for the status bar, or throws with the reason
+// the cut; returns a line for the page to say, or throws with the reason
 export function apply() {
   let r = PA.rect;
-  if (!r) throw new Error('draw the play area first');
-  if (r[2] - r[0] < 12 || r[3] - r[1] < 12) throw new Error('the play area must be at least 12 x 12 tiles');
+  if (!r) throw new Error('Draw the part to keep first.');
+  if (r[2] - r[0] < 12 || r[3] - r[1] < 12) throw new Error('Too small: keep at least 12 x 12 tiles.');
   const ed = store.ed, hm = ed.hm, tl = ed.tiles;
   let moved = 0, gone = 0;
   store.beginGesture();
@@ -92,6 +92,6 @@ export function apply() {
   }, 'hm');
   store.emit('tiles-restored');
   store.endGesture();
-  return `play area ${r[2] - r[0]} x ${r[3] - r[1]} tiles: ${gone} item(s) outside taken away, ${moved} pad(s), base(s), crate zone(s) and finale spot(s) brought inside`
-    + ' — Save map makes the walls again so nobody can leave it';
+  return `The map is now ${r[2] - r[0]} x ${r[3] - r[1]} tiles.${gone ? ` ${gone} thing${gone > 1 ? 's' : ''} outside went away.` : ''}${
+    moved ? ' Teams, crate zones and ending spots came inside.' : ''}`;
 }

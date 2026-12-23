@@ -215,6 +215,7 @@ RULE_LIMITS = {"zones": 2, "unitsRandom": 2, "unitsAt": 2, "conds": 6, "objs": 2
                "anims": 4, "rearm": 4, "strengths": 4, "spawnProps": 2}
 SENSOR_LIMITS = {"units": 4, "teams": 4, "props": 2, "items": 2, "zones": 4}
 ENDING_LIMITS = {"conds": 10, "teams": 4, "unlocks": 4, "missions": 7}
+ENDING_TEAMS_ALONE = 8   # an ending's teams (+52) go on into its unlocks (+60) when it has none
 START_LIMIT = 4       # the loader keeps the start actions in four words of its stack (ENG 8006fda8)
 # a rule's lists in the file's order: (key, ints per item, its counter's place in the record; None: the u32 at 0x18)
 RULE_LISTS = (("zones", 2, 8), ("unitsRandom", 2, 11), ("unitsAt", 4, 10), ("conds", 1, 12), ("objs", 2, 13),
@@ -360,6 +361,8 @@ def check_model(m, was=None):
     for r in recs:
         t = r["t"]
         for key, most in limits.get(t, {}).items():
+            if key == "teams" and t in ENDINGS and not r["unlocks"]:
+                most = ENDING_TEAMS_ALONE
             if len(r.get(key) or []) > max(most, longest(t, key)):
                 raise ValueError(f"mission script: at most {most} {key} fit in one record")
         for c in r.get("conds") or []:

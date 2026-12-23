@@ -47,15 +47,19 @@ applies edits:
   using each cell, animated-frame cells)
 - `POST /api/import_cell` — copies one 64×64 atlas cell (pixels + CLUT) from
   another level's TIM into this level's modded TIM ("Import from another
-  level" in the Palette tab; the CLUT is reused if byte-identical, else
+  level" in the Ground section (Paint); the CLUT is reused if byte-identical, else
   appended — a level can only draw its own atlas, so cross-level art must be
   baked in first)
 
 The app has synchronized **2D and 3D views** sharing one state store: real
 level geometry (heightmap terrain + textured LOD models), orbit camera, exact
-world-coordinate picking (click the ground to copy tile coordinates), and the
-same editing operations in both views. Layer toggles (ground texture,
-heightmap, AI paths, objects, PLD sections) work in 2D and 3D.
+world-coordinate picking (Advanced, Show coordinates: a click on the ground copies
+them), and the same editing operations in both views.
+
+The page: `ui.js` is the sections and the bars, `card.js` the settings beside what is
+selected, `placing.js` the placing of something new, `stage.js` what both views share
+(`view3d.js`, `view2d.js`), `labels.js` the names on the map, `guide.js` the first map's
+steps and the check of what is missing.
 
 ## tb_tbmap.py — export a level for the PC port
 
@@ -70,6 +74,15 @@ at any size, without rebuilding the ISO and without the engine patch. The editor
 the same (`POST /api/export_tbmap`); with `TB_PORT_MAPS=<the game's maps folder>` set for the server, a copy goes
 straight there. Mission settings kept outside the level's files (the story missions' crate recipes, team count) and the
 engine patch's turret teams do not travel in a package.
+
+## tb_levelgen.py — new levels in the game's style
+
+Learns the style from the disc's levels, designs a level or builds a plan, checks it and writes a `.tbmap`:
+[docs/LEVELGEN.md](../docs/LEVELGEN.md). The code is in `tools/levelgen/`.
+
+## tb_ai.py, tb_mcp.py, tb_aichat.py — create with AI
+
+The commands an AI designs a map with, the MCP server for AI apps and the box in the editor: [docs/AI.md](../docs/AI.md).
 
 ## For the PC port's launcher: prepare.py, package_release.py
 

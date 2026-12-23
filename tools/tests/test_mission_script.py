@@ -91,8 +91,9 @@ class WordsTest(unittest.TestCase):
                 f"const m = {json.dumps(example())};"
                 "const text = h => h.replace(/<select.*?<\\/select>/g, s => (/selected>([^<]*)/.exec(s) || [])[1])"
                 ".replace(/<input[^>]*value=\"([^\"]*)\"[^>]*>/g, '$1').replace(/<[^>]*>/g, '').replace(/&#39;/g, \"'\");"
-                "const say = () => { const d = S.describe(m, {units: {5: 'Farmer', 15: 'Lion'}, battle: true, mode: 1,"
-                " teams: 2, nearest: () => ({label: \"Team 2's base\", far: 0})});"
+                "let near = \"Team 2's base\"; const say = () => { const d = S.describe(m, {units: {5: 'Farmer', 15: 'Lion'}, battle: true, mode: 1,"
+                " teams: 2, nearest: () => ({label: near, far: 0}),"
+                " weapon: k => (k === 3 ? 'Shotgun' : '')});"
                 " return {goals: d.goals.map(g => text(g.title + ' when ' + g.when.join(' and '))),"
                 " rules: d.rules.map(r => text(r.when.join(' and ') + ' > ' + r.then.join(', '))), setup: d.setup.map(text)}; };"
                 + body)
@@ -103,11 +104,25 @@ class WordsTest(unittest.TestCase):
     def test_sentences(self):
         d = self.run_js("console.log(JSON.stringify(say()))")
         self.assertEqual(d["goals"], ["Win when only 1 team is left alive", "Team 1 loses when clock 1 reaches 1:00"])
-        self.assertEqual(d["rules"][0], "Team 2's base is destroyed > drop a hidden weapon crate (kind 3) here, "
+        self.assertEqual(d["rules"][0], "Team 2's base is destroyed > drop a crate with Shotgun here, "
                                         "add 1 to counter 1")
         self.assertIn("any team takes zone 1", d["rules"][1])
         self.assertIn("send in 1 Farmer here", d["rules"][2])
         self.assertIn("Health of Lion: 90", d["setup"])
+
+    def test_a_counter_says_what_it_counts(self):
+        d = self.run_js(
+            "const model = JSON.stringify(m.records[9]), rule = (objs, conds) => ({...JSON.parse(model), objs, conds, crates: [], rearm: []});"
+            "m.records = m.records.filter(r => r.t === 3 || r.t === 4); m.start = [];"
+            "const s = m.records.filter(r => r.t === 3), counter = s.findIndex(r => r.mode !== 5 && [r.units, r.teams, r.props, r.items].every(l => l && !l.length));"
+            "const c = m.records.filter(r => r.t === 4).length;"
+            "m.records.push({t: 4, a: counter, b: 0, op: 4, value: 1}, {t: 4, a: counter, b: 0, op: 0, value: 2});"
+            "m.records.push(rule([[10, 10]], [c]), rule([[20, 10]], [c]), rule([[30, 10]], [c]), rule([], [c + 1]));"
+            "near = 'house 1'; const out = [say().rules[3]]; m.records[m.records.length - 5].value = 4; out.push(say().rules[3]);"
+            "m.records[m.records.length - 6].value = 2; out.push(say().rules[3]); console.log(JSON.stringify(out))")
+        self.assertIn("2 of the 3 houses are destroyed (counter 1)", d[0])
+        self.assertIn("only 3 are counted", d[1])
+        self.assertIn("counter 1 is 4 (changed by rules 1, 2 and 3)", d[2])
 
     def test_time_limit_takes_its_clocks_along(self):
         d = self.run_js("S.setValue(m, 'timeLimit', 'time', '5:30');"
@@ -172,7 +187,7 @@ class TemplatesTest(WordsTest):
           for (const w in E.WHEN) for (const t in E.THEN) all[w + ' ' + t] = E.ruleFrom(w, t);
           for (const [name, t] of Object.entries(all)) {
             const x = JSON.parse(JSON.stringify(m)), n = x.records.length;
-            t.make(x, [{x: 40, z: 80}, {x: 80, z: 80}].slice(0, t.places.length), {battle: true, teams: 4, unit: 35});
+            t.make(x, [{x: 40, z: 80}, {x: 80, z: 80}].slice(0, t.places.length), {battle: true, teams: 4, unit: 35, kind: 0});
             const back = JSON.parse(JSON.stringify(x));
             for (let i; (i = back.records.findIndex((r, k) => k >= n && (r.conds || r.mode === 2 || r.mode === 3))) >= 0;)
               (back.records[i].t === 3 ? E.removeZone : E.removeRecord)(back, i);

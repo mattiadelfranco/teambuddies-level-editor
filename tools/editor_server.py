@@ -31,6 +31,9 @@ import tb_tbmap
 import tb_toys
 import tb_teams
 import tb_walls
+import tb_ai
+import tb_aichat
+import tb_aidesk
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -434,6 +437,17 @@ def _mission_teams(mission):
     return struct.unpack_from("<I", d, 8 + mission * 8)[0]
 
 
+def _bases(entry):
+    folder, files = tb_tbmap.level_files(entry)
+    return tb_tbmap.pad_count(os.path.join(folder, files[3]))
+
+
+def _script_teams(entry):
+    """the teams a level's scripts can be about: the mission's, or a custom map's bases when they are more"""
+    n = _mission_teams(int(entry) - 512)
+    return max(n, min(_bases(entry), tb_teams.MAX_TEAMS), 2) if PORT_MAPS else max(n, 2)
+
+
 def mission_battles(entry):
     """The battles whose rules a level's page shows: [{mode, name, slot, path}]. The launcher's custom map: the ones it
     is played in, each with its own script (rules/<type>.bin, which travels in the .tbmap) or, until it is changed,
@@ -471,7 +485,7 @@ def api_mission(entry, mode=None):
         return {"entry": entry, "battles": []}
     b = next((b for b in battles if b["mode"] == mode), battles[0])
     ms = tb_mission.load(b["slot"], b["path"])
-    n = max(_mission_teams(int(entry) - 512), 2)
+    n = _script_teams(entry)
     return {"entry": entry, "mode": b["mode"], "dat": tb_mission.ENTRY_BASE + b["slot"], "teams": n,
             "battles": [{"mode": x["mode"], "name": x["name"]} for x in battles],
             "limits": {"rule": tb_mission.RULE_LIMITS, "sensor": tb_mission.SENSOR_LIMITS,
@@ -484,14 +498,13 @@ def api_teams(entry):
     was set to until now), starts, and sides (tb_teams.get_sides; None too when it has no battle to be allied in)."""
     n = int(entry) - 512
     man = tb_tbmap.saved_manifest(entry)
-    folder, files = tb_tbmap.level_files(entry)
-    pads = tb_tbmap.pad_count(os.path.join(folder, files[3]))
-    room = min(tb_teams.MAX_TEAMS, tb_teams.slots(n)) if PORT_MAPS else tb_teams.MAX_TEAMS
+    pads = _bases(entry)
+    room = tb_teams.MAX_TEAMS if PORT_MAPS else tb_teams.GAME_TEAMS
     counts = [b.get("players", 4) for b in tb_teams.battles(man, n)] if PORT_MAPS else [_mission_teams(n)]
     played = [b for b in mission_battles(entry) if b["mode"] in tb_mission.BATTLES]
     count = min(pads, room)
     sides = [tb_teams.get_sides(tb_mission.load(b["slot"], b["path"]), count) for b in played] if count > 1 else []
-    return {"room": room, "set": max((c for c in counts if c <= tb_teams.MAX_TEAMS), default=None),
+    return {"room": room, "set": max((c for c in counts if c <= tb_teams.GAME_TEAMS), default=None),
             "starts": man.get("starts") if man.get("starts") in tb_teams.STARTS else "shuffled",
             "battles": [b["name"] for b in played],
             "sides": None if not sides else sides[0] if all(s == sides[0] for s in sides) else "custom"}
@@ -522,10 +535,6 @@ def save_teams(entry, teams):
         man["starts"] = "fixed"
     else:
         man.pop("starts", None)
-    if teams.get("sides"):   # the bases the port adds for players 5 and 6 are on no side: a side would win over them
-        for b in man.get("battles", []):
-            if b["type"] == "deathmatch":
-                b["players"] = min(b.get("players", 4), tb_teams.MAX_TEAMS)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(man, f, indent=2, ensure_ascii=False)
 
@@ -544,7 +553,7 @@ def make_scripts(entry, scripts):
         if model:
             ms = tb_mission.from_model(model, ms)
         if change.get("relations"):
-            n = max(_mission_teams(int(entry) - 512), 2)
+            n = _script_teams(entry)
             rel = {int(t): {"nemici": [int(v) for v in c.get("nemici", []) if 0 <= int(v) < n],
                             "alleati": [int(v) for v in c.get("alleati", []) if 0 <= int(v) < n]}
                    for t, c in change["relations"].items() if 0 <= int(t) < n}
@@ -629,7 +638,8 @@ def apply_edits(entry, edits):
         zones, o3, end3 = _parse_s3(d, offs)
         if not zones:
             raise ValueError("s3: il livello non ha zone casse da usare come modello")
-        van = open(os.path.join(BIND, entry, os.path.basename(pld_path)), "rb").read()
+        disc = os.path.join(BIND, entry)   # by its ending: a custom map's files can have another level's name
+        van = open(next(os.path.join(disc, f) for f in os.listdir(disc) if f.endswith(".PLD")), "rb").read()
         van_cnt = struct.unpack_from("<I", van,
                                      struct.unpack_from("<17I", van, 8)[3] + 8)[0]
         centers = [_zone_center(z) for z in zones]
@@ -1380,6 +1390,9 @@ def export_to_game(entry, body=None):
 WORK_LOCK = threading.Lock()
 
 
+AI = tb_aidesk.Desk(sys.modules[__name__])   # the maps an AI makes (docs/AI.md)
+
+
 class Server(ThreadingHTTPServer):
     """A thread per connection. Browsers open spare connections and send nothing on them for a while: with a single
     thread one of those stopped the server, the next ones filled the queue, and Windows refuses a connection when the
@@ -1416,6 +1429,10 @@ class H(BaseHTTPRequestHandler):
             self._refuse("another site")
             return False
         path, _, query = self.path.partition("?")
+        given = self.headers.get("X-TB-AI")   # tb_mcp.py, the AI apps' way in: two requests, never from a page
+        if given is not None and origin is None and path in ("/api/ai/open", "/api/ai/put"):
+            if hmac.compare_digest(given.encode(), AI.key.encode()):
+                return True
         args = parse_qsl(query, keep_blank_values=True)
         name = "token" if LEGACY_TOKEN_URL else "key"
         given = next((v for k, v in args if k == name), None)
@@ -1472,7 +1489,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._allowed():
             return
-        self.path = self.path.split("?", 1)[0]   # ?level=NNNN is the page's own (main.js)
+        self.path, _, self.query = self.path.partition("?")   # the page's own ?level=NNNN is for main.js
         if self.path in ("/", "/editor"):
             return self._file(os.path.join(WEB, "index.html"))
         if self.path.startswith(("/js/", "/css/")) or self.path == "/editor.css":
@@ -1480,7 +1497,24 @@ class H(BaseHTTPRequestHandler):
             if p.startswith(WEB) and os.path.isfile(p):
                 return self._file(p)
             return self._json({"err": "not found"}, 404)
+        if self.path.startswith("/api/ai/"):   # takes WORK_LOCK itself when it touches the map: a drawing is long
+            return self._ai(AI.get, dict(parse_qsl(self.query)))
         self._one_at_a_time(self._get_level)
+
+    def _ai(self, work, arg):
+        try:
+            r = work(self.path[len("/api/ai/"):], arg)
+        except (tb_ai.Problem, tb_aichat.Refused, ValueError) as e:
+            return self._json({"ok": False, "err": str(e)}, 400)
+        except Exception as e:
+            return self._json({"ok": False, "err": f"{type(e).__name__}: {e}"}, 500)
+        if not isinstance(r, bytes):
+            return self._json(r)
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(r)))
+        self.end_headers()
+        self.wfile.write(r)
 
     def _get_level(self):
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
@@ -1489,8 +1523,9 @@ class H(BaseHTTPRequestHandler):
             entry = self.path.split("/")[-1]
             if not entry.isdigit():
                 return self._json({})
-            # hasSong: the level's folder has its own music.mp3 (the Export dialog says so)
-            return self._json(dict(tb_tbmap.saved_manifest(entry), hasSong=tb_tbmap.has_song(entry)))
+            # hasSong, hasPicture: the level's folder has its own music.mp3, loading.png (the page's Map info says so)
+            return self._json(dict(tb_tbmap.saved_manifest(entry), hasSong=tb_tbmap.has_song(entry),
+                                   hasPicture=tb_tbmap.has_picture(entry)))
         if self.path == "/api/levels":
             return self._json(tb_level.list_levels())
         if self.path.startswith("/api/mission/"):
@@ -1498,7 +1533,7 @@ class H(BaseHTTPRequestHandler):
             if not (entry.isdigit() and 512 <= int(entry) < 560):
                 return self._json({"err": "unknown level"}, 404)
             try:
-                mode = dict(parse_qsl(self.path.partition("?")[2])).get("battle", "")
+                mode = dict(parse_qsl(self.query)).get("battle", "")
                 return self._json(api_mission(entry, int(mode) if mode.isdigit() else None))
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
@@ -1525,6 +1560,7 @@ class H(BaseHTTPRequestHandler):
                 lvl = tb_level.parse_level(entry)
                 if lvl:
                     lvl["crates"] = tb_tbmap.own_crates(entry)
+                    lvl["s2"] = tb_tbmap.own_hidden(entry, lvl["s2"])
                 return self._json(lvl)
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
@@ -1585,6 +1621,8 @@ class H(BaseHTTPRequestHandler):
             return
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
+        if self.path.startswith("/api/ai/"):
+            return self._ai(AI.post, body)
         self._one_at_a_time(self._post, body)
 
     def _post(self, body):
@@ -1616,7 +1654,12 @@ class H(BaseHTTPRequestHandler):
                 scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
                 if teams is not None:
                     scripts = team_scripts(body["entry"], teams, scripts)
+                hidden, had = None, "s2" in body["edits"]
+                if had:
+                    body["edits"]["s2"], hidden = tb_tbmap.split_hidden(body["edits"]["s2"])
                 res = apply_edits(body["entry"], body["edits"])
+                if had and hidden != tb_tbmap.saved_manifest(body["entry"]).get("hidden"):
+                    tb_tbmap.settings(body["entry"], {"hidden": hidden})
                 if zcfg is not None:
                     res["zoneCfg"] = apply_zonecfg(int(body["entry"]) - 512, zcfg)
                 if pups is not None:
@@ -1646,7 +1689,7 @@ class H(BaseHTTPRequestHandler):
             elif self.path == "/api/export_tbmap":
                 # the level as a .tbmap for the PC port (tb_tbmap.py); TB_PORT_MAPS: the port's maps/ folder, where a
                 # copy goes too
-                if "battles" in body:   # the Export dialog: format 2's settings first (tbmap.json, loading.png, music.mp3)
+                if "battles" in body:   # from Map info and Rules: format 2's settings first (tbmap.json, loading.png, music.mp3)
                     tb_tbmap.settings(str(body["entry"]), body,
                                       base64.b64decode(body["loading"]) if body.get("loading") else None,
                                       bool(body.get("loadingClear")),
@@ -1669,6 +1712,7 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
     server = Server(("127.0.0.1", PORT), H)   # first: a port taken stops here, before the address is printed
+    AI.announce(PORT)
     if "TB_EDITOR_TOKEN" in os.environ:
         print(f"Editor: http://127.0.0.1:{PORT}/  (the launcher opens it with its key; Ctrl+C to quit)", flush=True)
     else:   # a key good once: the browser keeps a cookie after it

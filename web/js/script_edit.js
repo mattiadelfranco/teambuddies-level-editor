@@ -210,7 +210,7 @@ export const WHEN = {
 export const THEN = {
   crate: {
     label: 'drop a weapon crate', places: [{ say: 'where the crate falls' }],
-    make: (m, [p], r) => { r.crates = [[...toCell(p.x, p.z), 0, 0]]; },
+    make: (m, [p], r, ctx) => { r.crates = [[...toCell(p.x, p.z), 0, ctx.kind]]; },
   },
   units: {
     label: 'send in units', places: [{ say: 'where the units arrive' }], units: true,

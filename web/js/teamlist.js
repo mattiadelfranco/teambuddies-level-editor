@@ -1,10 +1,12 @@
-// The Teams part of the Level tab: the teams on the map, whose base player 1 starts at, and the alliances.
+// The Teams section: the teams on the map in their order, who starts where, and the alliances. What belongs to one team is
+// in its card on the map (card.js).
 import { store } from './store.js';
 import * as T from './teams.js';
-import { selection, setSelection } from './items.js';
-import { armCopy, armQuick } from './catalog.js';
-import { setSpots } from './view2d.js';
-import { openMenu } from './ctxmenu.js';
+import { armTeam } from './catalog.js';
+import { selectTeam, teamOf } from './card.js';
+import { setSpots } from './spots.js';
+import { look } from './stage.js';
+import { openFor } from './ctxmenu.js';
 import { cfg } from './api.js';
 
 const $ = id => document.getElementById(id);
@@ -15,121 +17,95 @@ const act = fn => {
   let err;
   store.apply(() => { err = fn(); });
   store.emit('mission');
-  if (err) store.say(err);
+  if (err) store.say('⚠ ' + err);
 };
 
 export function render() {
   const box = $('lv-teamlist'), ed = store.ed;
   if (!box || !ed || !ed.teams) return;
   if (shownFor !== store.entry) { shownFor = store.entry; rows = 2; }
-  if (box.contains(document.activeElement)) document.activeElement.blur();   // it is about to be made again
   const t = ed.teams, all = T.parts(), n = T.count(), extra = ed.s0.length - n, battle = t.battles.length > 0;
   let h = '';
-  if (t.wrong > n) h += `<div class="tm-info"><b>Team count corrected</b><br>This map was set to ${t.wrong} teams but has ${n}
-    base${n === 1 ? '' : 's'}. Save to make it a ${n}-team map.</div>`;
-  h += `<div class="tm-head"><h3>Teams <span class="hint">${ed.s0.length} on the map</span></h3>
-    <button class="tm-link" data-do="add"${T.room() ? '' : ' disabled'}>+ Add team</button></div>
-    <div class="hint">${!battle ? 'The team at the top is yours.' : n < 2 ? 'Add one more team: a battle needs two.'
-    : (n === 2 ? 'For 2 players.' : `For 2 ${n === 3 ? 'or' : 'to'} ${n} players.`) + ' Drag to change the order: the first team is player 1.'}
-    ${T.room() ? '' : T.FULL()}</div>`;
+  if (t.wrong > n) h += `<div class="tm-info">This map was set to ${t.wrong} teams but has ${n}. Save to correct it.</div>`;
   h += all.map((p, i) => row(p, i, i >= n)).join('');
-  if (extra > 0) h += `<div class="tm-info">Only the first ${n} teams play: ${cfg.port ? 'the level this map is made from' : 'a battle'}
-    has room for ${n}.</div>`;
+  if (extra > 0) h += `<div class="tm-info warn">Only the first ${n} teams play: ${cfg.port ? 'the map this one is made from' : 'a battle'} has room for ${n}.</div>`;
+  h += T.room() ? '<button type="button" class="add" data-do="add">+ Add a team</button>' : `<p class="hint">${T.FULL()}</p>`;
+  h += `<p class="hint">${!battle ? 'The first team is yours.' : n < 2 ? 'A battle needs two teams.' : n === 2 ? 'For 2 players.' : `For 2 ${n === 3 ? 'or' : 'to'} ${n} players.`}</p>`;
   if (battle && n > 1) {
     const fixed = t.starts === 'fixed';
-    h += `<h4>Starting bases</h4>${seg('starts', [['fixed', 'As numbered'], ['shuffled', 'Shuffled']], t.starts)}
-      <div class="hint">${fixed ? 'Player 1 always starts at the base marked ★, player 2 at the second, and so on.'
+    h += `<div class="box"><h3>Who starts where</h3>${seg('starts', [['fixed', 'In this order'], ['shuffled', 'Drawn each time']], t.starts)}
+      <p class="hint">${fixed ? 'Player 1 starts at Team 1, player 2 at Team 2, and so on. Drag a team up or down to change it.'
       : t.battles.some(b => b === 'capture' || b === 'bombball')
-        ? 'Death Match, Domination and every online battle draw the bases; ★ counts only in Capture and Bomb Ball on one PC.'
-        : 'Every battle draws who starts where; ★ does not count.'}</div>`;
-    h += '<h4>Alliances</h4>' + (n < 3 ? '<div class="hint">With three teams or more they can be on sides.</div>' : allies(n, t));
+        ? 'Drawn at each battle, except in Capture and Bomb Ball on one PC: there player 1 starts at Team 1.'
+        : 'Drawn at each battle.'}</p></div>`;
+    h += `<div class="box"><h3>Alliances</h3>${n < 3 ? '<p class="hint">With three teams or more they can be on sides.</p>' : allies(n, t)}</div>`;
   }
-  box.innerHTML = h;
+  if (h === was) return;
+  const at = box.contains(document.activeElement) ? [...box.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+  box.innerHTML = was = h;
+  if (at >= 0) { const b = box.querySelectorAll('button')[at]; if (b) b.focus(); }
 }
+let was = '';
 
-const seg = (name, opts, now) => `<div class="tm-seg">${opts.map(([v, label]) =>
-  `<button data-do="${name}" data-v="${v}" aria-pressed="${v === now}">${label}</button>`).join('')}</div>`;
-const chip = (i, drag) => `<span class="tm-n" style="background:${T.COLORS[i % 4]}"${drag ? ` draggable="true" data-chip="${i}"` : ''}>${i + 1}</span>`;
+const seg = (name, opts, now) => `<div class="seg wide">${opts.map(([v, label]) =>
+  `<button type="button" data-do="${name}" data-v="${v}" aria-pressed="${v === now}"${v === now ? ' class="on"' : ''}>${label}</button>`).join('')}</div>`;
+const chip = (i, drag) => `<span class="chip" style="background:${T.COLORS[i % T.COLORS.length]}"${drag ? ` draggable="true" data-chip="${i}"` : ''}>${i + 1}</span>`;
 
 function row(p, i, off) {
-  const t = store.ed.teams, battle = t.battles.length > 0;
-  const crates = T.cratesNear(p), want = T.wantsCrates();
-  const part = (ok, name) => `<span class="${ok ? 'tm-ok' : 'tm-no'}">${ok ? '✓' : '!'} ${name}</span>`;
-  const fix = (what, text, label) => `<div class="tm-fix">${text} <button class="tm-link" data-do="part" data-v="${what}">${label}</button></div>`;
+  const t = store.ed.teams, battle = t.battles.length > 0, n = store.ed.s0.length;
+  const lacks = [p.house ? '' : 'house', p.flag ? '' : 'flag', T.wantsCrates() && !T.cratesNear(p) ? 'crates' : ''].filter(Boolean);
   const side = t.allies === 'sides' && !off ? store.ed.s0[i][T.SIDE] || 0 : -1;
-  const on = selection().some(s => s.k === 's0' && s.i === i);
-  return `<div class="tm-row${on ? ' sel' : ''}${off ? ' off' : ''}" draggable="true" data-i="${i}">
-    <div class="tm-line"><span class="tm-grip" aria-hidden="true">⠿</span>${chip(i)}<b>Team ${i + 1}</b>
-      ${side >= 0 ? `<button class="tm-side s${side}" data-do="side" title="Side ${T.SIDE_NAMES[side]}: click for the next side">${T.SIDE_NAMES[side]}</button>` : ''}
-      <span class="tm-gap"></span>
-      ${off ? '<span class="hint">not used</span>' : i === 0
-    ? `<span class="tm-p1${battle && t.starts !== 'fixed' ? ' dim' : ''}">★ ${battle ? 'Player 1' : 'You'}</span>`
-    : battle ? '<button class="tm-link" data-do="p1">Make player 1</button>' : ''}
-      <button class="tm-more" data-do="menu" aria-label="Team ${i + 1}: more">⋯</button></div>
-    ${off ? '</div>' : `<div class="tm-parts">${part(true, 'Pad')}${part(p.house, 'House')}${part(p.flag, 'Flag')}${want ? part(crates, 'Crates') : ''}</div>
-    ${p.house ? '' : fix('house', 'No house of its own.', 'Add a house')}
-    ${p.flag ? '' : fix('flag', 'No flag pole of its own.', 'Add a flag')}
-    ${crates || !want ? '' : fix('crates', 'No crates fall near this base.', 'Add a crate zone')}</div>`}`;
+  const note = off ? '<small>not used</small>' : lacks.length ? `<small class="no">no ${lacks.join(', no ')}</small>`
+    : i === 0 && (!battle || t.starts === 'fixed') ? `<small class="p1">★ ${battle ? 'player 1' : 'you'}</small>` : '';
+  return `<div class="tm-row${teamOf() === i ? ' sel' : ''}${off ? ' off' : ''}" draggable="true" data-i="${i}">
+    <span class="tm-grip" aria-hidden="true">⠿</span><button type="button" class="tm-name" data-do="show">${chip(i)}<b>Team ${i + 1}</b>${note}</button>
+    ${side >= 0 ? `<button type="button" class="tm-side s${side}" data-do="side" title="On side ${T.SIDE_NAMES[side]}. Click for the next side">${T.SIDE_NAMES[side]}</button>` : ''}
+    ${n > 1 ? `<button type="button" class="tm-mv" data-do="up" aria-label="Move Team ${i + 1} up"${i ? '' : ' disabled'}>↑</button><button type="button" class="tm-mv" data-do="down" aria-label="Move Team ${i + 1} down"${i < n - 1 ? '' : ' disabled'}>↓</button>` : ''}</div>`;
 }
 
 function allies(n, t) {
-  let h = seg('allies', [['none', 'Free for all'], ['sides', 'Sides']], t.allies);
-  if (t.allies === 'custom') return h + `<div class="tm-info">This map's script has alliances of its own, which are not two or more
-    sides. They stay as they are until you choose here.</div>`;
+  let h = seg('allies', [['none', 'Everyone alone'], ['sides', 'Sides']], t.allies);
+  if (t.allies === 'custom') return h + `<div class="tm-info">This map has alliances of its own. They stay as they are until you
+    choose here.</div>`;
   if (t.allies !== 'sides') return h;
   const side = [...Array(n).keys()].map(i => store.ed.s0[i][T.SIDE] || 0);
-  const shown = Math.min(n, 4, Math.max(rows, Math.max(...side) + 1));
+  const shown = Math.min(n, T.SIDE_NAMES.length, Math.max(rows, Math.max(...side) + 1));
   for (let s = 0; s < shown; s++) {
     const in_ = side.map((v, i) => (v === s ? chip(i, true) : '')).join('');
     h += `<div class="tm-drop" data-side="${s}"><span class="tm-side s${s}">${T.SIDE_NAMES[s]}</span>${in_ || '<span class="hint">drag a team here</span>'}</div>`;
   }
-  if (shown < Math.min(n, 4)) h += '<button class="tm-link" data-do="addside">+ Side</button>';
+  if (shown < Math.min(n, T.SIDE_NAMES.length)) h += '<button type="button" class="link" data-do="addside">+ One more side</button>';
   const has = b => t.battles.includes(b), points = t.battles.some(b => b !== 'deathmatch');
   h += '<div class="tm-info">' + [
     has('deathmatch') ? '<b>Death Match:</b> a side wins when none of its enemies is left. A team with nobody left when its side wins does not count as a winner.' : '',
     points ? '<b>Domination, Capture, Bomb Ball:</b> allies can\'t hurt each other, but points stay per team.' : '',
-    t.starts === 'fixed' ? '' : 'Choose <b>As numbered</b> above to keep allies where you put them.',
+    t.starts === 'fixed' ? '' : 'Choose <b>In this order</b> above to keep allies where you put them.',
   ].filter(Boolean).join('<br>') + '</div>';
   if (side[0] === side[1]) h += `<div class="tm-info warn">Put teams 1 and 2 on different sides: in a battle with only two teams they would
     have nobody to fight, and it would be over at once.</div>`;
   return h;
 }
 
-function menu(i, x, y) {
-  const n = store.ed.s0.length;
-  openMenu(x, y, [
-    { label: 'Show on the map', run: () => show(i) },
-    ...(T.room() ? [{ label: 'Copy team', run: () => armCopy(i) }] : []),
-    ...(i > 0 ? [{ label: 'Move up', run: () => act(() => T.moveTeam(i, i - 1)) }] : []),
-    ...(i < n - 1 ? [{ label: 'Move down', run: () => act(() => T.moveTeam(i, i + 1)) }] : []),
-    ...(n > 1 ? ['-', { label: 'Delete team', danger: true, run: () => {
-      act(() => T.deleteTeam(i));
-      if (store.ed.s0.length < n) store.say(`Team ${i + 1} deleted with its base. Undo brings it back.`);
-    } }] : []),
-  ]);
-}
-const show = i => store.apply(() => setSelection(T.ownParts(i).map(o => ({ k: o.k, i: o.i }))), 'select');
-
 export function wire() {
   const box = $('lv-teamlist');
   const team = e => { const r = e.target.closest('.tm-row'); return r ? +r.dataset.i : -1; };
+  const show = i => { selectTeam(i); const p = T.parts()[i].pad; look(p.x, p.z); };
   box.addEventListener('click', e => {
     const b = e.target.closest('[data-do]'), i = team(e);
     if (!b) { if (i >= 0) show(i); return; }
     const v = b.dataset.v, t = store.ed.teams;
-    if (b.dataset.do === 'add') armQuick('kit');
-    else if (b.dataset.do === 'p1') act(() => T.makePlayer1(i));
-    else if (b.dataset.do === 'part') act(() => T.addPart(i, v));
+    if (b.dataset.do === 'add') armTeam();
+    else if (b.dataset.do === 'show') show(i);
+    else if (b.dataset.do === 'up' || b.dataset.do === 'down') act(() => T.moveTeam(i, i + (b.dataset.do === 'up' ? -1 : 1)));
     else if (b.dataset.do === 'starts') act(() => { t.starts = v; });
     else if (b.dataset.do === 'allies' && v !== t.allies) act(() => { T.setAllies(v); if (v === 'sides') t.starts = 'fixed'; });
     else if (b.dataset.do === 'side') act(() => {
-      const n = Math.min(T.count(), 4), most = Math.max(rows, ...store.ed.s0.map(p => (p[T.SIDE] || 0) + 1));
+      const n = Math.min(T.count(), T.SIDE_NAMES.length), most = Math.max(rows, ...store.ed.s0.map(p => (p[T.SIDE] || 0) + 1));
       return T.setSide(i, ((store.ed.s0[i][T.SIDE] || 0) + 1) % Math.min(n, most));
     });
     else if (b.dataset.do === 'addside') { rows = Math.max(rows, ...store.ed.s0.map(p => (p[T.SIDE] || 0) + 1)) + 1; render(); }
-    else if (b.dataset.do === 'menu') { const r = b.getBoundingClientRect(); menu(i, r.left, r.bottom + 2); }
   });
-  box.addEventListener('contextmenu', e => { if (team(e) >= 0) { e.preventDefault(); menu(team(e), e.clientX, e.clientY); } });
+  box.addEventListener('contextmenu', e => { if (team(e) >= 0) { e.preventDefault(); selectTeam(team(e)); openFor(e.clientX, e.clientY, null, null); } });
   // the team under the pointer, ringed on the map
   box.addEventListener('mouseover', e => {
     const i = team(e);

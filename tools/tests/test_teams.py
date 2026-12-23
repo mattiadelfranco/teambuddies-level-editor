@@ -28,8 +28,8 @@ def endings(ms):
     conds, sensors = ([r for r in m["records"] if r["t"] == t] for t in (4, 3))
     out = []
     for i in tb_teams.last_standing(m):
-        c = conds[m["records"][i]["conds"][0]]
-        out.append((m["records"][i]["teams"], sorted(t for t, _ in sensors[c["a"]]["teams"]), c["value"]))
+        cs = [conds[c] for c in m["records"][i]["conds"]]
+        out.append((m["records"][i]["teams"], sorted(t for c in cs for t, _ in sensors[c["a"]]["teams"]), cs[0]["value"]))
     return out
 
 
@@ -39,6 +39,19 @@ class SidesTest(unittest.TestCase):
         self.assertEqual(endings(ms), [([0, 2], [1, 3], 0), ([1, 3], [0, 2], 0)])
         self.assertEqual(tb_teams.get_sides(ms, 4), [0, 1, 0, 1])
         self.assertEqual(tb_mission.get_relations(ms, 4)[0], {"nemici": [1, 3], "alleati": [2]})
+
+    def test_six_teams_and_one_against_five(self):
+        ms = tb_teams.set_sides(script(), [0, 1, 1, 1, 1, 1], 6)
+        self.assertEqual(endings(ms), [([0], [1, 2, 3, 4, 5], 0), ([1, 2, 3, 4, 5], [0], 0)])
+        self.assertEqual(tb_teams.get_sides(ms, 6), [0, 1, 1, 1, 1, 1])
+        self.assertLessEqual(max(len(r["teams"] or []) for r in tb_mission.to_model(ms)["records"] if r["t"] == 3), 4)
+        ms = tb_teams.set_sides(tb_teams.set_sides(ms, [0, 1, 2, 0, 1, 2], 6), None, 6)
+        self.assertEqual(endings(ms), [(None, [0, 1, 2, 3], 1)])
+        self.assertEqual(len(ms["records"]), len(tb_teams.set_sides(tb_teams.set_sides(script(), [0, 0, 1, 1, 2, 2], 6), None, 6)["records"]))
+
+    def test_an_ending_with_unlocks_has_four_teams(self):
+        with self.assertRaises(ValueError):
+            script(dict(WIN, teams=[0, 1, 2, 3, 4], unlocks=[1]))
 
     def test_the_rest_of_the_script_keeps_its_meaning(self):
         m = tb_mission.to_model(tb_teams.set_sides(script(), [0, 0, 1], 3))
@@ -87,7 +100,12 @@ class CountTest(unittest.TestCase):
         man = {"battles": [{"type": "deathmatch", "players": 4, "rules": 8}, {"type": "capture", "players": 6}]}
         tb_teams.set_count(man, 6, 3)
         self.assertEqual(man["battles"], [{"type": "deathmatch", "players": 3, "rules": 8},
-                                          {"type": "capture", "players": 6}])
+                                          {"type": "capture", "players": 3}])
+
+    def test_five_and_six_teams(self):
+        man = {"battles": [{"type": "deathmatch", "players": 4}, {"type": "capture", "players": 6}]}
+        self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 5)["battles"]], [5, 5])
+        self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 9)["battles"]], [6, 6])
 
     def test_goals_follow_their_team(self):
         ms = tb_mission.from_model({"timeLimit": 0, "hudSensor": -1, "hudTotal": 0, "powerUps": 1, "start": [],

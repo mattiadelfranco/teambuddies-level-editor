@@ -176,6 +176,8 @@ blue, which builds the recipe's second column. Times are game ticks: 25 a second
   zone has dropped `(end - start) / rate` crates, **those at the start included**; when fewer than 5 of them are left
   each drop makes the interval a fifth longer (`rate * 4915 >> 12`).
 - `end` other than 0 with `rate` 0 is a division by zero.
+- On a map with crate zones of its own the PC port (its `runtime/crate_zones.cpp`, from protocol 32) changes this: a drop
+  that finds no room waits for it, the blue ones first when 40 are on the map, and `end` is only a time.
 - Each crate falls on a random cell of the zone.
 - A zone without a row (the rows go with the first zones, so only the last can lack one): both streams from the start,
   `rate` 60 (the level's `+0x4c`, 60 in all 48), `max` 5, no end.
@@ -231,6 +233,17 @@ from a later world**. The multiplayer maps instead use `which = 3…7`
 (symmetric pairs), so they pull from the crate recipes and their `+0x7c`/`+0x7e`
 are `0xffff`.
 
+In the game they are not crates to open: the toy lies there from the start (a vehicle stands there), so the editor calls
+them "items at the start".
+
+**Any toy, in the PC port** (its `runtime/hidden_toys.cpp`): the package's `"hidden"` names a toy for a record, and the
+port gives it one of the four slots nobody fills, or 3 and 4 when no record picks them; the loaders of vehicles and
+weapons go through all 18 slots, so its model is there. A toy a recipe builds already takes that one's slot. So a map has 6 of
+its own (4 when a record picks 0 or 1), no buddies, and its vehicles count among the 8 of a battle. In the PLD such a
+record has `which` 2; in the page's data it is 100 + the toy (`tb_tbmap.py`, `split_hidden`). Tried in battles on the European
+disc with every weapon, power-up, vehicle and turret the editor offers. The Pistol (36), which has no model, stops the
+loading: the editor leaves it out.
+
 ---
 
 ## PND — terrain and objects
@@ -283,7 +296,7 @@ Turrets and vehicles (see "Static objects"). `u16 count` then records of ten u16
 6    (0)
 7    rotation
 8    (unused in vanilla) — repurposed as TEAM by the ENG patch
-9    (0) — 1 in the PC port: the tank that follows the toys
+9    (0) — in the PC port 1: the tank that follows the toys; 0x100 + n: vehicle n (0 to 83), whatever the type
 ```
 
 World transform: identical to object instances (`wx = 64*x - 0x4000`,
@@ -306,9 +319,12 @@ calibration predated the exact tile-array offset fix and is obsolete.
   after applying the delta-derived affine you must flip the sampled cell
   vertically or every sprite renders mirrored (absolute proof: the pads'
   painted arrows must all point toward the pad center).
-  ⚠️ The engine reserves **32 bytes per tile** in memory (28 used → 16 KB of
-  padding), so the animation queue starts at `tiles_start + 64*64*32 = +131072`,
-  not right after the file records.
+  The vertex colours are 80 80 80 00 on every tile of every level. The flag is 3 when
+  `|h(NW) - h(SE)| > |h(NE) - h(SW)|`, else 0 (98.7 to 99.7% of the tiles of the levels compared).
+- **Surface map**: the 16 KB after the 4096 tiles (`tiles_start + 114688`), 128×128 bytes, a half-tile
+  each, rows from the south (the .PTH's go from the north): 1 ice, 2 snow or sand, 3 water, 4 lava, 5 mud,
+  7 poison, 0 anything else. The .PTH's low half byte is the same. The animation queue follows it, at
+  `tiles_start + 131072`.
 - **A pad's picture** is the 2×2 tiles centred on its s0 record (the coloured
   square with its arrows) plus one animation entry of type 1 per tile, each with
   frames of its own (the game recolours the frames for the team). Nothing in the
@@ -323,6 +339,7 @@ calibration predated the exact tile-array offset fix and is obsolete.
   `u16 n_desc` + `n_desc * 16-byte` descriptors whose field 0 is a **tile index**
   (`z*64 + x`). The animated pad arrows are 4 descriptors over the pad's center;
   moving a pad remaps them (`editor_server._repaint_pad`).
+  Which tiles move goes by their picture: all the tiles with one move, with the same frames, turned with the tile.
 
 The tile array starts at an **exact, fully sequential offset** — there is no
 mystery gap:
@@ -358,7 +375,7 @@ indices — they do **not** group missions.
 
 In a **battle** the mission's set is not used: BATTLE SELECT's TOYS row picks one of the `N_BT_*.BIN` sets, which have
 the same layout. A map of the PC port can bring its own (`crates` in `tbmap.json`, docs/TBMAP_FORMAT.md): they replace
-all of them. The editor's **Recipes** tab edits that key; where an ISO can be built, saving also writes the mission's
+all of them. The editor's **Crates** section edits that key; where an ISO can be built, saving also writes the mission's
 `M_CRATECONTENTS.BIN`.
 
 The six pairs are the six piles the game knows, the same for every team: 1 crate; 2 side by side; 2 stacked; 4 flat;
@@ -606,6 +623,9 @@ The game reads it in two ways:
 - **The tank that follows the toys** (the PC port's own, from its protocol 31): a record whose last `u16` is 1, 0 in all
   the game's levels, places the vehicle this battle's crates build instead of its type's. The type stays when they build
   none, and in older versions of the port: the editor writes 6, a baby tank.
+- **Any vehicle** (the PC port's own, from its protocol 32): a last `u16` of 0x100 + n places vehicle n (`VEHICLES.BIN`'s
+  index, the model's DAT entry less 1120). The editor writes type 6 under it too. Every vehicle was tried in battles on the
+  European disc: they appear, and the computer's buddies drive those they get in.
 - A battle has room for **8 vehicles** in all, those the crates build included; with 9 it never starts. How they are
   counted: "Crate recipes" below.
 
@@ -654,6 +674,9 @@ DAT entries 1150–1165.
   stride 0xf4, flag&1, owner ≠ dummy). In practice only AI bases are owned at
   that moment, so a placed turret is always hostile to the player — which is why
   the team patch (below) exists.
+  The PC port (from protocol 32) reads the record's team field itself: team n is the
+  team that starts at base n, without it (or without that base) the team of the nearest
+  base, players' bases included, and allied teams are spared.
 - **MIPS load bases** (for Ghidra headless, import one binary at a time):
   SCES `0x80014dec`, ENG.BIN `0x80051954`, GAME.BIN `0x800c4240`,
   SYS.BIN `0x80038f80` (from OVERLAY.DAT).
@@ -740,20 +763,23 @@ Turret models have **no PAD**: their assembly comes from elsewhere
 ## Teams
 
 How many teams a level has is the number of its pads (PLD s0), in order: team n is pad n. The editor's Teams list
-(Level tab) works the rest out from them (`tools/tb_teams.py`, `web/js/teams.js`). Read from the European code:
+(Teams section) works the rest out from them (`tools/tb_teams.py`, `web/js/teams.js`). Read from the European code:
 
 - **Teams in play** = the least of the players and computer teams chosen, the map's slots in DAT 956 and its pads (ENG
-  `8007075C`). DAT 956 gives the first units; the map has 4 slots, but maps 0, 34, 37 and 45 have 2. It is not part of a
-  `.tbmap`, so a map made from one of those four has room for 2 teams.
+  `8007075C`), at most 4. DAT 956 gives the first units; the map has 4 slots, but maps 0, 34, 37 and 45 have 2. It is not
+  part of a `.tbmap`: the PC port gives every team of a custom map first units, and plays up to 6 teams, on one PC and
+  online (its `runtime/six.cpp`, from protocol 32; an older one plays the first 4, or 2 on a map made from those four).
 - **Most players** of a battle: its record in DAT 3, or `battles[].players` in a `.tbmap`. The export writes the number
-  of pads there; 5 and 6 (online, where the port adds the bases) are left as they are.
+  of pads there, and the port never plays more teams than the map has pads.
 - **House and flag pole**: each pad in its turn takes the nearest one no other has taken (GAME `800E3214`), however far.
 - **Who starts where**: team n at pad n in the story, Capture and Bomb Ball. In Death Match and Domination the game draws
   the order, and online the port draws it for every battle. `"starts": "fixed"` in a `.tbmap` turns both draws off.
 - **Alliances** (type 8 records of the mission script) go by team number, one way, and are read in every battle type.
   Allies can't hurt each other. The disc's Death Match scripts end when *one* team has anybody left, which two allies
   never reach: with sides, each side gets an ending (type 5) of its own, true when none of the other teams is left. Of
-  its teams, those with somebody left win. Points (type 14) stay per team.
+  its teams, those with somebody left win. A sensor lists at most 4 teams: against more, the ending has two conditions, a
+  sensor each. Everyone on their own with 5 or 6 teams, the port itself waits for the last one. Points (type 14) stay per
+  team.
 - **Goals** of Capture and Bomb Ball (sensor mode 6) name their team by number: they are renumbered when teams change
   places on the list.
 
@@ -837,7 +863,7 @@ u8 not read, u8 message when won (255 the usual), u8 not read, s32 n missions; t
 missions to have done for the unlocks.
 
 The engine's records have room for, per rule: 2 of each list, 6 conditions, 4 animations, rules and strengths; per
-sensor: 4 unit types, teams and zones, 2 props and items; per ending: 10 conditions, 4 teams, 4 unlocks, 7 missions.
+sensor: 4 unit types, teams and zones, 2 props and items; per ending: 10 conditions, 4 teams (8 when it unlocks nothing: they go on into the unlocks' place), 4 unlocks, 7 missions.
 More would write over what follows.
 The loader has room for 4 start actions (ENG `8006FDA8`).
 
