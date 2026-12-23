@@ -29,6 +29,12 @@ export const turn = by => (is3d() ? V3.turnBy(by * Math.PI / 4) : V2.turnBy(by *
 export const zoom = by => (is3d() ? V3.zoomBy(by > 0 ? 1 / 1.35 : 1.35) : V2.zoomBy(by > 0 ? 1.35 : 1 / 1.35));
 export const whole = () => (is3d() ? V3.whole() : V2.whole());
 
+// the switch at this place of the ground. It is part of the ground's picture, so it answers in every section: selecting it
+// opens the one it is in (ui.js)
+let openSwitch = () => {};
+export const onSwitch = fn => { openSwitch = fn; };
+export const switchAt = (wx, wz) => It.items().find(o => o.k === 'sw' && Math.abs(o.x - wx) <= o.w / 2 + 1 && Math.abs(o.z - wz) <= o.h / 2 + 1);
+
 // ---- pressing a thing: it is selected at once, and a drag from there moves what is selected ----
 // what the views need to start a drag; null when the press only added it to the selection or left it out
 export function press(it, shift) {
@@ -38,6 +44,7 @@ export function press(it, shift) {
   return { it, was, start: It.selectionStart(), moved: false };
 }
 export function select(it) {
+  if (it.k === 'sw' && !It.shown().some(o => o.k === 'sw')) openSwitch();
   if (it.k === 's0') selectTeam(it.i);
   else store.apply(() => It.setSelection([it]), 'select');
 }
@@ -52,10 +59,13 @@ export function release(d) {
   else store.emit('again');
 }
 
-// a click on the ground: the crate zone whose square it is in, else nothing is selected any more
+// the smallest area that hurts, heals or freezes this place is in
+export const areaUnder = (wx, wz) => It.shown().filter(o => o.k === 'ea' && Math.abs(o.x - wx) <= o.w / 2 && Math.abs(o.z - wz) <= o.h / 2).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+
+// a click on the ground: the area or crate zone whose square it is in, else nothing is selected any more
 export function clickGround(wx, wz) {
   const zone = It.shown().filter(o => o.k === 'cz' && Math.abs(o.x - wx) <= 32 && Math.abs(o.z - wz) <= 32)
-    .sort((a, b) => Math.hypot(a.x - wx, a.z - wz) - Math.hypot(b.x - wx, b.z - wz))[0];
+    .sort((a, b) => Math.hypot(a.x - wx, a.z - wz) - Math.hypot(b.x - wx, b.z - wz))[0] || areaUnder(wx, wz);
   if (zone && !It.isSelected(zone)) { select(zone); return; }
   if (store.sel) store.apply(() => It.clearSelection(), 'select');
   if (!store.view.coords) return;

@@ -96,7 +96,7 @@ export function sentence(row) {
 }
 
 // ---- pictures: a crate as in the game, and the timeline ----
-const COLOURS = [['#e81818', '#a00c0c'], ['#1726f0', '#0a1290']];
+const COLOURS = [['#e81818', '#a00c0c'], ['#1726f0', '#0a1290'], ['#4a4d57', '#17181d']];      // 2: the black one a rule drops
 function crate(x, y, s, k) {
   const [side, line] = COLOURS[k], q = s * 0.22;
   return `<g transform="translate(${x.toFixed(1)},${y})"><rect width="${s}" height="${s}" fill="${side}" stroke="#0a0a10"/>`

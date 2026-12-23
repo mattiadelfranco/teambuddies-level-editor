@@ -6,11 +6,13 @@
 import { recordModel } from './statics.js';
 import { store } from './store.js';
 import { lines } from './mappanel.js';
-import { shown, heightAt, isSelected, selectRect } from './items.js';
+import { shown, heightAt, isSelected, padHalf, selectRect } from './items.js';
 import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke } from './terrain.js';
 import * as TL from './tiles.js';
 import * as AI from './aiwalk.js';
+import * as FX from './effects.js';
+import { paint as paintKinds } from './surface.js';
 import * as P from './placing.js';
 import * as LABELS from './labels.js';
 import * as CARD from './card.js';
@@ -213,7 +215,8 @@ function buildBatches(batches) {
     const vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-    return { vbo, n, tex: b.t, col: [b.c[0] / 128, b.c[1] / 128, b.c[2] / 128, 1] };
+    const lo = [0, 1, 2].map(k => b.p.reduce((v, q, i) => (i % 3 === k ? Math.min(v, q) : v), Infinity)), hi = [0, 1, 2].map(k => b.p.reduce((v, q, i) => (i % 3 === k ? Math.max(v, q) : v), -Infinity));
+    return { vbo, n, lo, hi, tex: b.t, col: [b.c[0] / 128, b.c[1] / 128, b.c[2] / 128, 1] };
   });
 }
 
@@ -291,6 +294,7 @@ export function composeGround() {
       x.fillRect(cc * cell, r * cell, cell, cell);
     }
   }
+  if (v.kinds) paintKinds(x, 2048);
   if (E3.ground) E3.gl.deleteTexture(E3.ground);
   E3.ground = tex(c);
 }
@@ -486,9 +490,9 @@ function render() {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, E3.terr.ibo);
     gl.drawElements(gl.TRIANGLES, E3.terr.n, gl.UNSIGNED_SHORT, 0);
   }
-  const list = items3();
+  const list = items3(), on = it => isSelected(it) || P.isLit(it);
   // real models for instances
-  if (store.view.layers.obj) {
+  if (store.view.layers.obj || P.choosing('in')) {
     for (const it of list) {
       if (it.k !== 'in') continue;
       const name = (store.lvl.models[it.m] || '').toUpperCase();
@@ -496,22 +500,29 @@ function render() {
       const y = (it.alt || 0) / 8;
       const yaw = instYaw(it.rot);
       if (ms) for (const b of ms)
-        drawMesh(b, it.tx, y, it.tz, yaw, b.col, b.tex ? E3.texs[b.tex] : null, true);
+        drawMesh(b, it.tx, y, it.tz, yaw, P.isLit(it) ? [b.col[0] * 1.7, b.col[1] * 1.5, b.col[2] * 0.9, 1] : b.col, b.tex ? E3.texs[b.tex] : null, true);
       else drawMesh(E3.gizmo.box, it.tx, y, it.tz, yaw, [0.55, 0.55, 0.6, 1], null, true);
     }
   }
   // gizmos
   for (const it of list) {
-    const isSel = isSelected(it);
+    const isSel = on(it);
     if (it.k === 's0') {
-      // the pad's square as the game has it: one tile around its centre (what a unit or crate must be on),
-      // light unless selected (the painted 2 x 2 pad shows through)
-      drapedQuadRect(it.tx - 0.5, it.tz - 0.5, it.tx + 0.5, it.tz + 0.5,
+      // the pad's square as the game has it: the crates' square around its centre (what a unit or
+      // crate must be on), light unless selected (the painted pad shows through)
+      const h = padHalf();
+      drapedQuadRect(it.tx - h, it.tz - h, it.tx + h, it.tz + h,
         rgba(COLORS[it.i % COLORS.length], isSel ? 0.75 : 0.35));
     } else if (it.k === 'cz') {
       const c = isSel ? [0.93, 0.76, 0.28, 1] : [1, 0.5, 0.05, 0.9], w = isSel ? 0.22 : 0.12, x = it.tx, z = it.tz;
       drapedQuad(x, z, 4, [c[0], c[1], c[2], isSel ? 0.45 : 0.3]);
       for (const q of [[x - 4, z - 4, x + 4, z - 4 + w], [x - 4, z + 4 - w, x + 4, z + 4], [x - 4, z - 4, x - 4 + w, z + 4], [x + 4 - w, z - 4, x + 4, z + 4]]) drapedQuadRect(...q, c);
+    } else if (it.k === 'sw') {
+      drapedQuadRect(it.tx - it.w / 16, it.tz - it.h / 16, it.tx + it.w / 16, it.tz + it.h / 16, rgba(it.col, isSel ? 0.7 : 0.35));
+    } else if (it.k === 'ea') {
+      const [x0, z0, x1, z1] = [it.tx - it.w / 16, it.tz - it.h / 16, it.tx + it.w / 16, it.tz + it.h / 16], c = isSel ? [1, 1, 1, 1] : rgba(it.col, 1), w = 0.12;
+      drapedQuadRect(x0, z0, x1, z1, rgba(it.col, isSel ? 0.5 : 0.35));
+      for (const q of [[x0, z0, x1, z0 + w], [x0, z1 - w, x1, z1], [x0, z0, x0 + w, z1], [x1 - w, z0, x1, z1]]) drapedQuadRect(...q, c);
     } else if (it.k === 'tp') {
       const hw = Math.max(it.w / 16, 0.25), hh = Math.max(it.h / 16, 0.25);
       const col = it.entrance ? [0.77, 0.42, 0.94, isSel ? 0.6 : 0.32]
@@ -554,7 +565,7 @@ function render() {
           [0, 0.82, 0.83, isSel ? 1 : 0.85], null, true);
       }
     } else if (it.k !== 'in') {   // a point of a PLD list
-      drawMesh(it.k === 'hw' ? E3.gizmo.box : E3.gizmo.cone, it.tx, heightAt(it.tx, it.tz), it.tz, 0,
+      drawMesh(it.k === 'hw' || it.k === 'bc' ? E3.gizmo.box : E3.gizmo.cone, it.tx, heightAt(it.tx, it.tz), it.tz, 0,
         rgba(it.col, isSel ? 1 : 0.85), null, true);
     }
   }
@@ -573,6 +584,7 @@ function render() {
       gl.depthMask(true);
     }
   }
+  if (P.lit && P.lit.k === 'in') drapedRing(P.lit.x / 8, P.lit.z / 8, 1.9, [0.93, 0.76, 0.28, 1], 0.3);
   if (spots) {      // what the page points at
     gl.depthMask(false);
     for (const q of spots) {
@@ -590,6 +602,10 @@ function render() {
   if (store.tool === 'ai' && E3.brushPos) {
     const s = AI.A.size, q = E3.brushPos.map(v => Math.floor(v * 2 - (s - 1) / 2) / 2);
     drapedQuadRect(q[0], q[1], q[0] + s / 2, q[1] + s / 2, AI.A.mode === 'block' ? [1, 0.27, 0.27, 0.6] : [0.18, 0.84, 0.45, 0.6]);
+  }
+  if (store.tool === 'effect' && E3.brushPos) {
+    const g = FX.preview(E3.brushPos[0] * 8, E3.brushPos[1] * 8);
+    drapedQuadRect(g.x / 8, g.z / 8, (g.x + g.w) / 8, (g.z + g.h) / 8, [...g.col.map(v => v / 255), 0.7]);
   }
   drawGhost();
   // brush ring (heights tool)
@@ -631,6 +647,7 @@ function drawPaint() {
   drawMesh({ vbo: b, n: v.length / 8 }, 0, 0, 0, 0, g.canvas ? [1, 1, 1, 0.85] : [line[0], line[1], line[2], 0.35], g.canvas ? paintTex : null, false);
   gl.deleteBuffer(b);
   gl.depthMask(true);
+  if (g.things) drawPieces(g.things, g.x, g.z, (x, z) => y(Math.min(g.w, Math.round(x - g.x)), Math.min(g.h, Math.round(z - g.z))));
   // its edge
   const e = [], w = 0.07, side = (i0, j0, i1, j1) => {
     const dx = j1 === j0 ? 0 : w, dz = j1 === j0 ? w : 0, p = [[i0, j0, -1], [i1, j1, -1], [i1, j1, 1], [i0, j0, -1], [i1, j1, 1], [i0, j0, 1]];
@@ -647,15 +664,17 @@ function drawPaint() {
 
 // what is being placed, under the pointer: see-through until it is put down
 function drawGhost() {
-  if (!P.armed || !E3.ghostAt) return;
-  for (const g of P.armed.ghost || []) {
-    const x = E3.ghostAt[0] + g.dx, z = E3.ghostAt[1] + g.dz, y = heightAt(x, z);
+  if (P.armed && E3.ghostAt) drawPieces(P.armed.ghost || [], ...E3.ghostAt, heightAt);
+}
+function drawPieces(list, ax, az, groundAt) {
+  for (const g of list) {
+    const x = ax + g.dx, z = az + g.dz, y = g.y === undefined ? groundAt(x, z) : g.y;
     if (g.square) {
       drapedQuadRect(x - g.square, z - g.square, x + g.square, z + g.square, rgba(g.col, 0.55));
       continue;
     }
     const ms = g.dat ? globalMesh(g.dat) : E3.models && E3.models[g.model.toUpperCase()];
-    const yaw = g.rot === undefined ? g.dat ? Math.PI : 0 : instYaw(g.rot);
+    const yaw = g.yaw !== undefined ? g.yaw : g.rot === undefined ? g.dat ? Math.PI : 0 : instYaw(g.rot);
     if (ms) for (const b of ms) drawMesh(b, x, y, z, yaw, [b.col[0], b.col[1], b.col[2], 0.6], b.tex ? (g.dat ? GLB.texs.get(b.tex) : E3.texs[b.tex]) : null, true);
     drapedRing(x, z, 0.9, [0.93, 0.76, 0.28, 0.95], 0.1);
   }
@@ -768,10 +787,31 @@ function drapedRing(cx, cz, r, col, w = 0.08) {
 }
 
 // ---------------------------------------------------------------- input ----
+// the thing to choose (placing.js) under the pointer: an object by the box its model takes on the screen, the nearest to
+// the eye first; a crate zone by its square on the ground
+function pickChoice(mx, my) {
+  const w = E3.cv.clientWidth, h = E3.cv.clientHeight, g = groundHit(mx, my, w, h);
+  let best = null, bd = Infinity;
+  for (const it of items3()) {
+    if (!P.armed.kinds.includes(it.k)) continue;
+    let d = Infinity;
+    if (it.k === 'cz') { if (g && Math.abs(g[0] - it.tx) <= 4 && Math.abs(g[1] - it.tz) <= 4) d = Math.hypot(g[0] - it.tx, g[1] - it.tz); } else {
+      const ms = (E3.models && E3.models[(it.raw || '').toUpperCase()]) || [{ lo: [-0.5, 0, -0.5], hi: [0.5, 1, 0.5] }], y = (it.alt || 0) / 8, a = instYaw(it.rot), c = Math.cos(a), s = Math.sin(a);
+      const lo = [0, 1, 2].map(k => Math.min(...ms.map(b => b.lo[k]))), hi = [0, 1, 2].map(k => Math.max(...ms.map(b => b.hi[k]))), p = [];
+      for (const x of [lo[0], hi[0]]) for (const u of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) p.push(project([it.tx + x * c - z * s, y + u, it.tz + x * s + z * c], E3.vp, w, h));
+      if (p.some(q => !q)) continue;
+      const xs = p.map(q => q[0]), ys = p.map(q => q[1]), pad = 4;
+      if (mx >= Math.min(...xs) - pad && mx <= Math.max(...xs) + pad && my >= Math.min(...ys) - pad && my <= Math.max(...ys) + pad) d = Math.min(...p.map(q => q[2]));
+    }
+    if (d < bd) { bd = d; best = it; }
+  }
+  return best;
+}
 function pick3(mx, my) {
   const tag = LABELS.hit(mx, my);
   if (tag) return { ...tag, tx: tag.x / 8, tz: tag.z / 8 };
-  const w = E3.cv.clientWidth, h = E3.cv.clientHeight;
+  const w = E3.cv.clientWidth, h = E3.cv.clientHeight, g = groundHit(mx, my, w, h), sw = g && STAGE.switchAt(g[0] * 8, g[1] * 8);
+  if (sw) return { ...sw, tx: sw.x / 8, tz: sw.z / 8 };
   let best = null, bd = 26;
   for (const it of items3()) {
     if (it.k === 'in' && !store.view.layers.obj) continue;
@@ -817,6 +857,10 @@ function input() {
       d.what = 'ai';
       store.beginGesture();
       AI.paintAt(g[0] * 8, g[1] * 8, e.altKey);
+    } else if (store.tool === 'effect') {
+      if (!g) return;
+      d.what = 'effect'; d.plane = heightAt(...g);
+      FX.press(g[0] * 8, g[1] * 8, e.altKey);
     } else if (store.tool === 'tiles') {
       if (!g) return;
       const kind = TL.press(g[0], g[1], e.altKey);
@@ -837,18 +881,21 @@ function input() {
   window.addEventListener('mousemove', e => {
     if (!E3.on || !E3.vp || !E3.tanF) return;
     const p = local(e), here = e.target === c;
-    if (!d || ['sculpt', 'ai', 'paint', 'none'].includes(d.what) || d.place) {
+    if (!d || ['sculpt', 'ai', 'paint', 'effect', 'none'].includes(d.what) || d.place) {
       const g = here ? inMap(hit(p, d ? d.plane : undefined)) : null;
       if (g) { store.mouse = [g[0] * 8, g[1] * 8]; STAGE.showCoords(...store.mouse); }
       E3.ghostAt = E3.brushPos = g;
       if (!d) {
-        const it = here && store.tool === 'select' && !P.armed && !PA.drawing ? pick3(...p) : null;
+        const choice = here && P.armed && P.armed.kinds ? pickChoice(...p) : null;
+        const it = choice ? P.point(choice) : here && store.tool === 'select' && !P.armed && !PA.drawing ? pick3(...p) : null;
+        if (P.lit && !choice) P.point(null);
         LABELS.hover(it, ...p);
-        c.style.cursor = P.armed || PA.drawing || store.tool !== 'select' ? 'crosshair' : it ? 'pointer' : 'grab';
+        c.style.cursor = choice ? it.bad ? 'not-allowed' : 'pointer' : P.armed || PA.drawing || store.tool !== 'select' ? 'crosshair' : it ? 'pointer' : 'grab';
         return;
       }
       if (d.what === 'sculpt' && g) moveStroke(g[0], g[1], e.altKey);
       if (d.what === 'ai' && g) AI.paintAt(g[0] * 8, g[1] * 8, e.altKey);
+      if (d.what === 'effect' && g) FX.move(g[0] * 8, g[1] * 8, e.altKey);
       if (d.what === 'paint' && g) TL.paintAt(g[0], g[1], e.altKey);
       if (!d.place) return;
     }
@@ -875,6 +922,7 @@ function input() {
     if (!q || !E3.on) return;
     const still = !q.moved && e.target === c;
     if (q.what === 'sculpt') endStroke();
+    else if (q.what === 'effect') FX.release();
     else if (q.what === 'paint') { store.endGesture(); TL.T.cloneDelta = null; } else if (q.what === 'ai') store.endGesture();
     else if (q.what === 'rect') { const a = E3.rectA, b = E3.rectB; E3.rectA = E3.rectB = null; TL.release(a, b); } else if (q.what === 'area') { PA.drawing = false; store.emit('playarea'); } else if (q.what === 'move') STAGE.release(q.item);
     else if (q.what === 'box') {
@@ -886,7 +934,8 @@ function input() {
       STAGE.boxed(n);
     } else if (still && q.menu) {      // a right-click that did not turn the view
       if (!P.stop() && store.tool !== 'ai') openFor(e.clientX, e.clientY, store.tool === 'select' ? pick3(q.x0, q.y0) : null, q.g && [q.g[0] * 8, q.g[1] * 8]);
-    } else if (still && q.place) {
+    } else if (still && q.place && P.armed && P.armed.kinds) P.choose(pickChoice(q.x0, q.y0));
+    else if (still && q.place) {
       const g = inMap(q.g);
       if (g) P.placeAt(g[0] * 8, g[1] * 8);
     } else if (still && !q.button && store.tool === 'select') {

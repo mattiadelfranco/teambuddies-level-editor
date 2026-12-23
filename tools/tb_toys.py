@@ -84,9 +84,32 @@ def battle_sets(bind):
     return [s for _, s in sorted(out, key=lambda s: s[0])]
 
 
-def valid_pairs(pairs):
-    """a map's own recipes: 6 pairs [normal, mega] of toy ids"""
-    return (isinstance(pairs, list) and len(pairs) == 6
+PILES = {2: 6, 3: 12}         # the piles a pad knows, by how many crates wide it is (docs/FORMATS.md, "Crate recipes")
+
+
+def bigger_piles(sets, catalog):
+    """Recipes to start from for the 6 piles only pads of 3 x 3 crates have (in the port's order: 3 in a row, one and
+    two high, 3 x 2, 3 x 3), and one without a vehicle in case the last has no room: per set of BATTLE SELECT, from the
+    game's other sets, their largest piles' toys first and nothing the set itself has."""
+    out = []
+    rows = [p for i in (5, 4, 3, 2, 1, 0) for s in sets for p in [s["pairs"][i]]]
+    for s in sets:
+        used, more = {t for p in s["pairs"] for t in p}, []
+        for kind in ("weapon", "buddy", "weapon", "buddy", "buddy", "vehicle", "buddy"):
+            def fits(p, kind=kind):
+                return all(catalog[t]["group"] == kind for t in p)
+            pair = (next((p for p in rows if fits(p) and p[0] != p[1] and not used & set(p)), None)
+                    or next((p for p in rows if fits(p) and not used & set(p)), None)
+                    or next((p for p in rows if fits(p)), s["pairs"][5]))
+            used |= set(pair)
+            more.append(list(pair))
+        out.append(more)
+    return out
+
+
+def valid_pairs(pairs, size=2):
+    """a map's own recipes: a pair [normal, mega] of toy ids for each pile of its pads"""
+    return (isinstance(pairs, list) and len(pairs) == PILES[size]
             and all(isinstance(p, list) and len(p) == 2
                     and all(type(t) is int and 0 <= t < 180 for t in p) for p in pairs))
 

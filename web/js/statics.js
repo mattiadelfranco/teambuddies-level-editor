@@ -64,28 +64,48 @@ export const turrets = () => Object.keys(store.cat.staticModels).map(Number).fil
 // vehicle in a hidden crate that crates don't build; then each kind the map places that isn't there yet. The tank that
 // follows the toys is one of the crates' own, so it takes none, unless the recipes build no vehicle.
 export const MAX_VEHICLES = 8;
+export const MAX_OTHERS = 12;     // and as many places for buddies, and for weapons
 const TOYS_ROW = 2;   // the most a choice of BATTLE SELECT's TOYS row takes
 const vehicleModels = ids => ids.map(id => store.cat.toys[id]).filter(t => t && t.vehicle).map(t => t.model);
 function turretModels() {
   return new Set(turrets().map(t => store.cat.staticModels[t]));
 }
 // The toys the hidden crates have of their own (items.js OWN_TOY), without those the crates build anyway: each takes one
-// of the places the game's list of toys has left, 4, and the base map's own 2 when no hidden crate picks one of them
+// of the places the game's list of toys has left, 4, and the base map's own 2 when no crate picks one of them: a hidden
+// one, or a black one that the rules shown drop (the port, from protocol 33). They lie on the map only in the story and in
+// Bomb Ball, so the rules of the other battles take no place from them
 export const OWN_TOY = 100;
+const rulesPickMapOwn = () => !!(store.msn && store.msn.model) && store.script().records.some(r => r.t === 1 && r.crates.some(q => q[3] < 2));
+const hiddenPicksMapOwn = () => store.ed.pts.s2.some(p => p[2] < 2);
 export function ownToys(pairs = store.ed.crates) {
   const all = [...new Set(store.ed.pts.s2.map(p => p[2]).filter(w => w >= OWN_TOY).map(w => w - OWN_TOY))];
   const built = new Set((pairs || []).flat());
-  return { all: all.length, toys: all.filter(t => !built.has(t)), most: store.ed.pts.s2.some(p => p[2] < 2) ? 4 : 6 };
+  return { all: all.length, toys: all.filter(t => !built.has(t)), most: hiddenPicksMapOwn() || (store.msn && [0, 4].includes(store.msn.mode) && rulesPickMapOwn()) ? 4 : 6 };
 }
-export function vehiclePlaces(pairs = store.ed.crates, more = []) {   // more: records to be placed too
+// The recipes of the piles only a pad of 3 x 3 crates has can't stop a battle: the game leaves out the toys it has no
+// room for (leftOut()), so what counts for that is the first 6
+export const basePiles = () => store.ed.crates && store.ed.crates.slice(0, 6);
+export function vehiclePlaces(pairs = basePiles(), more = []) {   // more: records to be placed too
   const built = vehicleModels((pairs || []).flat()), turret = turretModels();
-  const crates = store.ed.pts.s2.map(p => p[2]), own = ownToys(pairs);
-  const special = own.all && !crates.some(w => w < 2) ? [] : store.cat.specialToys[store.mission()] || [];
+  const own = ownToys(pairs);
+  const special = own.all && !hiddenPicksMapOwn() && !rulesPickMapOwn() ? [] : store.cat.specialToys[store.mission()] || [];
   const listed = [...built, ...vehicleModels(special), ...vehicleModels(own.toys.filter(t => !special.includes(t)))];
   const fromToys = !pairs || built.some(m => !turret.has(m));   // every choice of the TOYS row has a vehicle
   const placed = new Set([...(store.ed.extra || []), ...more].filter(r => !(fromToys && followsToys(r)))
     .map(recordModel).filter(Boolean));
   return listed.length + (pairs ? 0 : TOYS_ROW) + [...placed].filter(m => !listed.includes(m)).length;
+}
+// The toys of the larger pads' piles the game would leave out, ["pile-blue", ...]: those past 8 vehicles and turrets, 12
+// buddies or 12 weapons, counting every pile, the map's own toys and what is on the map (the port's big_pad.cpp)
+export function leftOut(pairs = store.ed.crates) {
+  const left = pairs.map(p => p.slice()), out = [], more = [...(store.cat.specialToys[store.mission()] || []), ...ownToys(pairs).toys];
+  const full = id => {
+    const { vehicle, group } = store.cat.toys[id] || {};
+    if (vehicle) return vehiclePlaces(left) > MAX_VEHICLES;
+    return !!group && [...left.flat(), ...more].filter(t => t !== null && (store.cat.toys[t] || {}).group === group).length > MAX_OTHERS;
+  };
+  for (let i = left.length - 1; i >= 6; i--) for (const j of [1, 0]) if (full(left[i][j])) { left[i][j] = null; out.push(i + '-' + j); }
+  return out;
 }
 export function tooManyKinds(id) {   // with one of these added: why not, else ''
   const n = vehiclePlaces(undefined, [newRecord(id, 0, 0, 0)]);
@@ -110,6 +130,7 @@ function dropsText(p) {
   return 'leaves ' + what + (p.chance < 4096 ? ` (${Math.round(p.chance / 40.96)}% of the time)` : '');
 }
 
+export const neverBreaks = i => !!store.cat.profiles[i] && !!(store.cat.profiles[i].flags & F_NO_DAMAGE);
 export function profileText(i) {
   const p = store.cat.profiles[i];
   if (!p) return 'not known';

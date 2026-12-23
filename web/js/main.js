@@ -10,7 +10,7 @@ import * as IM from './atlasimport.js';
 import * as PAD from './padoverlay.js';
 import * as INFO from './mapinfo.js';
 import { initUI, go, groundTool } from './ui.js';
-import { setTool } from './ground.js';
+import { setTool, turn } from './ground.js';
 import { clearSelection } from './items.js';
 import { duplicate, remove } from './card.js';
 import { brush, strokeActive } from './terrain.js';
@@ -58,7 +58,8 @@ function keys() {
     else if ((k === 't' || k === 'b' || k === 'c') && store.mouse && store.tool === 'select') {      // where the pointer is
       P.stop();
       if (k === 'c') { go('crates'); tell(CAT.addZone(...store.mouse)); } else { go('teams'); tell(CAT.addTeam(...store.mouse)); }
-    } else if (k === 'v') setTool('select');
+    } else if (k === 'r') turn();
+    else if (k === 'v') setTool('select');
     else if (k === 'h') groundTool('shape');
     else if (k === 'p') groundTool('paint');
     else if ((k === '[' || k === ']') && store.tool === 'height' && !strokeActive()) {
@@ -81,15 +82,20 @@ async function boot() {
   const sel = $('level');
   sel.innerHTML = store.cat.levels.map(l => `<option value="${l.entry}">${mapName(l.entry - 512)}</option>`).join('');
 
+  let atlasPads = 2;                  // the size of the pads the atlas was read with
   store.onChange(what => {
     if (what === 'log') return;
     if (what === 'level') {
       loadGround(() => { PAD.update(true); V3.composeGround(); });
       V3.reload();
+      atlasPads = store.lvl.padSize;
       TL.loadAtlas(store.entry).then(() => store.emit('atlas')).catch(() => {});
       if (sel.value !== store.entry) sel.value = store.entry;
     }
     if (what === 'saved') {           // baseline reloaded from disk
+      const size = store.lvl.padSize;
+      if (size === 3 || size !== atlasPads) TL.loadAtlas(store.entry, true).then(() => store.emit('atlas')).catch(() => {});   // the save may have put the pads' cells in it
+      atlasPads = size;
       reloadGround(() => { PAD.update(true); V3.composeGround(); });
       V3.refreshTerrainMesh();
     }

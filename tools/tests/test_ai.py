@@ -224,15 +224,22 @@ class SpecialTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(tb_ai, "SPECIAL", os.path.join(d, "s.json")):
             self.assertEqual(set(tb_ai.wanted()), set(extras.KINDS))
             tb_ai.want({"auto": False, "nonsense": True})
-            self.assertEqual({k for k, on in tb_ai.wanted().items() if not on}, {"auto"})
+            self.assertEqual({k for k, on in tb_ai.wanted().items() if not on}, {"auto", "bigpads"})
+            tb_ai.want({"bigpads": True})
+            self.assertTrue(tb_ai.wanted()["bigpads"])
 
     def test_plans(self):
         plan = {"world": "snow", "bases": [[12, 12], [52, 12]], "crates": [[32, 32]]}
         plans.check(dict(plan, turrets=[{"turret": "ice", "at": [20, 20], "auto": True}], jumps=[{"from": [10, 30], "to": [30, 40]}],
                          powerups=[{"at": [32, 20], "drops": ["shield"], "every": 40}]))
-        for wrong in ({"turrets": [{"turret": "water", "at": [1, 1]}]}, {"powerups": [{"at": [32, 20], "drops": ["luck"]}]}, {"jumps": [{"from": [1, 1]}]}):
+        for wrong in ({"turrets": [{"turret": "water", "at": [1, 1]}]}, {"powerups": [{"at": [32, 20], "drops": ["luck"]}]}, {"jumps": [{"from": [1, 1]}]},
+                      {"pads": 4}, {"pads": 3, "goal": "bombball"}):
             with self.assertRaises(ValueError):
                 plans.check(dict(plan, **wrong))
+
+    def test_pads(self):
+        plan = {"world": "snow", "bases": [[12, 12], [52, 12]], "crates": [[32, 32]]}
+        self.assertEqual(plans.check(dict(plan, pads=3))["pads"], 3)
 
     def test_facing(self):
         self.assertEqual([extras.facing(*d) for d in ((0, -1), (1, 0), (0, 1), (-1, 0))], [0, 1024, 2048, 3072])

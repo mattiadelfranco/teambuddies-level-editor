@@ -2,11 +2,13 @@
 // matrix so picking stays exact. Left drag on the ground or right drag moves over it, the wheel zooms, Shift + drag
 // selects.
 import { store } from './store.js';
-import { items, shown, owner, isSelected, selectRect } from './items.js';
+import { items, shown, owner, isSelected, padHalf, selectRect } from './items.js';
 import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
 import * as AI from './aiwalk.js';
+import * as FX from './effects.js';
+import { paint as paintKinds } from './surface.js';
 import { catalogPicture } from './catalog.js';
 import * as P from './placing.js';
 import * as LABELS from './labels.js';
@@ -77,6 +79,7 @@ export function draw() {
 
   if (v.layers.hm) drawHeightmap();
   if (v.layers.pth) drawPth();
+  if (v.layers.kinds) paintKinds(ctx, W);
   drawSections();
   drawMarkers();
   if (PA.rect) {   // the play area: what is cut away darkened
@@ -101,6 +104,11 @@ export function draw() {
     ctx.strokeStyle = AI.A.mode === 'block' ? '#ff4646' : '#2ed573';
     ctx.lineWidth = 1.5 * px;
     ctx.strokeRect(x, z, s * 4, s * 4);
+  }
+  if (store.tool === 'effect' && cursor) {
+    const g = FX.preview(...cursor);
+    ctx.fillStyle = `rgba(${g.col},.45)`; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * px;
+    ctx.fillRect(g.x, g.z, g.w, g.h); ctx.strokeRect(g.x, g.z, g.w, g.h);
   }
   // brush cursor (heights tool)
   if (store.tool === 'height' && cursor) {
@@ -128,6 +136,7 @@ export function draw() {
       if (g.hm) ctx.setLineDash([4 * px, 3 * px]);
       ctx.strokeRect(...r);
       ctx.setLineDash([]);
+      if (g.things) drawPieces(g.things, r[0], r[1]);
     }
     if (TL.T.cloneSrc) {
       ctx.strokeStyle = 'rgba(0,210,211,0.9)'; ctx.lineWidth = lw;
@@ -144,9 +153,11 @@ export function draw() {
 
 // what is being placed, under the pointer
 function drawGhost() {
-  if (!P.armed || !cursor) return;
-  for (const g of P.armed.ghost || []) {
-    const x = cursor[0] + g.dx * 8, z = cursor[1] + g.dz * 8;
+  if (P.armed && cursor) drawPieces(P.armed.ghost || [], ...cursor);
+}
+function drawPieces(list, ax, az) {
+  for (const g of list) {
+    const x = ax + g.dx * 8, z = az + g.dz * 8;
     if (g.square) {
       const h = g.square * 8;
       ctx.globalAlpha = 0.35; ctx.fillStyle = g.col; ctx.fillRect(x - h, z - h, 2 * h, 2 * h);
@@ -245,19 +256,30 @@ function picture(it, on) {
 }
 
 function drawMarkers() {
-  const sel = store.sel;
+  const sel = store.sel, on = it => isSelected(it) || P.isLit(it);
   const list = shown();
   // footprints first (pads 4x4 tiles, zones 8x8)
   for (const it of list) {
     if (it.k === 's0') {
-      ctx.fillStyle = it.col + '55'; ctx.strokeStyle = isSelected(it) ? '#fff' : it.col;
-      ctx.lineWidth = (isSelected(it) ? 3 : 1.5) * px;
-      // the pad's one-tile square around its centre, as the game has it (items: s0)
-      ctx.fillRect(it.x - 4, it.z - 4, 8, 8); ctx.strokeRect(it.x - 4, it.z - 4, 8, 8);
+      ctx.fillStyle = it.col + '55'; ctx.strokeStyle = on(it) ? '#fff' : it.col;
+      ctx.lineWidth = (on(it) ? 3 : 1.5) * px;
+      // the pad's square of crates around its centre, as the game has it (items: s0)
+      const h = padHalf() * 8;
+      ctx.fillRect(it.x - h, it.z - h, 2 * h, 2 * h); ctx.strokeRect(it.x - h, it.z - h, 2 * h, 2 * h);
     } else if (it.k === 'cz') {
-      ctx.fillStyle = `rgba(255,159,26,${isSelected(it) ? 0.3 : 0.12})`; ctx.strokeStyle = isSelected(it) ? '#fff' : 'rgba(255,159,26,0.9)';
-      ctx.lineWidth = (isSelected(it) ? 3 : 1.5) * px;
+      ctx.fillStyle = `rgba(255,159,26,${on(it) ? 0.3 : 0.12})`; ctx.strokeStyle = on(it) ? '#fff' : 'rgba(255,159,26,0.9)';
+      ctx.lineWidth = (on(it) ? 3 : 1.5) * px;
       ctx.fillRect(it.x - 32, it.z - 32, 64, 64); ctx.strokeRect(it.x - 32, it.z - 32, 64, 64);
+    } else if (it.k === 'sw') {
+      ctx.fillStyle = it.col + '66'; ctx.strokeStyle = on(it) ? '#fff' : it.col;
+      ctx.lineWidth = (on(it) ? 3 : 1.5) * px;
+      ctx.fillRect(it.x - it.w / 2, it.z - it.h / 2, it.w, it.h); ctx.strokeRect(it.x - it.w / 2, it.z - it.h / 2, it.w, it.h);
+    } else if (it.k === 'ea') {
+      const r = [it.x - it.w / 2, it.z - it.h / 2, it.w, it.h];
+      ctx.fillStyle = it.col + (on(it) ? '66' : '40'); ctx.strokeStyle = on(it) ? '#fff' : it.col; ctx.lineWidth = (on(it) ? 3 : 2) * px;
+      ctx.setLineDash([5 * px, 4 * px]);
+      ctx.fillRect(...r); ctx.strokeRect(...r);
+      ctx.setLineDash([]);
     } else if (it.k === 'tp') {
       // teleport zone: its rect, plus an arrow to the paired destination
       const w = Math.max(it.w, 4), h = Math.max(it.h, 4);
@@ -300,8 +322,8 @@ function drawMarkers() {
     }
   }
   for (const it of list) {
-    if (it.k === 'in' && !store.view.layers.obj) continue;
-    const isSel = isSelected(it);
+    if (it.k === 'in' && !store.view.layers.obj && !P.choosing('in')) continue;
+    const isSel = on(it);
     if (it.k === 'in' && picture(it, isSel)) continue;
     ctx.strokeStyle = isSel ? '#fff' : '#000';
     ctx.lineWidth = (isSel ? 2.5 : 1) * px;
@@ -309,12 +331,22 @@ function drawMarkers() {
     const wp = it.k === 'wp';
     const r = Math.max((wp ? 3 : it.small ? 4.5 : 7) * px, wp ? 1 : it.small ? 1.5 : 2.5);
     ctx.beginPath();
-    if (it.k === 'hw' || it.k === 'pu') ctx.rect(it.x - r, it.z - r, 2 * r, 2 * r);   // things to take: square
+    if (it.k === 'hw' || it.k === 'pu' || it.k === 'bc') ctx.rect(it.x - r, it.z - r, 2 * r, 2 * r);   // things to take: square
     else ctx.arc(it.x, it.z, r, 0, 7);
     ctx.fill(); ctx.stroke();
   }
 }
 
+// the thing to choose (placing.js) at this place: an object by its picture, a crate zone by its square
+function pickChoice(wx, wz) {
+  let best = null, bd = Infinity;
+  for (const it of shown(true)) {
+    if (!P.armed.kinds.includes(it.k)) continue;
+    const d = Math.hypot(it.x - wx, it.z - wz), over = it.k === 'cz' ? Math.abs(it.x - wx) <= 32 && Math.abs(it.z - wz) <= 32 : d < Math.max(14 * px, 9);
+    if (over && d < bd) { bd = d; best = it; }
+  }
+  return best;
+}
 function pick(wx, wz) {
   let best = null, bd = 14 * px;
   for (const it of shown()) {
@@ -371,7 +403,7 @@ export function init2d(canvas) {
   ctx = cv.getContext('2d');
   new ResizeObserver(draw).observe(cv);
   const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  const under = (e, w) => LABELS.hit(...local(e)) || pick(...w);
+  const under = (e, w) => LABELS.hit(...local(e)) || STAGE.switchAt(...w) || pick(...w);
   const inMap = v => Math.max(0, Math.min(W, v));
 
   cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -394,6 +426,9 @@ export function init2d(canvas) {
       drag = { ai: true };
       store.beginGesture();
       AI.paintAt(wx, wz, e.altKey);
+    } else if (store.tool === 'effect') {
+      drag = { effect: true };
+      FX.press(wx, wz, e.altKey);
     } else if (store.tool === 'tiles') {
       const kind = TL.press(wx / 8, wz / 8, e.altKey);
       if (kind) drag = kind === 'rect' ? { tile: [[wx / 8, wz / 8], [wx / 8, wz / 8]] } : { paint: true };
@@ -419,9 +454,11 @@ export function init2d(canvas) {
     }
     if (strokeActive()) moveStroke(wx / 8, wz / 8, e.altKey);
     else if (!drag) {
-      const it = here && store.tool === 'select' && !P.armed ? under(e, w) : null;
+      const choice = here && P.armed && P.armed.kinds ? pickChoice(...w) : null;
+      const it = choice ? P.point(choice) : here && store.tool === 'select' && !P.armed ? under(e, w) : null;
+      if (P.lit && !choice) P.point(null);
       LABELS.hover(it, ...local(e));
-      cv.style.cursor = P.armed ? 'crosshair' : it ? 'pointer' : store.tool === 'select' && !PA.drawing ? 'grab' : 'crosshair';
+      cv.style.cursor = choice ? it.bad ? 'not-allowed' : 'pointer' : P.armed ? 'crosshair' : it ? 'pointer' : store.tool === 'select' && !PA.drawing ? 'grab' : 'crosshair';
       if (!P.armed && store.tool === 'select') return;
     } else if (drag.pan) {
       const v = store.view, m = matrix(), k = devicePixelRatio;
@@ -433,6 +470,7 @@ export function init2d(canvas) {
       setRect(drag.wx / 8, drag.wz / 8, wx / 8, wz / 8);
       store.emit('playarea');
     } else if (drag.ai) AI.paintAt(wx, wz, e.altKey);
+    else if (drag.effect) FX.move(wx, wz, e.altKey);
     else if (drag.tile) drag.tile[1] = [wx / 8, wz / 8];
     else if (drag.paint) TL.paintAt(wx / 8, wz / 8, e.altKey);
     else if (drag.box) drag.box = [drag.box[0], drag.box[1], inMap(wx), inMap(wz)];
@@ -447,6 +485,7 @@ export function init2d(canvas) {
     if (!d || store.view.mode !== '2d') return;
     if (d.item) STAGE.release(d.item);
     else if (d.tile) TL.release(d.tile[0], d.tile[1]);
+    else if (d.effect) FX.release();
     else if (d.paint) { TL.T.cloneDelta = null; store.endGesture(); } else if (d.ai) store.endGesture();
     else if (d.area) { PA.drawing = false; store.emit('playarea'); } else if (d.box) {
       const b = d.box;
@@ -455,7 +494,7 @@ export function init2d(canvas) {
       STAGE.boxed(n);
     } else if (!d.moved && d.button === 2) {
       if (!P.stop() && store.tool !== 'ai') openFor(e.clientX, e.clientY, store.tool === 'select' ? under(e, d.w) : null, d.w);
-    } else if (!d.moved && d.place) P.placeAt(...d.w);
+    } else if (!d.moved && d.place) { if (P.armed && P.armed.kinds) P.choose(pickChoice(...d.w)); else P.placeAt(...d.w); }
     else if (!d.moved && !d.button && store.tool === 'select') STAGE.clickGround(...d.w);
     draw();
   });

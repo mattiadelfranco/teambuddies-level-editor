@@ -4,6 +4,7 @@ import * as It from './items.js';
 import * as T from './teams.js';
 import * as ST from './statics.js';
 import * as ZC from './zonecard.js';
+import * as SF from './surface.js';
 import { armTeam } from './catalog.js';
 import { select, look } from './stage.js';
 import { selectTeam } from './card.js';
@@ -27,6 +28,7 @@ export function problems() {
     if (!p.flag) say(false, `Team ${i + 1} has no flag.`, 'Add a flag', act(() => T.addPart(i, 'flag')));
     if (T.wantsCrates() && !T.cratesNear(p)) say(false, `No crates fall near Team ${i + 1}.`, 'Add a crate zone', act(() => T.addPart(i, 'crates')));
     if (It.padWaterWarning(p.pad.x, p.pad.z)) say(true, `Team ${i + 1} stands on water.`, 'Show it', see);
+    if (SF.kinds((p.pad.z / 8 | 0) * 64 + (p.pad.x / 8 | 0)).some(SF.burns)) say(true, `Team ${i + 1} starts on ground that burns.`, 'Show it', see);
   });
   if (ed.s0.length > n) say(false, `Only the first ${n} teams play: this map has room for no more.`, 'Show the teams', () => go('teams'));
   if (n > 2 && t.allies === 'sides' && ed.s0[0][T.SIDE] === ed.s0[1][T.SIDE]) say(true, 'Teams 1 and 2 are on the same side: with two players the battle would be over at once.', 'Change the sides', () => go('teams'));
@@ -41,6 +43,7 @@ export function problems() {
   }
   const kinds = ST.vehiclePlaces();
   if (kinds > ST.MAX_VEHICLES) say(true, `${kinds} kinds of vehicle and turret, those that crates build included: with more than ${ST.MAX_VEHICLES} the battle never starts.`, 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
+  else if (ed.padSize === 3 && ST.leftOut().length) say(false, 'Some of the bigger piles build what 8 crates build: a battle has no room for more toys.', 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
   for (const o of It.items()) if (o.k === 'tp' && o.entrance && !ed.s10[o.dest]) say(true, `${o.lbl} leads nowhere.`, 'Show it', show(o));
   return out;
 }
@@ -95,11 +98,11 @@ function help() {
     ['Move over it', 'Drag the ground, or click the small map. The arrow at the edge of the panel hides it, for more room'],
     ['Zoom', mac ? 'Mouse wheel, or two fingers up and down' : 'Mouse wheel'],
     ['See all of it', 'Whole map, under the disc']])}
-    <h3>With the mouse</h3>${r([['Several things at once', 'Hold Shift and drag around them, or click them one by one'], ['Copy, delete', 'Right-click a thing'], ['Stop placing', 'Esc, right-click, or the Stop button'], ['The ground, in its section', 'Right-click it to paste there, paint with its tile, or change tool']])}
+    <h3>With the mouse</h3>${r([['Several things at once', 'Hold Shift and drag around them, or click them one by one'], ['Copy, delete', 'Right-click a thing'], ['Stop placing', 'Esc, right-click, or the Stop button'], ['The ground, in its section', 'Right-click it to paste there, turn the copy, paint with its tile, see what it does, or change tool']])}
     <h3>With the keyboard</h3>${r([
     [k(mac ? '⌘' : 'Ctrl') + ' ' + k('Z'), 'Undo' ], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('S'), 'Save'], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('D'), 'Duplicate'], [k('Delete'), 'Delete what is selected'],
     [k('Q') + ' ' + k('E'), 'Turn the map'], [k('+') + ' ' + k('−'), 'Zoom'], [k('Arrows'), 'Move over the map'], [k('Space') + ' and drag', 'Move over the map while you paint or shape it'],
-    [k('T') + ' ' + k('C'), 'A team, a crate zone where the pointer is'], [k('H') + ' ' + k('P') + ' ' + k('V'), 'Shape the ground, paint it, put the tool down']])}
+    [k('T') + ' ' + k('C'), 'A team, a crate zone where the pointer is'], [k('H') + ' ' + k('P') + ' ' + k('V'), 'Shape the ground, paint it, put the tool down'], [k('R'), 'Turn the copy to paste, or the tile to paint with']])}
     <footer><button type="button" class="pill" data-again>Show “Your first map” again</button></footer>`;
   document.body.append(d);
   d.querySelector('.round').onclick = () => d.close();

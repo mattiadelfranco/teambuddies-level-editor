@@ -10,7 +10,7 @@ python3 tools/tb_levelgen.py --world farm --save-plan plan.json --out farm.tbmap
 python3 tools/tb_levelgen.py --plan plan.json --out mine.tbmap
 ```
 
-`--special manual,powerups` puts only those special things on it (default `all`; `none`).
+`--special manual,powerups` puts only those special things on it (default `all`; `none`). `all` leaves out `bigpads` (3×3 crate pads), which has to be named.
 
 A level takes 5 to 20 seconds. The same options and seed give the same level.
 
@@ -67,6 +67,7 @@ middle is `[32, 32]`.
 | `about` | the idea, a sentence: the map's description |
 | `pieces` | `[{"piece": number, "at": [x, z], "turn": 0-3}]`: pieces of the game's levels by their number (`look.py` draws the sheet) |
 | `objects` | `[{"object": name, "at": [x, z], "turn": 0-3}]`: single trees, rocks |
+| `pads` | `3`: pads of 3×3 crates for every team, with their picture and 12 piles (PC port, European disc). Default 2. Not for Bomb Ball |
 | `turrets`, `vehicles`, `jumps`, `powerups`, `items` | special things: see below |
 | `textures` | the level (BUDDIES.DAT entry) whose textures are used; default: the world's first |
 | `seed` | everything the plan does not say |

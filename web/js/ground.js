@@ -7,6 +7,8 @@ import * as TL from './tiles.js';
 import * as IM from './atlasimport.js';
 import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
+import * as FX from './effects.js';
+import { kinds, surface } from './surface.js';
 
 const $ = id => document.getElementById(id);
 
@@ -25,13 +27,15 @@ const TOOLS = [
     { id: 'fill', tool: 'tiles', label: 'Fill an area', how: 'Drag a rectangle: it fills with the tile you chose.', body: 'M4 4h16v16H4z', icon: 'M4 4h16v16H4zM4 12.5L12.5 4M4 20L20 4M11.5 20l8.5-8.5' },
     { id: 'pick', tool: 'tiles', label: 'Pick a tile', how: 'Click the map: you paint with the tile that is there.', body: 'M12.5 8.5l3 3L8 19H5v-3z', icon: 'M11 7l6 6M12.5 8.5L5 16v3h3l7.5-7.5M14 8l3.5-3.5a1.8 1.8 0 0 1 2.5 2.5L16.5 10.5' },
     { id: 'shade', tool: 'tiles', label: 'Darken', how: 'Drag on the map to make it darker. Hold Alt for lighter.', body: 'M12 3.5a8.5 8.5 0 0 1 0 17z', icon: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 3.5v17' }]],
+  ['Effect', [
+    { id: 'effect', tool: 'effect', label: 'What the ground does', how: 'Burn, slide, slow down, hurt, heal or freeze who walks there.', body: 'M12 2.5c.5 4 6 6.5 6 12a6 6 0 0 1-12 0c0-3 1.5-4.5 2.5-5.5.3 1.5 1 2.3 1.8 2.5-.3-3.5.2-6.5 1.7-9z', icon: 'M12 2.5c.5 4 6 6.5 6 12a6 6 0 0 1-12 0c0-3 1.5-4.5 2.5-5.5.3 1.5 1 2.3 1.8 2.5-.3-3.5.2-6.5 1.7-9z' }]],
   ['Copy', [
-    { id: 'copy', tool: 'tiles', label: 'Copy an area', how: 'Drag a rectangle around the part to copy, ground shape included.', body: 'M9 9h11.5v11.5H9z', icon: 'M9 9h11.5v11.5H9zM5.5 15H3.5V3.5H15v2' },
-    { id: 'paste', tool: 'tiles', label: 'Paste', how: 'Click where the copy goes, as many times as you like.', body: 'M8.5 11h7v6h-7z', icon: 'M8.5 5H5v15.5h14V5h-3.5M8.5 3h7v4h-7z' },
+    { id: 'copy', tool: 'tiles', label: 'Copy an area', how: 'Drag a rectangle around the part to copy, with its shape and what it does.', body: 'M9 9h11.5v11.5H9z', icon: 'M9 9h11.5v11.5H9zM5.5 15H3.5V3.5H15v2' },
+    { id: 'paste', tool: 'tiles', label: 'Paste', how: 'Click where the copy goes, as many times as you like. R turns it.', body: 'M8.5 11h7v6h-7z', icon: 'M8.5 5H5v15.5h14V5h-3.5M8.5 3h7v4h-7z' },
     { id: 'clone', tool: 'tiles', label: 'Copy as you paint', how: 'Click a place, then drag somewhere else: its tiles are copied there.', body: 'M12.5 12.5h8v8h-8z', icon: 'M3.5 3.5h8v8h-8zM12.5 12.5h8v8h-8zM7.5 14.5V18H10M8.5 16.5L10 18l-1.5 1.5' }]],
 ];
 const ALL = TOOLS.flatMap(([, list]) => list);
-const inHand = () => (store.tool === 'height' ? brush.mode : store.tool === 'tiles' ? TL.T.mode : 'move');
+const inHand = () => (store.tool === 'height' ? brush.mode : store.tool === 'tiles' ? TL.T.mode : store.tool === 'effect' ? 'effect' : 'move');
 let shown = false;
 
 export function setTool(t) {
@@ -41,10 +45,11 @@ export function setTool(t) {
     s.tool = t;
     s.view.layers.hm = t === 'height' && flat;      // from above, only colours show the shape
     s.view.layers.pth = t === 'ai';
+    s.view.layers.kinds = t === 'effect';
     if (t !== 'select') { s.sel = null; s.group = []; }
   }, 'tool');
   store.emit('layers');
-  if (t === 'ai' && !store.ed.pth) store.say('This map has no such grid.');
+  if ((t === 'ai' || t === 'effect') && !store.ed.pth) store.say('This map has no such grid.');
 }
 // takes a tool of the bar; 'shape' and 'paint': the last one used of those
 export function take(id) {
@@ -65,9 +70,11 @@ export function menu(wx, wz) {
   const now = inHand(), stamp = now === 'paint' || now === 'fill', out = [], tool = id => ({ label: ALL.find(t => t.id === id).label, run: () => take(id) });
   if (now !== 'move') out.push({ label: now === 'paste' ? 'Stop pasting' : 'Put the tool down', run: () => take('move') });
   if (stamp) out.push({ label: 'Turn the tile', run: rotStamp }, { label: 'Flip the tile', run: mirStamp });
+  if (now === 'paste') out.push({ label: 'Turn the copy', run: turn });
   if (out.length) out.push('-');
   if (TL.T.clip) out.push({ label: 'Paste here', run: () => { take('paste'); TL.pasteRegion(wx / 8, wz / 8); } });
   out.push({ label: 'Paint with this tile', run: () => { TL.readTile(wx / 8, wz / 8); take('paint'); } });
+  if (store.ed.pth) out.push({ label: `Change what it does (${surface(kinds((wz / 8 | 0) * 64 + (wx / 8 | 0))[0]).name.toLowerCase()})`, run: () => { FX.pick(wx, wz); take('effect'); } });
   out.push({ label: 'Use this height elsewhere', run: () => {
     brush.value = store.hm[Math.round(wz / 8) * 65 + Math.round(wx / 8)];
     $('br-value').value = brush.value;
@@ -88,7 +95,8 @@ export function render() {
     if (b.dataset.gt === 'paste') { b.disabled = !TL.T.clip; }
   });
   const has = ALL.find(x => x.id === now), pick = IM.pickActive(), tile = stamp || pick;
-  $('gb-card').hidden = t !== 'height' && t !== 'tiles';
+  $('gb-card').hidden = !['height', 'tiles', 'effect'].includes(t);
+  $('gb-effect').hidden = t !== 'effect';
   $('gb-name').textContent = has.label;
   $('gb-how').textContent = pick ? 'Click the tile the new one takes the place of. Green ones are free.'
     : m === 'clone' ? TL.T.cloneSrc ? 'Now drag where to paint the copy.' : 'Click the place to copy from.' : has.how || '';
@@ -97,9 +105,18 @@ export function render() {
   $('br-valrow').hidden = now !== 'set';
   $('gb-tiles').hidden = $('gb-more').hidden = !tile;
   $('gb-stamp').hidden = pick;
+  FX.render();
+  FX.renderActs(stamp && !pick, now === 'fill');
   $('tl-sizerow').hidden = pick || !(m === 'paint' || m === 'shade' || m === 'clone');
   $('tl-again').hidden = m !== 'clone' || !TL.T.cloneSrc;
-  $('tl-relrow').hidden = m !== 'paste';
+  $('tl-relrow').hidden = $('tl-turnrow').hidden = m !== 'paste';
+  const clip = TL.T.clip, there = clip && clip.from === store.entry;
+  $('tl-thingrow').hidden = m !== 'paste';
+  $('tl-things').disabled = !there || !clip.things.length;
+  $('tl-things').checked = TL.T.things && !$('tl-things').disabled;
+  $('tl-thinghow').textContent = !there ? 'Only on the map you copied from.' : !clip.things.length ? 'There is nothing on this copy.'
+    : `${clip.things.length} here: scenery, turrets, animals, crate zones, items. Not teams or paths.`;
+  $('tl-turned').textContent = TL.T.clip && TL.T.clip.turns ? `Turned ${TL.T.clip.turns * 90}°` : 'Not turned';
   if (!$('gb-card').hidden && held) beside(held);
   $('ly-hm').checked = store.view.layers.hm;
   $('ai-tools').hidden = t !== 'ai';
@@ -116,6 +133,14 @@ function beside(b) {
 // ---- palette ----
 const ACROSS = 8;      // tiles in a row: the atlas has them in sixteens, too small to tell apart here
 function rotStamp() { TL.T.stamp.orient = (TL.T.stamp.orient & 4) | ((TL.T.stamp.orient + 1) & 3); store.emit('stamp'); }
+// what is in hand, a quarter turn on: the copy to paste, or the tile to paint with
+export function turn() {
+  const now = inHand();
+  if (now === 'paint' || now === 'fill') rotStamp();
+  if (now !== 'paste' || !TL.T.clip) return;
+  TL.T.clip = TL.turnedCopy(TL.T.clip);
+  store.emit('stamp');
+}
 function mirStamp() { TL.T.stamp.orient ^= 4; store.emit('stamp'); }
 
 export function drawPalette() {
@@ -182,6 +207,8 @@ function initPalette() {
   };
   $('pl-rot').onclick = rotStamp;
   $('pl-mir').onclick = mirStamp;
+  $('tl-turn').onclick = turn;
+  $('tl-things').onchange = e => { TL.T.things = e.target.checked; store.emit('stamp'); };
   $('tl-size').oninput = e => { TL.T.size = +e.target.value; $('tl-sizev').textContent = e.target.value; };
   $('tl-rel').onchange = e => { TL.T.rel = e.target.checked; };
   $('tl-again').onclick = () => { TL.T.cloneSrc = null; store.emit('stamp'); };

@@ -99,6 +99,7 @@ class Canvas:
         self.props, self.turrets, self.zones, self.hidden, self.powerups = [], [], [], [], []
         self.jumps, self.tunnels = [], []          # the launch pads' pictures; what throws where (extras.py)
         self.timers, self.items = [], []           # what drops at each of powerups; the toy at each of hidden, or -1
+        self.pad = 2                               # how many crates wide the pads are: 2 or 3
         self.pads, self.finale, self.posts, self.homes = [], [], [], []
         self.pens, self.points, self.route = [], [], []     # of Capture and Domination (objectives.py)
         self.placed = []                       # (piece, row, column, turn), for whoever looks at the result

@@ -10,6 +10,7 @@ import * as GROUND from './ground.js';
 import * as MISSION from './mission.js';
 import * as INFO from './mapinfo.js';
 import * as TEAMS from './teamlist.js';
+import * as FX from './effects.js';
 import * as PATHS from './paths.js';
 import * as PANEL from './mappanel.js';
 import * as GUIDE from './guide.js';
@@ -25,11 +26,11 @@ const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', 
 
 // ---- sections: each shows on the map only the things it is about ----
 const SECTIONS = {
-  ai: [[0, 3], 'teams and crate zones'], teams: [[0], 'teams'], crates: [[0, 3, 2, 12], 'teams and crates'], things: [[0, 6], 'teams and units'],
+  ai: [[0, 3], 'teams and crate zones'], teams: [[0], 'teams'], crates: [[0, 3, 2, 12, It.SECTION.bc], 'teams and crates'], things: [[0, 6], 'teams and units'],
   paths: [[0, 6, 10, 16], 'teams, units, routes and tunnels'],
-  ground: [[0], 'teams'], rules: [[0, 3], 'teams and crate zones'], info: [[0], 'teams'], advanced: [null, 'what you tick'],
+  ground: [[0, It.SECTION.ea], 'teams and areas'], rules: [[0, 3, It.SECTION.bc], 'teams, crate zones, black crates and switches'], info: [[0], 'teams'], advanced: [null, 'what you tick'],
 };
-const EVERYTHING = [0, 1, 2, 3, 6, 10, 12, 14, 15, 16];
+const EVERYTHING = [0, 1, 2, 3, 6, 10, 12, 14, 15, 16, It.SECTION.bc, It.SECTION.ea];
 let now = '', everything = false;
 
 function sections() {
@@ -55,6 +56,7 @@ export function go(name) {
   setSpots(null);
   GROUND.show(name === 'ground');
   AI.show(name === 'ai');
+  if (name === 'rules' && store.ed) MISSION.render();      // the areas may have changed the script
   store.apply(sections, 'layers');
   try { localStorage.tbSection = name; } catch (e) {}
 }
@@ -85,7 +87,14 @@ function renderCrates() {
   const list = (k, title, note, word) => `<div class="box"><h3>${title}</h3><p class="hint">${note}</p>${
     all.filter(o => o.k === k).map(o => item(o, dropPics(o), o.lbl.split(': ')[1] || o.lbl, '')).join('')}
     <button type="button" class="add" data-add="${k}">+ Add ${word}</button></div>`;
-  const extras = list('pu', 'Power-ups', 'They fall on one spot, once or every so often.', 'a power-up')
+  const own = It.ruleThings().crates;
+  const black = `<div class="box"><h3>Black crates</h3><p class="hint">${own.length ? 'A rule drops them, often when a team steps on a switch. Break one to get what is in it.'
+    : 'A rule can drop one when something happens. This battle has none.'}</p>${all.filter(o => o.k === 'bc').map(o => {
+    const c = own[o.i], n = all.filter(s => s.k === 'sw' && c.switches.includes(s.i));
+    return `<button type="button" class="item${on(o)}" data-item="bc${o.i}" data-also="${n.map(s => 'sw' + s.i).join(' ')}">${dropPics(o)}<b>${esc(o.lbl.split(': ')[1])}</b><small>${
+      n.length ? 'When a team steps on ' + esc(n.map(s => s.lbl.toLowerCase()).join(' or ')) : 'See its rule'}</small></button>`;
+  }).join('')}<button type="button" class="link" data-go="rules">${own.length ? 'Change them in Rules' : 'Make one in Rules'}</button></div>`;
+  const extras = black + list('pu', 'Power-ups', 'They fall on one spot, once or every so often.', 'a power-up')
     + list('hw', 'Items at the start', 'Weapons, vehicles and power-ups that lie on the map when the battle starts. Only in Bomb Ball and in story missions.', 'an item');
   if (zones + extras === crates) return;
   crates = zones + extras;
@@ -111,8 +120,8 @@ function toast() {
 
 function rowsOnMap(box) {      // the rows that stand for a thing of the map: shown on it under the pointer, selected with a click
   const all = e => { const b = e.target.closest('[data-item]'), of = b ? [b.dataset.item, ...(b.dataset.also || '').split(' ')] : []; return b ? It.items().filter(o => of.includes(o.k + o.i)) : []; };
-  const of = e => all(e)[0];
-  box.addEventListener('mouseover', e => { const l = all(e); setSpots(l.length ? l.map(o => (o.k === 'cz' ? { x: o.x - 32, z: o.z - 32, w: 64, h: 64 } : { x: o.x, z: o.z })) : null); });
+  const of = e => { const b = e.target.closest('[data-item]'); return b && all(e).find(o => o.k + o.i === b.dataset.item); };
+  box.addEventListener('mouseover', e => { const l = all(e); setSpots(l.length ? l.map(o => (o.k === 'cz' ? { x: o.x - 32, z: o.z - 32, w: 64, h: 64 } : o.k === 'ea' ? { x: o.x - o.w / 2, z: o.z - o.h / 2, w: o.w, h: o.h } : { x: o.x, z: o.z })) : null); });
   box.addEventListener('mouseleave', () => setSpots(null));
   box.addEventListener('click', e => { const o = of(e); if (o) { STAGE.select(o); CARD.reopen(); STAGE.look(o.x, o.z); } });
 }
@@ -181,14 +190,16 @@ export function initUI() {
     const b = e.target.closest('[data-add]');
     if (b) { if (b.dataset.add === 'zone') CAT.armZone(); else CAT.armPoint(b.dataset.add); }
   });
-  rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('pt-list'));
+  rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('pt-list')); rowsOnMap($('fx-list'));
 
-  CAT.wire(); GROUND.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); AI.wire(); GUIDE.wire(go);
+  CAT.wire(); GROUND.wire(); FX.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); AI.wire(); GUIDE.wire(go);
   initRecipes();
   CARD.onOpenPaths(() => go('paths'));
+  STAGE.onSwitch(() => go('crates'));
+  CARD.onOpenPads(() => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'start' }); });
   CARD.onOpenRule(n => {
     go('rules');
-    const at = [...$('lv-msrec').querySelectorAll('.ms-n')].find(x => +x.textContent === n + 1);
+    const at = $('lv-msrec').querySelector(`[data-rule="${n}"]`);
     if (at) { at.parentElement.scrollIntoView({ block: 'center' }); at.parentElement.classList.add('flash'); }
   });
 
@@ -196,7 +207,7 @@ export function initUI() {
     if (what === 'log') { toast(); return; }
     if (what === 'again') { CARD.reopen(); return; }
     if (what === 'spots' || !store.ed) return;
-    if (what === 'mission' || what === 'undo') MISSION.render();
+    if (what === 'mission' || what === 'undo' || what === 'moved') MISSION.render();
     if (what === 'view' || what === 'level') {
       $('ly-mx').checked = store.view.mirrorX;
       $('ly-my').checked = store.view.mirrorY;

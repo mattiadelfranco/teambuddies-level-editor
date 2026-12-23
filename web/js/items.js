@@ -4,14 +4,20 @@
 // (row = z, col = x). From the engine (FUN_800a7fbc + FUN_800a79f4):
 //   instances AND extra list: canvas (x, 512 - z)   [z mirrored, x not]
 //   s0 / s6 raw values:       world units -> canvas (raw_x/... via tile*8)
-import { store, tos16, snapOdd } from './store.js';
+import { store, tos16, CORNER, snapPad } from './store.js';
 import { OWN_TOY, recordName, newRecord, defaultProfile, title } from './statics.js';
 import { modelName, placeNames, unitName } from './names.js';
+import { specials } from './specials.js';
+import { areas, copyArea, removeArea, zoneKind } from './script_edit.js';
+import { moveTo, zoneSpot, toZone } from './script.js';
 import { COLORS, addPart, cratesNear, joinSide, parts as teamParts, wantsCrates } from './teams.js';
 
 const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
 // PLD section of each kind of marker (mappanel.js shows and hides them by it); 'in' and 'tr' are not in the PLD
-export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 14, hp: 15, wp: 16 };
+export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 14, hp: 15, wp: 16, bc: 20, sw: 20, ea: 100 };
+// 20 and 100 are none of the PLD's, they are in the mission script: the black crates and their switches (specials.js), and
+// 'ea', the areas that hurt, heal or freeze
+export const isRules = k => k === 'bc' || k === 'sw';
 // the markers that are one point of a list in store.ed.pts, and that list
 const LIST = { fs: 's1', hw: 's2', pu: 's12', fp: 's14', hp: 's15' };
 const COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff' };
@@ -22,15 +28,25 @@ export const wpOf = (r, j) => r * WP + j;
 const ROUTE_COL = ['#ff6bd6', '#4fd0ff', '#ffb13d', '#b6f04a', '#b79bff', '#ff8a7a', '#3fe0b0', '#f4f4f4', '#e0c08a', '#7f9bff'];
 export const routeColor = r => ROUTE_COL[r % ROUTE_COL.length];
 
+// an area's index: its record in the script * AREA + which of its rectangles (at most 4)
+const AREA = 8;
+export const areaAt = i => [Math.floor(i / AREA), i % AREA];
+export const areaIndex = (ri, k) => ri * AREA + k;
+export const AREAS = { hurts: { name: 'Hurts', col: '#ff5a5a' }, heals: { name: 'Heals', col: '#5fe08a' }, freezes: { name: 'Freezes', col: '#8fdcff' } };
+
 const w2raw = w => Math.round((w / 8 - 32) * 2 * 256) & 0xffff;
+
+const toCentre = () => CORNER[store.ed.padSize] / 64;   // from a pad's record to its middle
+export const padHalf = () => store.ed.padSize / 4;       // half its square of crates, in tiles
 
 export function items() {
   const st = store.ed, l = store.lvl, cat = store.cat, out = [];
   if (!st) return out;
   st.s0.forEach((p, i) => out.push({
     // the record's x, z are the CORNER of the pad's one-tile square (GAME 800E2F24: [x, x + 512) x [z, z + 512), its
-    // centre x + 256; the file's w, h are replaced by 512): the marker sits at the centre, half a tile on
-    k: 's0', i, x: t2w(p[0]) + 4, z: t2w(p[1]) + 4,
+    // centre x + 256; the file's w, h are replaced by 512): the marker sits at the centre, half a tile on. Pads of
+    // 3 x 3 crates: a tile and a half, its centre 384 on
+    k: 's0', i, x: t2w(p[0]) + toCentre(), z: t2w(p[1]) + toCentre(),
     lbl: `Team ${i + 1}`, col: COLORS[i % COLORS.length],
   }));
   const places = placeNames(st.s3);
@@ -38,6 +54,10 @@ export function items() {
     k: 'cz', i, x: p[0] * 8, z: p[1] * 8, place: places[i],
     lbl: 'Crate zone, ' + places[i].toLowerCase(), col: '#ff9f1a',
   }));
+  if (store.msn && store.msn.model) for (const { ri, r, k, z } of areas(store.script())) {
+    const s = zoneSpot(z), kind = zoneKind(r);
+    out.push({ k: 'ea', i: areaIndex(ri, k), x: s.x + s.w / 2, z: s.z + s.h / 2, w: s.w, h: s.h, kind, lbl: 'Area that ' + kind, col: AREAS[kind].col });
+  }
   const tunnel = tunnelNames(st.s10);
   // teleport zones (s10): rect stored in HALF-tiles -> canvas world = v*4
   st.s10.forEach((r, i) => {
@@ -65,11 +85,25 @@ export function items() {
     k: 'wp', i: ri * WP + j, x: t2w(p[0]), z: t2w(p[1]), col: routeColor(ri), small: true,
     lbl: `Route ${ri + 1}, point ${j + 1} of ${r.pts.length}`,
   })));
+  const own = ruleThings();
+  own.switches.forEach((o, i) => out.push({ k: 'sw', i, x: o.x, z: o.z, w: o.w, h: o.h, col: '#7ee04a', to: o.crates, lbl: 'Switch' + (own.switches.length > 1 ? ' ' + (i + 1) : '') }));
+  own.crates.forEach((o, i) => out.push({ k: 'bc', i, x: o.x, z: o.z, col: '#4a4d57',
+    lbl: `Black crate${own.crates.length > 1 ? ' ' + (i + 1) : ''}: ${hiddenWeapon(o.kind) || 'nothing in it'}` }));
   st.inst.forEach((r, i) => out.push({
     k: 'in', i, x: r[1], z: 512 - r[3], alt: r[2], rot: r[5], m: r[0],
     raw: l.models[r[0]] || '', lbl: modelName(l.models[r[0]]), col: '#a29bfe', small: true,
   }));
   return out;
+}
+
+// the black crates and switches of the battle whose rules are shown (store.msn)
+let things = null, thingsRev = -1;
+export function ruleThings() {
+  if (thingsRev !== store.rev || !things) {
+    things = store.msn && store.msn.model ? specials(store.script()) : { crates: [], switches: [] };
+    thingsRev = store.rev;
+  }
+  return things;
 }
 
 // "Tunnel 1, way in" and "way out": the two ends that lead to each other share a number
@@ -147,8 +181,8 @@ export function moveItem(it, wx, wz) {
   if (it.k === 's0') {   // the marker is the pad's centre, the record its corner (items)
     wx = Math.max(16, Math.min(496, wx));   // its painted square and the ground around it stay on the map (else the art is left out)
     wz = Math.max(16, Math.min(496, wz));
-    st.s0[it.i][0] = snapOdd(w2raw(wx - 4));
-    st.s0[it.i][1] = snapOdd(w2raw(wz - 4));
+    st.s0[it.i][0] = snapPad(w2raw(wx - toCentre()), st.padSize);
+    st.s0[it.i][1] = snapPad(w2raw(wz - toCentre()), st.padSize);
   } else if (it.k === 'cz') {
     st.s3[it.i][0] = Math.max(4, Math.min(59, Math.round(wx / 8)));
     st.s3[it.i][1] = Math.max(4, Math.min(59, Math.round(wz / 8)));
@@ -174,6 +208,16 @@ export function moveItem(it, wx, wz) {
     r[2] = Math.max(0, Math.min(128 - w, cx - (w >> 1)));
     r[3] = Math.max(0, Math.min(128 - h, cz - (h >> 1)));
     r[4] = r[2] + w; r[5] = r[3] + h;
+  } else if (isRules(it.k)) {      // a place of the script; a switch painted on the ground stays where its picture is
+    const own = ruleThings(), o = (it.k === 'bc' ? own.crates : own.switches)[it.i];
+    if (!o || o.painted) return;
+    const m = JSON.parse(JSON.stringify(store.script()));
+    moveTo(m, `records.${o.ri}.${it.k === 'bc' ? 'crates' : 'zones'}.${o.k}`, wx, wz);
+    st.scripts[store.msn.mode] = { ...st.scripts[store.msn.mode], model: m };
+    things = null;
+  } else if (it.k === 'ea') {
+    const [ri, k] = areaAt(it.i), z = store.ownScript().records[ri].zones[k], [x, y] = toZone(wx, wz, z[2], z[3]);
+    z[0] = Math.max(0, Math.min(128 - z[2], x)); z[1] = Math.max(0, Math.min(127 - z[3], y));
   }
 }
 
@@ -215,9 +259,9 @@ export function owner(it) {
 export function padWaterWarning(wx, wz) {
   const l = store.lvl;
   if (!l || !l.animTiles || !l.animWater) return '';
-  const cx = Math.floor(wx / 8 - 0.5), cz = Math.floor(wz / 8 - 0.5);
+  const n = store.ed.padSize, cx = Math.round(wx / 8 - n / 2), cz = Math.round(wz / 8 - n / 2);
   const hits = [];
-  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const t = (cz + j) * 64 + (cx + i);
     if (l.animWater.includes(t)) hits.push([cx + i, cz + j]);
   }
@@ -317,7 +361,7 @@ export function addExtra(type, team = 0, wx, wz) {
 
 export function addTeam() {
   const st = store.ed, l = store.lvl, parts = [];
-  st.s0.push([snapOdd(256), snapOdd(256), 0x200, 0x200]);   // near center
+  st.s0.push([CORNER[st.padSize], CORNER[st.padSize], 0x200, 0x200]);   // near center
   const p = st.s0[st.s0.length - 1];
   const px = t2w(p[0]) / 8, pz = t2w(p[1]) / 8;   // pad tile
   const bi = st.inst.findIndex(r => (l.models[r[0]] || '').toUpperCase().startsWith('BSE'));
@@ -385,6 +429,7 @@ export function addTeleportPair(wx, wz) {
 export function duplicateSel() {
   const st = store.ed, sel = store.sel;
   if (!sel) return;
+  if (isRules(sel.k)) { store.sel = null; return; }
   if (sel.k === 's6') {
     const r = st.s6.records[sel.i].slice(); r[3] = (r[3] + 1024) & 0xffff;
     st.s6.records.push(r); store.sel = { k: 's6', i: st.s6.records.length - 1 };
@@ -402,6 +447,8 @@ export function duplicateSel() {
     st.zcfg.push(st.zcfg[sel.i] ? st.zcfg[sel.i].slice() : null);
     st.zcfgTouched = true;
     store.sel = { k: 'cz', i: st.s3.length - 1 };
+  } else if (sel.k === 'ea') {
+    try { store.sel = { k: 'ea', i: areaIndex(copyArea(store.ownScript(), ...areaAt(sel.i)), 0) }; } catch (e) { store.sel = null; }      // no room
   } else if (sel.k === 's0') {
     // beside it, clear of the first one and all on the map (moveItem)
     const it = items().find(o => o.k === 's0' && o.i === sel.i), i = st.s0.length;
@@ -430,12 +477,18 @@ export function duplicateSel() {
   }
 }
 
+export const OF_RULES = 'A black crate and its switch belong to a rule: copy it or take it out in Rules.';
 export function deleteSel() {
   const st = store.ed, sel = store.sel;
   if (!sel) return null;
+  if (isRules(sel.k)) return OF_RULES;
   if (sel.k === 's6') st.s6.records.splice(sel.i, 1);
   else if (sel.k === 'tr') st.extra.splice(sel.i, 1);
   else if (sel.k === 'in') st.inst.splice(sel.i, 1);
+  else if (sel.k === 'ea') {
+    try { removeArea(JSON.parse(JSON.stringify(store.script())), ...areaAt(sel.i)); } catch (e) { return e.message[0].toUpperCase() + e.message.slice(1) + '.'; }
+    removeArea(store.ownScript(), ...areaAt(sel.i));
+  }
   else if (sel.k === 'cz') {
     if (st.s3.length <= 1) return 'A map needs at least one crate zone.';
     st.s3.splice(sel.i, 1); st.zcfg.splice(sel.i, 1); st.zcfgTouched = true;

@@ -8,18 +8,26 @@ const $ = id => document.getElementById(id);
 
 // {label, how: the line under it, img: a picture or a promise of one, ghost: [part], put(wx, wz): puts it there (an
 //  error text when it can't be), many: every click is one more until stopped, once: never more than one,
-//  team: 'tr' or 's6' to ask whose it is, stopped(): when the person stops it}
+//  team: 'tr' or 's6' to ask whose it is, stopped(): when the person stops it, done: true for a "Done" button in place of
+//  "Stop"}. To have a thing of the map chosen instead: {kinds: the kinds of item, name(it), refuse(it): why not this one,
+//  else '', pick(it): it was clicked}; the views light up the one under the pointer (lit)
 // a part of the ghost, dx, dz tiles from the pointer: {square: half its side, col}, {model: name} or {dat: entry}
 export let armed = null;
+export let lit = null;
+export const isLit = it => !!lit && lit.k === it.k && lit.i === it.i;
+export const choosing = k => !!(armed && armed.kinds && armed.kinds.includes(k));
 export const team = { tr: 0, s6: 0 };      // whose the next turret (0: the nearest base's) and unit are
 
 const show = () => {
   $('placebar').hidden = !armed;
   document.body.classList.toggle('placing', !!armed);
+  lit = null;
   if (!armed) { $('ghost').hidden = true; return; }
   $('placebar-txt').textContent = armed.label;
   $('placebar-how').textContent = armed.how || 'Click the map to put it down.';
-  $('placebar-keep').hidden = !!(armed.many || armed.once);
+  $('placebar-stop').firstElementChild.style.display = armed.done ? 'none' : '';
+  $('placebar-stop').children[1].textContent = armed.done ? 'Done' : 'Stop';
+  $('placebar-keep').hidden = !!(armed.many || armed.once || armed.kinds);
   $('placebar-keep').querySelector('input').checked = false;
   pickTeam();
   const box = $('placebar-img'), mine = armed;
@@ -75,6 +83,20 @@ export function placeAt(wx, wz) {
   if (!again) finish();
   const err = p.put(at(wx), at(wz));
   if (typeof err === 'string' && err) { if (armed === p) finish(); store.say('⚠ ' + err); }
+}
+
+// the thing under the pointer while one is being chosen; what the tip beside the pointer says of it
+export function point(it) {
+  const why = it && armed.refuse(it);
+  lit = it && !why ? it : null;
+  return it && { lbl: armed.name(it) + (why ? ': ' + why : ''), bad: !!why };
+}
+export function choose(it) {
+  const why = it ? armed.refuse(it) : `Click on ${armed.kinds.includes('cz') ? 'a crate zone' : 'an object'}: it lights up under the pointer.`;
+  if (why) { store.say(it ? `${armed.name(it)}: ${why}` : why); return; }
+  const p = armed;
+  if (!p.many) finish();
+  p.pick(it);
 }
 
 $('placebar-stop').onclick = () => stop();

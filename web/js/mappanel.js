@@ -66,6 +66,8 @@ export function lines(line, dot) {
   // the routes; where they are not shown, only the one the selected animal or unit walks
   const walked = It.selection().filter(s => s.k === 's6').map(s => store.ed.s6.records[s.i][2] - 1);
   store.ed.pts.s16.forEach((r, n) => { if (on(16) || walked.includes(n)) way(r, It.routeColor(n)); });
+  // from each switch to the black crates it drops
+  if (on(It.SECTION.sw)) { const own = It.ruleThings(); own.switches.forEach(o => o.crates.forEach(c => line(o.x, o.z, own.crates[c].x, own.crates[c].z, '#7ee04a', 0.8))); }
   if (on(7)) for (const r of store.lvl.outlines) if (r.loop) way(r, COLOR[7]); else
     r.pts.slice(1).forEach((q, j) => line(t2w(r.pts[j][0]), t2w(r.pts[j][1]), t2w(q[0]), t2w(q[1]), COLOR[7], 0.9));
   if (on(4)) for (const p of store.lvl.pld[4].pts) dot(t2w(p[0]), t2w(p[2]), COLOR[4]);

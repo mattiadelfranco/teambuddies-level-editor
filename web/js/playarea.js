@@ -45,6 +45,11 @@ export function apply() {
         for (let z = 0; z < h; z++) for (let x = 0; x < w; x++)
           tl.set(recs.subarray((z * w + x) * 28, (z * w + x) * 28 + 28), ((nr[1] + z) * 64 + nr[0] + x) * 28);
         for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++) hm[(nr[1] + z) * 65 + nr[0] + x] = hs[z * (w + 1) + x];
+        if (ed.pth) {      // what the ground does goes with it (surface.js)
+          const was = ed.pth.slice();
+          for (let z = 0; z < h * 2; z++) ed.pth.set(was.subarray((r[1] * 2 + z) * 128 + r[0] * 2, (r[1] * 2 + z) * 128 + r[2] * 2), (nr[1] * 2 + z) * 128 + nr[0] * 2);
+          ed.pthTouched = true;
+        }
         for (const it of moveNow) moveItem(it, it.x + dx * 8, it.z + dz * 8);
         r = PA.rect = nr;
         ed.tilesTouched = true;
@@ -67,7 +72,8 @@ export function apply() {
       const tx = it.x / 8, tz = it.z / 8;
       if (inside(r, tx, tz)) continue;
       if (it.k === 's0') {
-        moveItem(it, Math.max(r[0] + 1.5, Math.min(r[2] - 1.5, tx)) * 8, Math.max(r[1] + 1.5, Math.min(r[3] - 1.5, tz)) * 8);
+        const edge = ed.padSize === 3 ? 2 : 1.5;
+        moveItem(it, Math.max(r[0] + edge, Math.min(r[2] - edge, tx)) * 8, Math.max(r[1] + edge, Math.min(r[3] - edge, tz)) * 8);
         moved++;
       } else if (it.k === 'cz') {
         moveItem(it, Math.max(r[0] + 4, Math.min(r[2] - 4, tx)) * 8, Math.max(r[1] + 4, Math.min(r[3] - 4, tz)) * 8);

@@ -325,6 +325,23 @@ calibration predated the exact tile-array offset fix and is obsolete.
   each, rows from the south (the .PTH's go from the north): 1 ice, 2 snow or sand, 3 water, 4 lava, 5 mud,
   7 poison, 0 anything else. The .PTH's low half byte is the same. The animation queue follows it, at
   `tiles_start + 131072`.
+- **Ground types** (the .PTH's low half byte): what the ground does. The game reads it from the .PTH under every unit
+  (EU `800AC6C4`, `800574DC`), the picture has no part in it. Measured in battles with the European disc:
+
+  | type | ground | a unit on it |
+  |---|---|---|
+  | 0 | plain | walks 2.0 tiles in 10 ticks |
+  | 1 | ice | starts slowly, then slides |
+  | 2 | snow, sand | walks 1.4 tiles |
+  | 3 | water | walks as on plain ground; puts out a burning unit |
+  | 4 | lava | burns: dead in about 8 seconds |
+  | 5 | mud | walks 0.96 tiles |
+  | 6 | | hardly any grip; no level has it |
+  | 7 | poison | as lava |
+  | 8 | | about as plain; a few cells of PORKSCRATCHIN |
+
+  With bit 0x10 (no-go for the computer) the type counts as 0, for everybody. The computer's units do not avoid lava,
+  nor does a border of no-go cells keep them out of it: only collision lines (.CL2) do, and those stop everybody.
 - **A pad's picture** is the 2×2 tiles centred on its s0 record (the coloured
   square with its arrows) plus one animation entry of type 1 per tile, each with
   frames of its own (the game recolours the frames for the team). Nothing in the
@@ -334,6 +351,12 @@ calibration predated the exact tile-array offset fix and is obsolete.
   tiles: a custom map made from them gets two cells and the colours from
   QUARRELSOMEQUARRY's atlas, and its pads the nearest place where one fits.
   Crate-launch zones (s3) have no picture of their own in any vanilla level.
+- **A 3×3 pad** (custom maps of the PC port, `pad_size` in docs/TBMAP_FORMAT.md) is centred on a tile and its picture is
+  3×3 tiles. No level has one: `tb_padart.enlarge` draws it from the level's own 2×2 picture into 6 free cells of the
+  atlas (corner, side and middle, lamps off and on), turned for the 9 tiles. Most atlases have fewer free: the 2×2 picture's
+  own 8 are used then, as such a map doesn't show it, and get their pixels back from the game's level when the pads are
+  2×2 again (`restore_small`). A borrowed picture's (above) can't be: `padArt.room` says if there was room for the cells
+  with the lamps off; without it the pads work and nobody sees them.
 - **Animation queue** (`tiles_start + 131072`):
   `s16 n_tex` + `n_tex * 12-byte` animated-texture records, then
   `u16 n_desc` + `n_desc * 16-byte` descriptors whose field 0 is a **tile index**
@@ -384,6 +407,8 @@ The six pairs are the six piles the game knows, the same for every team: 1 crate
 
 What comes out goes by the toy's class (`TOYS.BIN`): a weapon or a power-up lands on the ground; a buddy joins the team,
 or leaves health and ammo if it has 4 already; a vehicle appears, or leaves health and ammo if the map is full.
+
+With pads of 3×3 crates (`pad_size`, PC port only) there are six more piles and pairs, listed in docs/TBMAP_FORMAT.md.
 
 The red toy of some piles is also what a battle's teams start with, by its index alone, with no check of its class:
 "2 stacked" (and "4 as a wall", in some battle types) as buddies, "1 crate" as their weapon. A toy of another class
@@ -852,11 +877,31 @@ off, 6 paint them in the zone's team colour, 7 bring in props. A rule runs once,
 ready again; one of mode 4 starts as already run, except in Domination and in mission 29. With other modes than 4-6 the
 listed objects, and always the listed props, must be **destroyed** first.
 
-A rule takes the object **nearest** its place, however far (ENG `800ABD20`), so moving or deleting an object in the
-editor can change a rule. Type 11 wants the object **at** its place; the code does not check that there is one.
+A rule takes the object of the PND **nearest** its place when the battle starts, however far, and keeps to that one (ENG
+`800ABD20`). The distance is in three dimensions, from the ground's height at the place to the object's own; flag poles
+(`BASE_FLAG`) are passed over, and so is what is not in the PND (turrets, vehicles, units). Tried in a Death Match on the
+European disc: with a house moved 10 tiles in the PND alone, breaking it did nothing for its rule, and breaking the tree now
+nearest did. Type 11 wants the object **at** its place; the code does not check that there is one.
+
+So the editor has the person choose an object and writes a place where the game finds that one (`web/js/follow.js`); when it is
+moved, the places of the rules about it go with it, in the scripts of every battle of the map, and so do those of the
+crate zones. Of a rule whose place is more than 3 tiles from any object, it says so and changes nothing.
+
+"When 2 of these 4 houses are destroyed" takes several records: a sensor with nothing listed (a counter), a rule for each
+house that adds 1 to it, and the rule or ending that tests it. The editor shows those as one event (`counted` in
+`web/js/script.js`), as long as nothing else changes the counter; one it makes tests "more than 1", so that two houses
+that break in the same instant are not missed.
 
 In a Death Match and in Domination the teams get the bases in an order drawn for each battle (ENG `80071078`), so a
 place says nothing about whose base it is.
+
+The crates a rule drops are the **black** ones (GAME `800EF270` makes each one black with `800E9120`): big, not to be picked
+up, with one of s2's ten choices inside, 0 and 1 the map's own two toys. On Sphinx Jinx each of the two green squares
+drops one in the middle of the map, with the Plane and the Motorbike; the square's ground animation goes grey and a second rule makes
+it ready again after 60 seconds. Tried in a Death Match on the European disc: a buddy walks over the square, the crate falls.
+The editor shows them as black crates and switches (`web/js/specials.js`). On a map with "Items at the start" of its own
+the PC port emptied the map's own two toys before protocol 33, so such a crate gave what crates build; from 33 it keeps
+them when a rule of the battle picks one.
 
 **Ending**: s8 n conditions, s8 n teams (-1 all), s8 n unlocks, u8 message when lost, u8 kept but its reader is *open*,
 u8 not read, u8 message when won (255 the usual), u8 not read, s32 n missions; then conditions, teams, unlocks, and the

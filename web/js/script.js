@@ -60,6 +60,7 @@ export function setValue(m, path, format, text) {
   } else {
     v = Math.round(Number(text));
     if (text === '' || !Number.isFinite(v)) return false;
+    if (format === 'more') v -= 1;      // "more than 1" is shown as 2
   }
   setAt(m, path, v);
   return true;
@@ -74,29 +75,57 @@ function setLimit(m, ms) {
   return true;
 }
 
+// ---- the objects a counter counts ----
+// "When 2 of these 4 are destroyed" takes, in the script, a counter, a rule for each object that adds 1 to it, and the
+// rule or goal that reads it. {counter: {objs: [{ri: its rule, at: its place}], readers: [records that test it], whole}}
+// for each counter that only such rules change; whole: they do nothing else, so the page shows the lot as one thing
+export function counted(m) {
+  const sensors = ofType(m, 3), conds = ofType(m, 4), rules = ofType(m, 1), out = {};
+  const again = new Set(rules.flatMap(x => x.r.rearm));
+  sensors.forEach(({ r: s }, a) => {
+    if (![s.units, s.teams, s.props, s.items].every(l => l && !l.length) || s.zones.length || s.mode === TIMER || s.mode === 7 || s.mode === 8) return;
+    const acts = c => conds[c] && isAction(conds[c].r.op) && conds[c].r.a === a, tests = c => conds[c] && !isAction(conds[c].r.op) && (conds[c].r.a === a || conds[c].r.b === a);
+    const mine = rules.map((x, n) => ({ ...x, n })).filter(x => x.r.conds.some(acts));
+    if (!mine.length || m.start.some(acts) || !mine.every(({ r, n }) => r.objs.length === 1 && !r.props.length && !(r.mode >= 4 && r.mode <= 6) && !again.has(n)
+      && r.conds.every(c => conds[c] && isAction(conds[c].r.op)) && r.conds.filter(acts).length === 1
+      && r.conds.filter(acts).every(c => conds[c].r.op === 4 && conds[c].r.value === 1))) return;
+    if (new Set(mine.map(x => x.r.objs[0].join())).size < mine.length) return;
+    const readers = m.records.map((r, ri) => ({ r, ri })).filter(x => x.r.conds && x.r.conds.some(tests))
+      .sort((x, y) => isEnding(y.r.t) - isEnding(x.r.t) || x.ri - y.ri);      // as the page shows them
+    const plain = r => r.mode < 0 && r.conds.length === 1 && !r.ownerPoints && !r.otherPoints
+      && ['crates', 'anims', 'rearm', 'strengths', 'spawnProps', 'zones', 'unitsAt', 'unitsRandom'].every(k => !r[k].length);
+    out[a] = { objs: mine.map(({ r, ri }) => ({ ri, at: r.objs[0] })), readers: readers.map(x => x.ri), whole: readers.length > 0 && mine.every(x => plain(x.r)) };
+  });
+  return out;
+}
+// how many of them a condition waits for ("more than 1" is 2), null when it says something else
+export const wanted = c => (c.op === 0 ? c.value : c.op === 2 ? c.value + 1 : null);
+
 // ---- sentences ----
-// ctx: {units: {id: name}, battle: a battle's script (else the story's), teams, nearest(x, z) -> {label, far} of the
-// object at a spot of the world, send: the unit types a rule can send in here, weapon(kind): the name of what a hidden
-// weapon crate gives, '' when it has none}
+// ctx: {units: {id: name}, battle: a battle's script (else the story's), teams, nearest(x, z) -> {label, at, i, far} of
+// the object at a spot of the world, zone(rule, k) -> {label, at, far} of the crate zone that its place k is about, send:
+// the unit types a rule can send in here, weapon(kind): the name of what a hidden weapon crate gives, '' when it has none,
+// plain: only to be read, without fields and places}
 export function describe(m, ctx) {
   const sensors = ofType(m, 3), conds = ofType(m, 4), rules = ofType(m, 1);
-  const num = (path, v, w = 4) => `<input type="number" class="ms-v" style="width:${w}em" data-p="${path}" value="${v}">`;
-  const time = (path, v) => `<input class="ms-v" style="width:4.6em" data-p="${path}" data-f="time" value="${timeText(v)}">`;
-  const pick = (path, v, names) => `<select class="ms-v" data-p="${path}">`
+  const num = (path, v, w = 4) => ctx.plain ? String(v) : `<input type="number" class="ms-v" style="width:${w}em" data-p="${path}" value="${v}">`;
+  const time = (path, v) => ctx.plain ? timeText(v) : `<input class="ms-v" style="width:4.6em" data-p="${path}" data-f="time" value="${timeText(v)}">`;
+  const pick = (path, v, names) => ctx.plain ? esc(names[v] === undefined ? v : names[v]) : `<select class="ms-v" data-p="${path}">`
     + Object.entries(names[v] === undefined ? { [v]: v, ...names } : names)
       .map(([k, n]) => `<option value="${k}"${+k === v ? ' selected' : ''}>${esc(n)}</option>`).join('') + '</select>';
-  const spot = (text, shapes, move) => `<span class="ms-spot" tabindex="0" data-spot='${JSON.stringify(shapes)}'`
+  const spot = (text, shapes, move) => ctx.plain ? esc(text) : `<span class="ms-spot" tabindex="0" data-spot='${JSON.stringify(shapes)}'`
     + (move ? ` data-move="${move}" title="click, then click its new place on the map"` : '') + `>${esc(text)}</span>`;
   const unit = id => ctx.units[id] || 'unit type ' + id;
   const teamName = t => (t >= 4 ? `Team ${t - 3}'s animals` : 'Team ' + (t + 1) + (t === 0 && !ctx.battle ? ' (you)' : ''));
   const list = (a, word = 'and') => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' ' + word + ' ' + a[a.length - 1]);
 
   // each sensor's kind and number within it ("zone 2", "clock 1", "counter 3")
-  const nth = {}, info = sensors.map(({ r }) => {
+  const groups = counted(m), nth = {}, info = sensors.map(({ r }, i) => {
     const none = l => l !== null && !l.length;
     const kind = r.mode === TIMER ? 'clock' : r.mode === 7 ? 'items' : r.mode === 8 ? 'health'
       : none(r.units) && none(r.teams) && none(r.props) && none(r.items) ? 'counter'
         : ZONES.includes(r.mode) ? 'zone' : 'count';
+    if (groups[i] && groups[i].whole) return { r, kind, n: 0 };      // it needs no name: the page never shows it
     nth[kind] = (nth[kind] || 0) + 1;
     return { r, kind, n: nth[kind] };
   });
@@ -115,6 +144,8 @@ export function describe(m, ctx) {
   function sensorName(i) {
     const s = info[i];
     if (!s) return 'nothing';
+    if (s.kind === 'counter' && groups[i] && groups[i].whole) return `how many of the ${groups[i].objs.length} ${broken(i).what} are destroyed`;
+    if (s.kind === 'counter' && !ctx.plain) return `<b title="A number that rules of this map change and look at.">counter ${s.n}</b>`;
     if (s.kind === 'counter' || s.kind === 'clock') return `<b>${s.kind} ${s.n}</b>`;
     if (s.kind === 'zone') return zoneOf(s);
     if (s.kind === 'items') return 'the listed items';
@@ -123,7 +154,7 @@ export function describe(m, ctx) {
     return s.r.units.length ? `the number of ${esc(who(s.r))}` : `the teams alive (${esc(who(s.r))})`;
   }
 
-  function condition(ci) {
+  function condition(ci, from) {      // from: the record it is read in
     const c = conds[ci];
     if (!c) return 'a condition that is not there';
     const { r } = c, p = `records.${c.ri}.value`, s = info[r.a];
@@ -156,28 +187,40 @@ export function describe(m, ctx) {
       return `${s.r.units.length ? 'the number of ' + esc(who(s.r)) : 'the number of teams (' + esc(who(s.r)) + ')'} in ${zoneOf(s)} ${cmp} ${num(p, r.value, 3)}`;
     }
     if (s.kind !== 'counter') return `${sensorName(r.a)} ${cmp} ${num(p, r.value)}`;
-    const broken = countsBroken(r.a), by = rules.map((x, n) => (x.r.conds.some(c => changes(c, r.a)) ? n + 1 : 0)).filter(n => n);
-    if (broken) {
-      const all = spot(broken.what, broken.places), many = broken.places.length;
-      return `${['', 'fewer than ', 'more than '][r.op]}${num(p, r.value, 3)} of the ${many} ${all} are destroyed <span class="hint">(${sensorName(r.a)})</span>`
+    const g = groups[r.a], by = rules.map((x, n) => (x.r.conds.some(c => changes(c, r.a)) ? shownAs(n) : 0)).filter(n => n);
+    if (g && g.whole && wanted(r) !== null) return objectsDown(r.a, c, from);
+    if (g && (g.whole || g.objs.length > 1)) {
+      const b = broken(r.a), many = g.objs.length;
+      return `${['', 'fewer than ', 'more than '][r.op]}${num(p, r.value, 3)} of the ${many} ${spot(b.what, b.places)} are destroyed${g.whole ? '' : ` <span class="hint">(${sensorName(r.a)})</span>`}`
         + (r.value > many ? ` <span class="ms-warn">⚠ only ${many} are counted</span>` : '');
     }
     const still = r.value && !changed.has(r.a) ? ` <span class="ms-warn">⚠ nothing changes ${sensorName(r.a)}</span>` : '';
-    return `${sensorName(r.a)} ${cmp} ${num(p, r.value)}${by.length ? ` <span class="hint">(changed by ${by.length > 4 ? by.length + ' rules' : `rule${by.length > 1 ? 's' : ''} ${list(by)}`})</span>` : ''}${still}`;
+    return `${sensorName(r.a)} ${cmp} ${num(p, r.value)}${by.length ? ` <span class="hint">(changed by ${by.length > 4 ? by.length + ' events' : `event${by.length > 1 ? 's' : ''} ${list(by)}`})</span>` : ''}${still}`;
   }
   const changes = (ci, a) => !!conds[ci] && (conds[ci].r.op === 3 || conds[ci].r.op === 4) && conds[ci].r.a === a;
-  // a counter that only counts destroyed objects, one for each of several rules: {what: their name, places}; else null
-  function countsBroken(a) {
-    const mine = rules.filter(x => x.r.conds.some(c => changes(c, a))), touches = c => conds[c] && isAction(conds[c].r.op) && conds[c].r.a === a;
-    if (mine.length < 2 || m.start.some(touches) || rules.some(x => !mine.includes(x) && x.r.conds.some(touches))) return null;
-    const again = new Set(rules.flatMap(x => x.r.rearm));
-    const plain = mine.every(({ r }) => r.objs.length === 1 && !r.props.length && !(r.mode >= 4 && r.mode <= 6) && !again.has(rules.findIndex(x => x.r === r))
-      && r.conds.every(c => conds[c] && isAction(conds[c].r.op)) && r.conds.filter(touches).length === 1
-      && r.conds.filter(touches).every(c => conds[c].r.op === 4 && conds[c].r.value === 1));
-    if (!plain || new Set(mine.map(x => x.r.objs[0].join())).size < mine.length) return null;
-    const near = mine.map(({ r }) => { const at = objectSpot(...r.objs[0]); return { at, near: ctx.nearest && ctx.nearest(at.x, at.z) }; });
+  // the objects a counter counts: {what: their name, places, near}
+  function broken(a) {
+    const near = groups[a].objs.map(o => { const at = objectSpot(...o.at); return { at, near: ctx.nearest && ctx.nearest(at.x, at.z) }; });
     return { what: near.every(o => o.near && /\bhouse\b/.test(o.near.label)) ? 'houses' : 'objects', places: near.map(o => (o.near && o.near.at) || o.at) };
   }
+  // "2 of these 4 houses are destroyed", with the objects themselves in the first sentence that is about them
+  function objectsDown(a, c, from) {
+    const g = groups[a], { r, ri } = c, n = g.objs.length, want = wanted(r), b = broken(a), first = g.readers[0] === from || from === undefined;
+    const label = o => { const at = objectSpot(...o.at), near = ctx.nearest && ctx.nearest(at.x, at.z); return near ? near.label : ''; };
+    const names = g.objs.map((o, k) => ({ name: label(o), html: object(o.ri, 'objs', 0, o.at, first && n > 1 ? { counter: a, k } : null) }))
+      .sort((x, y) => x.name.localeCompare(y.name, 'en', { numeric: true })).map(x => x.html);
+    const many = want > n ? ` <span class="ms-warn">⚠ only ${n} are in the list</span>` : '';
+    if (n === 1 && want === 1) return `${names[0]} is destroyed${more(`counter:${a}`)}`;
+    if (ctx.plain) return `${want === n ? `the ${n}` : `${want} of the ${n}`} ${b.what} are destroyed`;
+    const choice = `<select class="ms-v" data-p="records.${ri}.value"${r.op === 2 ? ' data-f="more"' : ''} aria-label="How many of them">`
+      + [...new Set([...Array(n).keys()].map(k => k + 1).concat(want))].map(k => `<option value="${k}"${k === want ? ' selected' : ''}>${k === n ? 'all ' + n : k}</option>`).join('') + '</select>';
+    if (!first) return `${choice} of the ${n} ${spot(b.what, b.places)} <span class="hint">listed in ${isEnding(m.records[g.readers[0]].t) ? 'the goal above' : 'event ' + shownAs(rules.findIndex(x => x.ri === g.readers[0]))}</span> are destroyed${many}`;
+    return `${choice} of these ${b.what} ${want === 1 ? 'is' : 'are'} destroyed${many}<span class="ms-objs">${names.join('')}${more(`counter:${a}`)}</span>`;
+  }
+  const more = to => (ctx.plain ? '' : `<button type="button" class="ms-more" data-more="${to}" title="Choose one more object on the map">+ object</button>`);
+  // the rules that only add 1 to a count shown in another sentence have no card of their own, and no number
+  const parts = new Set(Object.values(groups).filter(g => g.whole).flatMap(g => g.objs.map(o => o.ri)));
+  const shownAs = n => rules.slice(0, n + 1).filter(x => !parts.has(x.ri)).length;
   const changed = new Set([...m.start, ...rules.flatMap(x => x.r.conds)].map(c => conds[c] && conds[c].r).filter(r => r && (r.op === 3 || r.op === 4)).map(r => r.a));
   const teamNames = (none = true) => ({ ...(none ? { '-1': 'nobody' } : {}), ...Object.fromEntries([...Array(Math.max(ctx.teams, 2)).keys()].map(t => [t, teamName(t)])) });
 
@@ -195,11 +238,15 @@ export function describe(m, ctx) {
     }
   }
 
-  function object(ri, key, k, [x, z]) {
-    const at = objectSpot(x, z), near = ctx.nearest && ctx.nearest(at.x, at.z);
-    const text = near ? near.label : 'the object here';
-    return spot(text, near && near.at ? [at, near.at] : [at], `records.${ri}.${key}.${k}`)
-      + (near && near.far ? ` <span class="ms-warn">⚠ the nearest object, ${near.far} tiles from this rule's place</span>` : '');
+  // an object of the map: its picture and name; a click chooses another. inList: {counter, k} when it can be taken out
+  function object(ri, key, k, [x, z], inList) {
+    const at = objectSpot(x, z), near = ctx.nearest && ctx.nearest(at.x, at.z), gone = near && near.far;
+    const text = !near ? 'the object here' : gone ? 'an object that is not there' : ctx.plain ? near.label : near.label.replace(/^the /, '');
+    if (ctx.plain) return esc(text);
+    const spots = near && near.at && !gone ? [near.at] : [at];
+    return `<span class="ms-obj"><button type="button" class="ms-spot${gone ? ' gone' : ''}" data-spot='${JSON.stringify(spots)}' data-object="records.${ri}.${key}.${k}"${near && near.i !== undefined && !gone ? ` data-pic="${near.i}"` : ''}`
+      + ` title="Choose another object on the map">${esc(text)}</button>${inList ? `<button type="button" class="ms-out" data-out="${inList.counter}.${inList.k}" title="Take it out of the list" aria-label="Take ${esc(text)} out of the list">✕</button>` : ''}</span>`
+      + (gone ? ` <span class="ms-warn">⚠ choose one: the game would take ${esc(near.label)}, ${near.far} tiles away</span>` : '');
   }
 
   function rule({ r, ri }, n) {
@@ -208,11 +255,12 @@ export function describe(m, ctx) {
     const objs = r.objs.map((o, k) => object(ri, 'objs', k, o));
     const props = r.props.map((o, k) => spot('the prop here', [cellSpot(...o)], `${P}.props.${k}`));
     const actsOnObjects = r.mode >= 4 && r.mode <= 6;
-    if (objs.length && !actsOnObjects) when.push(`${list(objs)} ${objs.length > 1 ? 'are' : 'is'} destroyed`);
+    if (objs.length && !actsOnObjects) when.push(`${list(objs)} ${objs.length > 1 ? 'are' : 'is'} destroyed${objs.length === 1 && !props.length && !r.conds.some(c => conds[c] && isAction(conds[c].r.op)) ? more(`rule:${ri}`) : ''}`);
     if (props.length) when.push(`${list(props)} ${props.length > 1 ? 'are' : 'is'} destroyed`);
-    for (const c of r.conds) if (conds[c] && !isAction(conds[c].r.op)) when.push(condition(c));
+    for (const c of r.conds) if (conds[c] && !isAction(conds[c].r.op)) when.push(condition(c, ri));
+    when.sort((a, b) => a.includes('ms-objs') - b.includes('ms-objs'));      // a list of objects goes last
 
-    const zones = r.zones.map((z, k) => spot('the crate zone nearest here', [cellSpot(...z)], `${P}.zones.${k}`));
+    const zones = r.zones.map((z, k) => crateZone(ri, k, z));
     if (r.mode === 0 && zones.length) then.push(`start the crates of ${list(zones)} <span class="hint">(none fall there before)</span>`);
     if (r.mode === 1 && zones.length) then.push(`stop the crates of ${list(zones)}`);
     const sendable = ctx.send ? Object.fromEntries(ctx.send.map(u => [u, unit(u)])) : ctx.units;
@@ -228,7 +276,7 @@ export function describe(m, ctx) {
     if (r.mode === 7) r.spawnProps.forEach((q, k) => then.push(`bring in ${num(`${P}.spawnProps.${k}.1`, q[1], 3)} props of type ${num(`${P}.spawnProps.${k}.0`, q[0])} ${place('spawnProps', k)}`));
     r.crates.forEach((q, k) => {
       const what = ctx.weapon(q[3]);
-      then.push(`drop a crate with <button type="button" class="ms-weapon" data-weapon="${P}.crates.${k}.3" title="Choose what is in the crate">${esc(what || 'nothing in it')}</button> ${place('crates', k)}`
+      then.push(ctx.plain ? `drop a black crate with ${esc(what || 'nothing in it')}` : `drop a black crate with <button type="button" class="ms-weapon" data-weapon="${P}.crates.${k}.3" title="Choose what is in the crate">${esc(what || 'nothing in it')}</button> ${place('crates', k)}`
         + (what ? '' : ' <span class="ms-warn">⚠ this map has no such weapon: choose one</span>'));
     });
     if (r.ownerPoints) then.push(`give ${num(P + '.ownerPoints', r.ownerPoints)} points to the zone's team`);
@@ -237,11 +285,18 @@ export function describe(m, ctx) {
     r.strengths.forEach((q, k) => then.push(`set the strength of ${sensorName(q[0])} to ${num(`${P}.strengths.${k}.1`, q[1])}`));
     for (const c of r.conds) if (conds[c] && isAction(conds[c].r.op)) then.push(action(c));
     const wakes = r.rearm.filter(k => k !== n);
-    if (wakes.length) then.push(`make ${list(wakes.map(k => 'rule ' + (k + 1)))} ready again`);
+    if (wakes.length) then.push(`make ${list(wakes.map(k => 'event ' + shownAs(k)))} ready again`);
     if (r.rearm.includes(n)) notes.push('every time');
     // GAME 800ede64: outside Domination (and mission 29) a rule that switches objects on starts as already done
-    if (r.mode === 4 && ctx.mode !== 3 && ctx.mission !== 29) notes.push('only once another rule makes it ready');
-    return { n, ri, when, then, notes };
+    if (r.mode === 4 && ctx.mode !== 3 && ctx.mission !== 29) notes.push('only once another event makes it ready');
+    return { n, ri, when, then, notes, no: shownAs(n), part: parts.has(ri) };
+  }
+  function crateZone(ri, k, z) {
+    const got = ctx.zone && ctx.zone(m.records[ri], k), at = cellSpot(...z);
+    if (!got) return spot('the crate zone nearest here', [at], `records.${ri}.zones.${k}`);
+    if (ctx.plain) return esc(got.label);
+    return `<button type="button" class="ms-spot" data-spot='${JSON.stringify([got.at])}' data-object="records.${ri}.zones.${k}" title="Choose another crate zone on the map">${esc(got.label)}</button>`
+      + (got.far ? ` <span class="ms-warn">⚠ it is ${got.far} tiles from this rule's place: check that it is the right one</span>` : '');
   }
   const placeOf = (key, item) => (key === 'crates' ? item.slice(0, 2) : item.slice(2, 4));
   function ground(a) {
@@ -252,7 +307,7 @@ export function describe(m, ctx) {
   function ending({ r, ri }) {
     const teams = r.teams && r.teams.length ? r.teams.map(teamName) : null;
     const who = !teams ? 'Whoever is left' : teams.length > 1 ? esc(list(teams)) : pick(`records.${ri}.teams.0`, r.teams[0], teamNames(false));
-    const when = r.conds.map(c => (conds[c] ? (isAction(conds[c].r.op) ? action(c) : condition(c)) : 'a condition that is not there'));
+    const when = r.conds.map(c => (conds[c] ? (isAction(conds[c].r.op) ? action(c) : condition(c, ri)) : 'a condition that is not there'));
     const w = {
       5: ['win', teams ? who + (teams.length > 1 ? ' win' : ' wins') : 'Win'], 6: ['lose', teams ? who + (teams.length > 1 ? ' lose' : ' loses') : 'Everyone loses'],
       13: ['bonus', 'Bonus goal'], 14: ['win', 'Most points win'], 15: ['lose', 'Fewest points lose'],
@@ -264,14 +319,6 @@ export function describe(m, ctx) {
     return { ri, kind: w[0], title: w[1], when, notes };
   }
 
-  // the zones that act by themselves, without a rule
-  const effects = () => sensors.map(({ r, ri }, i) => {
-    const s = info[i], v = num(`records.${ri}.strength`, r.strength);
-    if (r.mode === 2) return { ri, text: `${zoneOf(s)} changes the health of ${esc(who(r))}: strength ${v} <span class="hint">(health a second: below 0 it hurts, above 0 it heals)</span>` };
-    if (r.mode === 3) return { ri, text: `${zoneOf(s)} has its own temperature for ${esc(who(r))}: ${v} <span class="hint">(-80 freezes)</span>` };
-    return null;
-  }).filter(Boolean);
-
   function setup() {
     const out = [];
     out.push(m.timeLimit > 0
@@ -279,7 +326,7 @@ export function describe(m, ctx) {
       : `No time limit. Set one: ${time('timeLimit', 0)}`);
     out.push(`Timed power-ups: ${pick('powerUps', m.powerUps, { 0: 'off', 1: 'on' })}`);
     if (m.start.length) out.push('At the start: ' + list(m.start.map(c => (conds[c] ? action(c) : '?'))));
-    if (info[m.hudSensor]) out.push(`On screen: ${sensorName(m.hudSensor)} out of ${num('hudTotal', m.hudTotal)}`);
+    if (info[m.hudSensor]) out.push(`On screen: ${sensorName(m.hudSensor)}, out of ${num('hudTotal', m.hudTotal)}`);
     info.forEach((s, i) => {
       const P = `records.${sensors[i].ri}`;
       if (s.r.zones.length) out.push(`${s.r.zones.map((z, k) => `${spot('zone ' + s.n + (k ? ` (part ${k + 1})` : ''), [zoneSpot(z)], `${P}.zones.${k}`)}: ${num(`${P}.zones.${k}.2`, z[2], 3)} by ${num(`${P}.zones.${k}.3`, z[3], 3)}`).join(', ')} <span class="hint">half tiles</span>`);
@@ -303,9 +350,11 @@ export function describe(m, ctx) {
     return out;
   }
 
+  // the events in the order the page shows them; part: one that is told in another's sentence (counted)
   return {
     goals: m.records.map((r, ri) => ({ r, ri })).filter(x => isEnding(x.r.t)).map(ending),
-    rules: rules.map(rule), effects: effects(), setup: setup(),
+    rules: rules.map(rule), setup: setup(),
+    who: Object.fromEntries(sensors.map(({ r, ri }) => [ri, esc(who(r))])),      // who counts for each sensor, by its record
   };
 }
 

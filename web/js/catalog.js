@@ -52,7 +52,7 @@ export function armTeam() {
   P.arm({
     label: `Team ${n + 1}`, how: 'Click the map where it starts. Its house, flag and crates come with it.', once: true,
     img: house ? TH.levelModelThumb(store.entry, house) : null,
-    ghost: [{ dx: 0, dz: 0, square: 0.5, col }, ...(house ? [{ dx: 3.5, dz: -0.5, model: house }] : []), ...(flag ? [{ dx: 1.5, dz: 1.5, model: flag }] : [])],
+    ghost: [{ dx: 0, dz: 0, square: It.padHalf(), col }, ...(house ? [{ dx: 3.5, dz: -0.5, model: house }] : []), ...(flag ? [{ dx: 1.5, dz: 1.5, model: flag }] : [])],
     put: addTeam,
   });
 }
@@ -79,7 +79,7 @@ export function armCopy(i) {
   const house = own.find(o => o.k === 'in' && isTeamHouse(o.raw));
   P.arm({ label: `Copy of Team ${i + 1}`, how: 'Click the map where its pad goes.', once: true, img: house ? TH.levelModelThumb(store.entry, house.raw) : null,
     ghost: own.map(o => ({ dx: (o.x - pad.x) / 8, dz: (o.z - pad.z) / 8, ...(o.k === 'in' ? { model: o.raw, rot: o.rot }
-      : { square: o.k === 'cz' ? 4 : 0.5, col: o.k === 'cz' ? '#ff9f1a' : T.COLORS[n % T.COLORS.length] }) })),
+      : { square: o.k === 'cz' ? 4 : It.padHalf(), col: o.k === 'cz' ? '#ff9f1a' : T.COLORS[n % T.COLORS.length] }) })),
     put: (wx, wz) => { let err; store.apply(() => { err = T.copyTeam(i, wx, wz); }); return err; } });
 }
 export function armPoint(k) {

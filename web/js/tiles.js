@@ -7,6 +7,9 @@
 // base corner is the SOUTH vertex — engine quirk, same as render_ground.py).
 import { store } from './store.js';
 import { b64u8 } from './api.js';
+import { groundUnderPads } from './padoverlay.js';
+import * as CT from './copythings.js';
+import * as SF from './surface.js';
 
 // the 8 orientations: (du1,dv1)=M*(63,0), (du2,dv2)=M*(0,63) for the 8
 // symmetries of the square; base corner = 0 or 63 so sampling spans the cell
@@ -38,11 +41,25 @@ export const T = {
   cloneDelta: null,     // stamp offset while clone-painting
   onPatch: null,        // callback(tileIdx) after a tile is painted
   atlasN: 0,            // which atlas is loaded
-  clip: null,           // region clipboard {w, h, recs, hm} — survives level switches
+  own: [],              // cells it doesn't have yet
+  clip: null,           // region clipboard {w, h, recs, hm, kinds, turns, things, from} — survives level switches; turns: quarters it was turned by
   rel: true,            // paste heights relative to the target terrain
+  acts: true,           // painting a picture makes the ground do what it goes with (surface.js)
+  things: false,        // paste what stands on the copy too (copythings.js)
 };
 
 const cellCache = new Map();
+
+// cells the atlas doesn't have yet (the larger pads' picture, tools/tb_padart.py), after those it has
+export const OWN_CELL = 512;
+export function setOwnCells(cells) {
+  T.own = cells.map(b => {
+    const raw = b64u8(b), idx = new Uint8Array(4096);
+    raw.forEach((v, i) => { idx[2 * i] = v & 15; idx[2 * i + 1] = v >> 4; });
+    return idx;
+  });
+  for (const k of cellCache.keys()) if (k >= OWN_CELL * 4096) cellCache.delete(k);
+}
 
 // decode an /api/atlas payload: nibble-packed indices -> one byte per pixel
 export function decodeAtlas(a) {
@@ -55,8 +72,8 @@ export function decodeAtlas(a) {
   return { w: a.w, h: a.h, idx, cluts: a.cluts, imports: a.imports || {} };
 }
 
-export async function loadAtlas(entry) {
-  if (T.entry === entry && T.atlas) return;
+export async function loadAtlas(entry, again) {
+  if (T.entry === entry && T.atlas && !again) return;
   const a = decodeAtlas(await (await fetch('/api/atlas/' + entry)).json());
   T.atlas = a;
   T.atlasN++;
@@ -98,8 +115,9 @@ export function renderCell(cell, clut, orient) {
   const key = cell * 4096 + clut * 8 + orient;
   let im = cellCache.get(key);
   if (im) return im;
-  const A = T.atlas, o = ORIENTS[orient];
-  const cu = (cell % cellsX()) * 64, cv = (cell / cellsX() | 0) * 64;
+  const own = cell >= OWN_CELL ? T.own[cell - OWN_CELL] : null;
+  const A = T.atlas, o = ORIENTS[orient], idx = own || A.idx, w = own ? 64 : A.w;
+  const cu = own ? 0 : (cell % cellsX()) * 64, cv = own ? 0 : (cell / cellsX() | 0) * 64;
   const cl = A.cluts[Math.min(clut, A.cluts.length - 1)];
   im = new ImageData(64, 64);
   const px = im.data;
@@ -110,7 +128,7 @@ export function renderCell(cell, clut, orient) {
       let sv = Math.round(o.v0 + (x * o.d[1] + yy * o.d[3]) / 63);
       su = su < 0 ? 0 : su > 63 ? 63 : su;
       sv = sv < 0 ? 0 : sv > 63 ? 63 : sv;
-      const c = cl[A.idx[(cv + sv) * A.w + cu + su]];
+      const c = cl[idx[(cv + sv) * w + cu + su]];
       const k = (y * 64 + x) * 4;
       px[k] = c[0]; px[k + 1] = c[1]; px[k + 2] = c[2]; px[k + 3] = c[3];
     }
@@ -130,12 +148,12 @@ export function setGroundImage(img) {
 export function groundCanvas() { return T.canvas; }
 
 // render the 28B record at byte offset `off` of `tl` -> ImageData 64x64
-function renderRec(tl, off) {
+function renderRec(tl, off, own) {
   const dv = new DataView(tl.buffer, tl.byteOffset);
   const u = dv.getUint16(off, true), v = tl[off + 2];
   const d = [dv.getInt8(off + 3), dv.getInt8(off + 4),
              dv.getInt8(off + 5), dv.getInt8(off + 6)];
-  const cell = ((v >> 6) * cellsX()) + (u >> 6);
+  const cell = own ? OWN_CELL + (u >> 6) : ((v >> 6) * cellsX()) + (u >> 6);
   let im = renderCell(cell, tl[off + 7], orientIndex(u & 63, v & 63, d));
   // vertex-color modulation (mean of the 4 corners, 128 = neutral) — same
   // as render_ground.py, so the client patch matches the server PNG
@@ -155,10 +173,10 @@ function renderRec(tl, off) {
 }
 
 // draw an arbitrary record onto canvas cell i (the pad overlay blits records
-// at foreign positions; painting is the tl = ed.tiles, off = i*28 case)
-export function drawRecAt(i, tl, off) {
+// at foreign positions; painting is the tl = ed.tiles, off = i*28 case). own: its cell is one of setOwnCells()
+export function drawRecAt(i, tl, off, own) {
   if (!T.canvas || !T.atlas) return;
-  T.canvas.getContext('2d').putImageData(renderRec(tl, off), (i % 64) * 64, (i >> 6) * 64);
+  T.canvas.getContext('2d').putImageData(renderRec(tl, off, own), (i % 64) * 64, (i >> 6) * 64);
   if (T.onPatch) T.onPatch(i);
 }
 
@@ -208,12 +226,14 @@ function writeStamp(i) {
   for (let k = 0; k < 4; k++)                      // neutral vertex colors
     tl.set([128, 128, 128, 0], i * 28 + 8 + k * 4);
   dv.setUint32(i * 28 + 24, 0, true);              // flags
+  if (T.acts) SF.likePicture(i, cellsX());
   patchCanvas(i);
 }
 
 function copyTile(src, dst) {
   const tl = store.ed.tiles;
   tl.copyWithin(dst * 28, src * 28, src * 28 + 28);
+  SF.kinds(src).forEach((id, q) => SF.put(SF.cellOf(dst, q), id));
   patchCanvas(dst);
 }
 
@@ -249,7 +269,7 @@ export function ghost(tx, tz, from, to) {
     const c = T.clip, [x, z] = pasteAt(c, tx, tz), up = lift(c, x, z);
     if (!c.id) c.id = ++copies;
     pictureOf(`paste ${c.id} ${T.atlasN}`, c.w, c.h, (i, j) => renderRec(c.recs, (j * c.w + i) * 28));
-    return { x, z, w: c.w, h: c.h, canvas: picture.canvas, n: picture.n, hm: c.hm, up };
+    return { x, z, w: c.w, h: c.h, canvas: picture.canvas, n: picture.n, hm: c.hm, up, things: CT.pictures(thingsNow(), up) };
   }
   let g;
   if (from) {
@@ -299,6 +319,7 @@ export function paintAt(tx, tz, alt) {
     painted = true;
   }
   if (painted) store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
+  SF.done();
   if (animHit) store.say('⚠ There was moving water or an arrow here: it stops moving when you save.', 'undo');
   return painted;
 }
@@ -309,11 +330,14 @@ export function fillRect(tx0, tz0, tx1, tz1) {
   const z0 = Math.max(0, Math.min(Math.floor(tz0), Math.floor(tz1)));
   const z1 = Math.min(63, Math.max(Math.floor(tz0), Math.floor(tz1)));
   let animHit = false;
+  store.beginGesture();
   for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
     writeStamp(z * 64 + x);
     if (store.lvl.animTiles.includes(z * 64 + x)) animHit = true;
   }
   store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
+  SF.done();
+  store.endGesture();
   if (animHit) store.say('⚠ There was moving water or an arrow here: it stops moving when you save.', 'undo');
 }
 
@@ -331,17 +355,46 @@ export function copyRegion(tx0, tz0, tx1, tz1) {
   const z1 = Math.min(63, Math.max(Math.floor(tz0), Math.floor(tz1)));
   const w = x1 - x0 + 1, h = z1 - z0 + 1;
   const tl = store.ed.tiles, hm = store.ed.hm;
-  const recs = new Uint8Array(w * h * 28);
-  for (let z = 0; z < h; z++) for (let x = 0; x < w; x++)
-    recs.set(tl.subarray(((z0 + z) * 64 + x0 + x) * 28, ((z0 + z) * 64 + x0 + x) * 28 + 28),
-             (z * w + x) * 28);
+  const recs = new Uint8Array(w * h * 28), bare = groundUnderPads();   // a pad's picture stays with its pad
+  for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) {
+    const i = (z0 + z) * 64 + x0 + x;
+    recs.set(bare.get(i) || tl.subarray(i * 28, i * 28 + 28), (z * w + x) * 28);
+  }
+  const kinds = new Uint8Array(w * h * 4);      // what the ground does there, by half-tiles
+  if (store.ed.pth) for (let i = 0; i < kinds.length; i++) kinds[i] = store.ed.pth[(z0 * 2 + (i / (2 * w) | 0)) * 128 + x0 * 2 + i % (2 * w)] & 15;
   const ch = new Int16Array((w + 1) * (h + 1));
   for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++)
     ch[z * (w + 1) + x] = hm[(z0 + z) * 65 + x0 + x];
-  T.clip = { w, h, recs, hm: ch, from: store.entry };
+  T.clip = { w, h, recs, hm: ch, kinds, turns: 0, things: CT.take(x0, z0, w, h), from: store.entry };
   T.mode = 'paste';      // what comes next
   store.emit('stamp');
   store.say(`Copied ${w} x ${h} tiles. Click where the copy goes.`);
+}
+
+// what a click puts there besides the ground: only on the map it was copied from, where the models are the same ones
+export const thingsNow = () => (T.things && T.clip && T.clip.from === store.entry ? T.clip.things : []);
+
+// the copy a quarter turn on, anticlockwise in rows and columns: the views show the rows from the bottom up, so there it
+// goes clockwise. Each place takes its heights and what it does along, each tile its picture, turned too, and the way it is split in two
+// triangles. (The 4 corner colours are always the same one: the game's, and what Darken makes.)
+export function turnedCopy(c) {
+  const w = c.h, h = c.w, recs = new Uint8Array(c.recs.length), hm = new Int16Array(c.hm.length);
+  const from = new DataView(c.recs.buffer, c.recs.byteOffset), to = new DataView(recs.buffer);
+  for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) {
+    const src = x * c.w + c.w - 1 - z, a = src * 28, b = (z * w + x) * 28;
+    recs.set(c.recs.subarray(a, a + 28), b);
+    // the picture's corners: its south-west one is written, then the ways from there to the south-east and north-west
+    const [du, dv, eu, ev] = [3, 4, 5, 6].map(k => from.getInt8(a + k));
+    to.setUint16(b, from.getUint16(a, true) + eu, true);
+    recs[b + 2] = c.recs[a + 2] + ev;
+    [-eu, -ev, du, dv].forEach((v, k) => to.setInt8(b + 3 + k, v));
+    const n = x * (c.w + 1) + c.w - 1 - z;       // its north-west corner's height
+    if (c.hm[n] + c.hm[n + c.w + 2] !== c.hm[n + 1] + c.hm[n + c.w + 1]) to.setUint32(b + 24, from.getUint32(a + 24, true) ^ 3, true);
+  }
+  for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++) hm[z * (w + 1) + x] = c.hm[x * (c.w + 1) + c.w - z];
+  const kinds = new Uint8Array(c.kinds.length);
+  for (let i = 0; i < kinds.length; i++) kinds[i] = c.kinds[i % (2 * w) * 2 * c.w + 2 * c.w - 1 - (i / (2 * w) | 0)];
+  return { w, h, recs, hm, kinds, turns: (c.turns + 1) % 4, things: CT.turnedThings(c.things, c.w), from: c.from };
 }
 
 export function pasteRegion(tx, tz) {
@@ -363,8 +416,13 @@ export function pasteRegion(tx, tz) {
   }
   store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
   store.apply(s => { s.ed.hmTouched = true; }, 'hm');
+  c.kinds.forEach((id, i) => SF.put((z0 * 2 + (i / (2 * c.w) | 0)) * 128 + x0 * 2 + i % (2 * c.w), id));
+  SF.done();
+  const things = thingsNow();
+  let n = { put: 0, full: 0 };
+  if (things.length) store.apply(() => { n = CT.put(things, x0, z0, delta); });
   store.endGesture();
-  store.say('Pasted.' + (animHit ? ' ⚠ There was moving water or an arrow here: it stops moving when you save.' : ''), 'undo');
+  store.say((n.put ? `Pasted, with ${n.put} thing${n.put > 1 ? 's' : ''}.` : 'Pasted.') + (n.full ? ` ⚠ The map has no room for ${n.full} more.` : '') + (animHit ? ' ⚠ There was moving water or an arrow here: it stops moving when you save.' : ''), 'undo');
 }
 
 // ---- the paint tool's mouse, the same in both views (tile coordinates) ----

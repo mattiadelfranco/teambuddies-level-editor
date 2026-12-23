@@ -17,13 +17,14 @@ page has changes that are not saved.
 
 ## What to put on the map
 
-The ticks (turrets to climb on, automatic turrets, vehicles, launch pads, power-ups, items on the ground) are kept in
+The ticks (turrets to climb on, automatic turrets, vehicles, launch pads, power-ups, items on the ground, 3 × 3 pads) are kept in
 `DATA/ai-specials.json`. The AI is asked for the ticked ones and to leave out the others unless the player's words ask for
 them; a random map follows them to the letter. What the PC port must be able to do:
 
 - automatic turrets belong to the team of the nearest base. The game leaves team 1's base out of that, so before PROTO 32
   one beside it is another team's and fires at the player;
 - vehicles by name and named items need the PC port that places them (PROTO 32); an older one shows a baby tank;
+- 3 × 3 pads need the European disc and a PC port that knows `pad_size`; their tick is off until the player sets it;
 - the crates' own tank, turrets to climb on, launch pads and power-ups work from 0.15.0.
 
 ## Where things go

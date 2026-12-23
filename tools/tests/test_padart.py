@@ -11,6 +11,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import editor_server as E  # noqa: E402
 import tb_padart as P  # noqa: E402
 
+def make_tim(cells):
+    """an atlas of 16 colours: 4 columns by 4 rows of cells, the first ones as given (64 rows of 64 colour numbers)"""
+    row = 128
+    px = bytearray(row * 256)
+    for c, rows in enumerate(cells):
+        for y, line in enumerate(rows):
+            for x in range(0, 64, 2):
+                px[(c // 4 * 64 + y) * row + c % 4 * 32 + x // 2] = line[x] | line[x + 1] << 4
+    clut = bytes(32 * 8)
+    return (struct.pack("<2I", 0x10, 8) + struct.pack("<I4H", 12 + len(clut), 0, 0, 16, 8) + clut
+            + struct.pack("<I4H", 12 + len(px), 0, 0, row // 2, 256) + bytes(px))
+
+
 GRASS = bytes([1] * 7 + [0] * 21)
 PADS = [10 * 64 + 10, 10 * 64 + 40, 40 * 64 + 10]   # first tiles of the pads' squares
 
@@ -66,6 +79,89 @@ class PadArtTest(unittest.TestCase):
         self.assertEqual(len(starts), len(set(starts)), "pads share frames: they would share a colour")
         self.assertLessEqual(max(starts) + 2, struct.unpack_from("<h", d, off + P.ANIM)[0])
         self.assertEqual(sum(self.tile(d, t) != GRASS for t in range(4096)), 4 * len(pads))
+
+    def big_level(self):
+        """a level whose pads have the game's picture: one cell, turned for the 4 tiles, lit in the second frame"""
+        cell = [[2 if x < 32 or y < 32 else 5 for x in range(64)] for y in range(64)]
+        lit = [[7 if v == 5 else v for v in row] for row in cell]
+        base = bytes(8) + bytes([128, 128, 128, 0]) * 4 + bytes(4)
+        turns = ("same", "mirror", "flip", "both")
+        d, frames = bytearray(self.game), P.tiles_offset(self.game) + P.ANIM + 2
+        for t in range(4096):
+            if self.tile(d, t) == GRASS:
+                self.paint(d, t, P.turn_tile(base, 2, 0, "same"))
+        for i, t in enumerate(PADS):
+            for k, q in enumerate(P.QUAD):
+                rec = bytearray(P.turn_tile(base, 0, 0, turns[k]))
+                rec[7] = i
+                self.paint(d, t + q, bytes(rec))
+                for n in range(8):
+                    o = frames + ((i * 4 + k) * 8 + n) * 12
+                    d[o:o + 12] = P.turn_tile(bytes(7) + bytes([i]) + bytes(4), 0 if n < 4 else 1, 0, turns[k])
+        ent = P.anim_desc(d, P.tiles_offset(d))
+        for n in range(ent[1]):                      # 8 frames a tile
+            struct.pack_into("<HHI", d, ent[0] + 2 + n * 16 + 8, 8, 0, n * 8)
+        return d, bytearray(make_tim([cell, lit, [[1] * 64] * 64]))
+
+    def test_goals_and_grass(self):
+        d = bytearray(self.game)
+        P._drop_entries(d, P.tiles_offset(d), set(range(4096)))
+        art = P.PadArt(d, make_pld(PADS))                    # one picture without animations on every pad
+        self.assertTrue(art.pads and art.goal and not art.grass)
+        for t in range(4096):
+            self.paint(d, t, self.tile(d, PADS[0]))
+        art = P.PadArt(d, make_pld(PADS))                    # the same all over the map
+        self.assertTrue(art.pads and art.grass and not art.goal)
+
+    def test_pads_of_3_by_3(self):
+        off = P.tiles_offset(self.game)
+        # room for 8 frames a tile
+        n2 = P.anim_desc(self.game, off)[0]
+        self.game[n2:n2] = bytes(12 * (12 * 8 - 12 * 2))
+        struct.pack_into("<h", self.game, off + P.ANIM, 96)
+        level, tim = self.big_level()
+        small, before = make_pld(PADS), bytes(level)
+        art = P.PadArt(level, small)
+        self.assertEqual(len(art.pads), 3)
+        self.assertFalse(P.enlarge(art, tim, level))         # not there yet, and the atlas is left alone
+        self.assertTrue(art.room)
+        self.assertEqual(art.sized(3).pads, {})
+        self.assertTrue(P.enlarge(art, tim, level, True))
+        self.assertFalse(P.enlarge(art, tim, level, True))   # they are found again
+        big = bytearray(small)
+        o = struct.unpack_from("<I", big, 8)[0] + 12
+        for i in range(3):
+            x, z = struct.unpack_from("<2h", big, o + i * 8)
+            struct.pack_into("<2h", big, o + i * 8, x + 128, z + 128)
+        self.assertEqual((P.pad_size(small), P.pad_size(big)), (2, 3))
+        self.assertEqual(P.pad_tiles(big), PADS)
+        self.assertTrue(P.settle_pads(level, big, art))
+        self.assertFalse(P.settle_pads(level, big, art))
+        three = art.sized(3)
+        self.assertTrue(all(three.painted(level, t, off) for t in PADS))
+        starts = [struct.unpack_from("<I", r, 12)[0] for r in P._entries(level, off).values()]
+        self.assertEqual((len(starts), len(set(starts))), (27, 27))      # frames of their own, 9 tiles for each pad
+        crates = [row[16:48] for row in P._pixels(tim, three.for_pad(0)["recs"][4])[16:48]]
+        self.assertEqual({v for row in crates for v in row}, {5})        # the middle crate's square is in the middle
+        # an atlas with too few free cells: the 2 x 2 picture's own are used, once only pads show it, and come back
+        art.tim, full = bytes(tim), bytearray(tim)
+        self.assertEqual(P._free_cells(full, before, art), P._free_cells(full, before))
+        self.assertEqual(P._free_cells(full, before, art, PADS), P._free_cells(full, before) + [0, 1])
+        for o, line in zip(P._cell(full, 0), art.cells[2]):
+            full[o:o + 32] = line
+        self.assertEqual(len(P.small_for_page(art, full, 3)[1]), 1)
+        self.assertTrue(P.restore_small(art, full))
+        self.assertEqual(full, tim)
+        self.assertIsNone(P.small_for_page(art, full, 3))
+        self.assertFalse(P.restore_small(art, full))
+        # and back: only the 2 x 2 pictures are left
+        self.assertTrue(P.settle_pads(level, small, art))
+        self.assertEqual([self.tile(level, t) for t in range(4096)], [bytes(before[off + t * 28:off + t * 28 + 28]) for t in range(4096)])
+        self.assertEqual(len(P._entries(level, off)), 12)
+        n1 = struct.unpack_from("<h", level, off + P.ANIM)[0]
+        for pld in (big, small) * 5:                                     # the frames left behind are used again
+            P.settle_pads(level, pld, art)
+        self.assertEqual(struct.unpack_from("<h", level, off + P.ANIM)[0], n1)
 
     def test_pad_tiles(self):
         self.assertEqual(P.pad_tiles(make_pld(PADS)), PADS)
