@@ -7,6 +7,8 @@
 // base corner is the SOUTH vertex — engine quirk, same as render_ground.py).
 import { store } from './store.js';
 import { b64u8 } from './api.js';
+import { groundUnderPads } from './padoverlay.js';
+import * as CT from './copythings.js';
 
 // the 8 orientations: (du1,dv1)=M*(63,0), (du2,dv2)=M*(0,63) for the 8
 // symmetries of the square; base corner = 0 or 63 so sampling spans the cell
@@ -38,8 +40,9 @@ export const T = {
   cloneDelta: null,     // stamp offset while clone-painting
   onPatch: null,        // callback(tileIdx) after a tile is painted
   atlasN: 0,            // which atlas is loaded
-  clip: null,           // region clipboard {w, h, recs, hm} — survives level switches
+  clip: null,           // region clipboard {w, h, recs, hm, turns, things, from} — survives level switches; turns: quarters it was turned by
   rel: true,            // paste heights relative to the target terrain
+  things: false,        // paste what stands on the copy too (copythings.js)
 };
 
 const cellCache = new Map();
@@ -249,7 +252,7 @@ export function ghost(tx, tz, from, to) {
     const c = T.clip, [x, z] = pasteAt(c, tx, tz), up = lift(c, x, z);
     if (!c.id) c.id = ++copies;
     pictureOf(`paste ${c.id} ${T.atlasN}`, c.w, c.h, (i, j) => renderRec(c.recs, (j * c.w + i) * 28));
-    return { x, z, w: c.w, h: c.h, canvas: picture.canvas, n: picture.n, hm: c.hm, up };
+    return { x, z, w: c.w, h: c.h, canvas: picture.canvas, n: picture.n, hm: c.hm, up, things: CT.pictures(thingsNow(), up) };
   }
   let g;
   if (from) {
@@ -331,17 +334,42 @@ export function copyRegion(tx0, tz0, tx1, tz1) {
   const z1 = Math.min(63, Math.max(Math.floor(tz0), Math.floor(tz1)));
   const w = x1 - x0 + 1, h = z1 - z0 + 1;
   const tl = store.ed.tiles, hm = store.ed.hm;
-  const recs = new Uint8Array(w * h * 28);
-  for (let z = 0; z < h; z++) for (let x = 0; x < w; x++)
-    recs.set(tl.subarray(((z0 + z) * 64 + x0 + x) * 28, ((z0 + z) * 64 + x0 + x) * 28 + 28),
-             (z * w + x) * 28);
+  const recs = new Uint8Array(w * h * 28), bare = groundUnderPads();   // a pad's picture stays with its pad
+  for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) {
+    const i = (z0 + z) * 64 + x0 + x;
+    recs.set(bare.get(i) || tl.subarray(i * 28, i * 28 + 28), (z * w + x) * 28);
+  }
   const ch = new Int16Array((w + 1) * (h + 1));
   for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++)
     ch[z * (w + 1) + x] = hm[(z0 + z) * 65 + x0 + x];
-  T.clip = { w, h, recs, hm: ch, from: store.entry };
+  T.clip = { w, h, recs, hm: ch, turns: 0, things: CT.take(x0, z0, w, h), from: store.entry };
   T.mode = 'paste';      // what comes next
   store.emit('stamp');
   store.say(`Copied ${w} x ${h} tiles. Click where the copy goes.`);
+}
+
+// what a click puts there besides the ground: only on the map it was copied from, where the models are the same ones
+export const thingsNow = () => (T.things && T.clip && T.clip.from === store.entry ? T.clip.things : []);
+
+// the copy a quarter turn on, anticlockwise in rows and columns: the views show the rows from the bottom up, so there it
+// goes clockwise. Each place takes its heights along, each tile its picture, turned too, and the way it is split in two
+// triangles. (The 4 corner colours are always the same one: the game's, and what Darken makes.)
+export function turnedCopy(c) {
+  const w = c.h, h = c.w, recs = new Uint8Array(c.recs.length), hm = new Int16Array(c.hm.length);
+  const from = new DataView(c.recs.buffer, c.recs.byteOffset), to = new DataView(recs.buffer);
+  for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) {
+    const src = x * c.w + c.w - 1 - z, a = src * 28, b = (z * w + x) * 28;
+    recs.set(c.recs.subarray(a, a + 28), b);
+    // the picture's corners: its south-west one is written, then the ways from there to the south-east and north-west
+    const [du, dv, eu, ev] = [3, 4, 5, 6].map(k => from.getInt8(a + k));
+    to.setUint16(b, from.getUint16(a, true) + eu, true);
+    recs[b + 2] = c.recs[a + 2] + ev;
+    [-eu, -ev, du, dv].forEach((v, k) => to.setInt8(b + 3 + k, v));
+    const n = x * (c.w + 1) + c.w - 1 - z;       // its north-west corner's height
+    if (c.hm[n] + c.hm[n + c.w + 2] !== c.hm[n + 1] + c.hm[n + c.w + 1]) to.setUint32(b + 24, from.getUint32(a + 24, true) ^ 3, true);
+  }
+  for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++) hm[z * (w + 1) + x] = c.hm[x * (c.w + 1) + c.w - z];
+  return { w, h, recs, hm, turns: (c.turns + 1) % 4, things: CT.turnedThings(c.things, c.w), from: c.from };
 }
 
 export function pasteRegion(tx, tz) {
@@ -363,8 +391,11 @@ export function pasteRegion(tx, tz) {
   }
   store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
   store.apply(s => { s.ed.hmTouched = true; }, 'hm');
+  const things = thingsNow();
+  let n = { put: 0, full: 0 };
+  if (things.length) store.apply(() => { n = CT.put(things, x0, z0, delta); });
   store.endGesture();
-  store.say('Pasted.' + (animHit ? ' ⚠ There was moving water or an arrow here: it stops moving when you save.' : ''), 'undo');
+  store.say((n.put ? `Pasted, with ${n.put} thing${n.put > 1 ? 's' : ''}.` : 'Pasted.') + (n.full ? ` ⚠ The map has no room for ${n.full} more.` : '') + (animHit ? ' ⚠ There was moving water or an arrow here: it stops moving when you save.' : ''), 'undo');
 }
 
 // ---- the paint tool's mouse, the same in both views (tile coordinates) ----

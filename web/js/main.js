@@ -10,7 +10,7 @@ import * as IM from './atlasimport.js';
 import * as PAD from './padoverlay.js';
 import * as INFO from './mapinfo.js';
 import { initUI, go, groundTool } from './ui.js';
-import { setTool } from './ground.js';
+import { setTool, turn } from './ground.js';
 import { clearSelection } from './items.js';
 import { duplicate, remove } from './card.js';
 import { brush, strokeActive } from './terrain.js';
@@ -58,7 +58,8 @@ function keys() {
     else if ((k === 't' || k === 'b' || k === 'c') && store.mouse && store.tool === 'select') {      // where the pointer is
       P.stop();
       if (k === 'c') { go('crates'); tell(CAT.addZone(...store.mouse)); } else { go('teams'); tell(CAT.addTeam(...store.mouse)); }
-    } else if (k === 'v') setTool('select');
+    } else if (k === 'r') turn();
+    else if (k === 'v') setTool('select');
     else if (k === 'h') groundTool('shape');
     else if (k === 'p') groundTool('paint');
     else if ((k === '[' || k === ']') && store.tool === 'height' && !strokeActive()) {

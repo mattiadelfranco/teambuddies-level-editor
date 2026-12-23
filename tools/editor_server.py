@@ -249,6 +249,19 @@ def _parse_s3(d, offs):
     return zones, o, p
 
 
+def _turned_zone(src, src_c, c):
+    """the half-tiles of a zone centred at src_c, c[3] quarter turns on, with their centre at c[0], c[1]"""
+    out = []
+    for t in src:
+        u, v = 2 * (t % 128) + 1 - 4 * src_c[0], 2 * (t // 128) + 1 - 4 * src_c[1]   # quarters of a tile from the centre
+        for _ in range(int(c[3]) % 4):
+            u, v = v, -u
+        hx, hz = int((4 * c[0] + u - 1) // 2), int((4 * c[1] + v - 1) // 2)
+        if 0 <= hx < 128 and 0 <= hz < 128:
+            out.append(hz * 128 + hx)
+    return sorted(out)
+
+
 def _zone_center(idx):
     """Centro zona in tile (interi nei vanilla): blocco 4x4 mezzi-tile."""
     hx = [t % 128 for t in idx]
@@ -625,8 +638,9 @@ def apply_edits(entry, edits):
             offs = [v + delta if v > offs[0] else v for v in offs]
             struct.pack_into("<17I", d, 8, *offs)
 
-    # s3: ZONE LANCIO CASSE, lista [cx,cz] o [cx,cz,tpl] in tile (tpl = indice
-    # della zona di cui clonare la FORMA, mandato dal client per le duplicate).
+    # s3: ZONE LANCIO CASSE, lista [cx,cz], [cx,cz,tpl] o [cx,cz,tpl,turns] in tile (tpl = indice
+    # della zona di cui clonare la FORMA, mandato dal client per le duplicate; turns: its quarter
+    # turns, as web/js/copythings.js turns a copy; what of such a clone is off the map is left out).
     # La consegna va alla zona più vicina al richiedente (FUN_800e4dc8); ogni
     # lancio cade su un mezzo-tile A CASO della forma (FUN_800e9e58) con tetto
     # di casse vive per zona: una forma degenere (1 mezzo-tile, es. zona 1 di
@@ -648,7 +662,10 @@ def apply_edits(entry, edits):
             tpl = int(c[2]) if len(c) > 2 and 0 <= int(c[2]) < len(zones) else None
             j = i if i < len(zones) else (0 if tpl is None else tpl)
             src, src_c = zones[j], centers[j]
-            if i >= van_cnt and len(src) < 4:
+            nz = _turned_zone(src, src_c, c) if i >= len(zones) and len(c) > 3 else None
+            if nz is not None and len(nz) >= 4:
+                pass
+            elif i >= van_cnt and len(src) < 4 or nz is not None:
                 # forma degenere: blocco standard 4x4 mezzi-tile sul centro
                 hx0 = max(0, min(124, int(round(c[0] * 2 - 2))))
                 hz0 = max(0, min(124, int(round(c[1] * 2 - 2))))

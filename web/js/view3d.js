@@ -635,6 +635,7 @@ function drawPaint() {
   drawMesh({ vbo: b, n: v.length / 8 }, 0, 0, 0, 0, g.canvas ? [1, 1, 1, 0.85] : [line[0], line[1], line[2], 0.35], g.canvas ? paintTex : null, false);
   gl.deleteBuffer(b);
   gl.depthMask(true);
+  if (g.things) drawPieces(g.things, g.x, g.z, (x, z) => y(Math.min(g.w, Math.round(x - g.x)), Math.min(g.h, Math.round(z - g.z))));
   // its edge
   const e = [], w = 0.07, side = (i0, j0, i1, j1) => {
     const dx = j1 === j0 ? 0 : w, dz = j1 === j0 ? w : 0, p = [[i0, j0, -1], [i1, j1, -1], [i1, j1, 1], [i0, j0, -1], [i1, j1, 1], [i0, j0, 1]];
@@ -651,15 +652,17 @@ function drawPaint() {
 
 // what is being placed, under the pointer: see-through until it is put down
 function drawGhost() {
-  if (!P.armed || !E3.ghostAt) return;
-  for (const g of P.armed.ghost || []) {
-    const x = E3.ghostAt[0] + g.dx, z = E3.ghostAt[1] + g.dz, y = heightAt(x, z);
+  if (P.armed && E3.ghostAt) drawPieces(P.armed.ghost || [], ...E3.ghostAt, heightAt);
+}
+function drawPieces(list, ax, az, groundAt) {
+  for (const g of list) {
+    const x = ax + g.dx, z = az + g.dz, y = g.y === undefined ? groundAt(x, z) : g.y;
     if (g.square) {
       drapedQuadRect(x - g.square, z - g.square, x + g.square, z + g.square, rgba(g.col, 0.55));
       continue;
     }
     const ms = g.dat ? globalMesh(g.dat) : E3.models && E3.models[g.model.toUpperCase()];
-    const yaw = g.rot === undefined ? g.dat ? Math.PI : 0 : instYaw(g.rot);
+    const yaw = g.yaw !== undefined ? g.yaw : g.rot === undefined ? g.dat ? Math.PI : 0 : instYaw(g.rot);
     if (ms) for (const b of ms) drawMesh(b, x, y, z, yaw, [b.col[0], b.col[1], b.col[2], 0.6], b.tex ? (g.dat ? GLB.texs.get(b.tex) : E3.texs[b.tex]) : null, true);
     drapedRing(x, z, 0.9, [0.93, 0.76, 0.28, 0.95], 0.1);
   }
