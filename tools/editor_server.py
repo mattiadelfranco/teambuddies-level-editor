@@ -916,6 +916,8 @@ def apply_edits(entry, edits):
                     d[o2 + 2:o2 + 2 + n2 * 16] = b"".join(keep)
                     struct.pack_into("<H", d, o2, len(keep))
 
+    pth_before = _ground_of(dst)      # for the lines round the lava (_rebuild_walls)
+
     # PTH: griglia AI 128x128 u8 (16384B, base64) A OFFSET 0 del file — la
     # CODA (32B, 112B su 0543: tabella ignota) resta intatta; dimensione
     # fissa -> in place, skip se identica. bit 16 = cella bloccata per l'AI.
@@ -1028,37 +1030,57 @@ def apply_edits(entry, edits):
     # e resta dov'è; la zona funziona ovunque la si metta.
     open(pnd_path, "wb").write(d)
     _, _, off_hm1, _ = _tiles_layout(d)
-    walls = _rebuild_walls(dst, hm_before, bytes(d[off_hm1:off_hm1 + 65 * 65 * 2]))
+    walls = _rebuild_walls(dst, hm_before, bytes(d[off_hm1:off_hm1 + 65 * 65 * 2]), pth_before,
+                           _ground_of(tb_padart.home(BIND, dst, entry)))
     return {"ok": True, "walls": walls}
 
 
-def _rebuild_walls(dst, hm_before, hm_after):
+def _ground_of(folder):
+    """the 128 x 128 half-cells of the level's zone map (.PTH), or nothing"""
+    path = os.path.isdir(folder) and next((os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(".PTH")), None)
+    if not path:
+        return b""
+    with open(path, "rb") as f:
+        return f.read(16384)
+
+
+def _rebuild_walls(dst, hm_before, hm_after, pth_before, pth_disc):
     """The heights changed (sculpting, pads levelled): the zone map's no-go cells, the collision lines (.CL2) and the
     avoidance outlines (PLD block 7) made again from the terrain, as the PC port makes them (tb_walls.py), so units
-    stop at the new cliffs and walk where old ones were. Untouched heights: the files are left as they are."""
-    if hm_before == hm_after:
-        return None
+    stop at the new cliffs and walk where old ones were. Painted lava and poison get lines too, which the computer's
+    units walk round. Neither: the files are left as they are.
+    pth_before, pth_disc: the zone map before this save, and the one of the level on the disc."""
     pth_path = next((os.path.join(dst, f) for f in os.listdir(dst) if f.endswith(".PTH")), None)
     cl2_path = next((os.path.join(dst, f) for f in os.listdir(dst) if f.endswith(".CL2")), None)
     pld_path = next((os.path.join(dst, f) for f in os.listdir(dst) if f.endswith(".PLD")), None)
     if not (pth_path and cl2_path and pld_path):
         return None
-    old = struct.unpack("<%dh" % (65 * 65), hm_before)
-    new = struct.unpack("<%dh" % (65 * 65), hm_after)
     pth = bytearray(open(pth_path, "rb").read())
-    zm = tb_walls.zone_map(bytes(pth[:16384]), old, new)
     pld = bytearray(open(pld_path, "rb").read())
+    was_cl2 = open(cl2_path, "rb").read()
     offs = list(struct.unpack_from("<17I", pld, 8))
-    o0 = offs[0] + 8
-    n0 = struct.unpack_from("<I", pld, o0)[0]
-    s16 = lambda v: v - 65536 if v >= 32768 else v
-    seeds = [((s16(x) + 16384) // 256, (s16(z) + 16384) // 256)
-             for x, z in (struct.unpack_from("<2H", pld, o0 + 4 + 8 * i) for i in range(min(n0, 16)))]
-    cl2, b7, _free = tb_walls.walls_build(zm, seeds, tb_walls.heights_ram(new))
-    pth[:16384] = zm
-    open(pth_path, "wb").write(pth)
-    open(cl2_path, "wb").write(cl2)
     o7, end7 = offs[7] + 8, offs[8] + 8
+    cl2, b7, had = was_cl2, bytes(pld[o7:end7]), tb_walls.burning_lines(pth_before, pth_disc)
+    if hm_before != hm_after:
+        old = struct.unpack("<%dh" % (65 * 65), hm_before)
+        new = struct.unpack("<%dh" % (65 * 65), hm_after)
+        zm = tb_walls.zone_map(bytes(pth[:16384]), old, new)
+        o0 = offs[0] + 8
+        n0 = struct.unpack_from("<I", pld, o0)[0]
+        s16 = lambda v: v - 65536 if v >= 32768 else v
+        seeds = [((s16(x) + 16384) // 256, (s16(z) + 16384) // 256)
+                 for x, z in (struct.unpack_from("<2H", pld, o0 + 4 + 8 * i) for i in range(min(n0, 16)))]
+        cl2, b7, _free = tb_walls.walls_build(zm, seeds, tb_walls.heights_ram(new))
+        had = ((), ())
+        pth[:16384] = zm
+        open(pth_path, "wb").write(pth)
+    zm = bytes(pth[:16384])
+    lines = tb_walls.burning_lines(zm, pth_disc)
+    if lines[0] or had[0]:
+        cl2, b7 = tb_walls.with_lines(cl2, b7, lines, had)
+    if cl2 == was_cl2 and hm_before == hm_after:
+        return None
+    open(cl2_path, "wb").write(cl2)
     delta = len(b7) - (end7 - o7)
     pld[o7:end7] = b7
     if delta:

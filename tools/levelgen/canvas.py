@@ -72,8 +72,8 @@ def tidy(mask):
 
 
 def shut(height, surface):
-    """half-tiles nobody walks on: the slopes, and the bank of what hurts (as on the game's SPACECITY, whose lava has a
-    closed bank all around: a computer's buddy would walk in and die)"""
+    """half-tiles nobody walks on: the slopes, and the bank of what hurts (not as on the game's own levels,
+    whose lava is open: docs/FORMATS.md, "How the computer finds its way")"""
     wall = np.repeat(np.repeat(steep(height), 2, 0), 2, 1)
     burns = np.isin(surface & 15, HURTS)
     if burns.any():

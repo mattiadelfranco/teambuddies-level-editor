@@ -17,6 +17,9 @@ generated levels the way the game reads them:
 
 Integers only, as the port does, so the bytes are the same everywhere.
 The editor's save calls it (editor_server.py _rebuild_walls) when the heights changed.
+
+The same lines go round painted lava and poison (burning_lines, with_lines). Only the computer's units look at a line, to
+walk round it (docs/FORMATS.md, "How the computer finds its way"), so the player still walks in.
 """
 import glob
 import os
@@ -25,6 +28,11 @@ import sys
 
 N, U, W0, INSET, OUTSET, MARGIN, MAXV = 128, 256, -16384, 64, 384, 256, 200
 CLIFF = 1024     # RAM height units
+BURNS = (4, 7)   # ground types: lava, poison
+POCKET = 16      # half-cells: land this small, closed in by lava, is taken for lava
+BRIDGE = 20      # half-cells: a way through the lava narrower than this is a bridge
+LONG = 24        # half-cells: across a pond no longer than this the computer finds its way round, however tight
+LINES = 255      # a shape names its outline with one byte
 
 
 def fdiv(a, b):
@@ -82,7 +90,8 @@ def reachable(zm, seeds):
     return seen
 
 
-def trace(free):
+def trace(free, solid=None):
+    """the borders between the free half-cells and the rest, or only the solid ones of the rest"""
     M = N + 1
     seg = [[] for _ in range(M * M)]
 
@@ -90,7 +99,7 @@ def trace(free):
         return c * M + r
     for r in range(N):
         for c in range(N):
-            if free[r * N + c]:
+            if free[r * N + c] or solid and not solid[r * N + c]:
                 continue
             if c + 1 < N and free[r * N + c + 1]:
                 seg[pid(c + 1, r)].append(pid(c + 1, r + 1))
@@ -190,10 +199,14 @@ def walls_build(zm, seeds, hv):
     if not seeds:
         seeds = [(k % N, k // N) for k in range(N * N) if not zm[k] & 0x10]
     free = reachable(zm, seeds)
-    shapes = bytearray()
-    nshapes = 0
-    outlines = []
-    for lat in trace(free):
+    shapes, outlines = _lines(trace(free), hv)
+    return _cl2(shapes), _block7(outlines), free
+
+
+def _lines(lats, hv):
+    """traced lines -> ([a CL2 shape], [its outline]), each shape naming the outline of its own place in the list"""
+    shapes, outlines = [], []
+    for lat in lats:
         closed = lat[0] == lat[-1]
         pts = [(c * U + W0, r * U + W0) for c, r in lat]
         if len(pts) <= MAXV:
@@ -206,7 +219,7 @@ def walls_build(zm, seeds, hv):
             wall = offset(piece, ns, pc, -INSET)
             ring = piece[:-1] if pc else piece
             outl = offset(ring, ns, pc, OUTSET)
-            oi = len(outlines)
+            oi = len(outlines) & 255      # past 255 with_lines leaves them out
             items = []
             for k, (x, z) in enumerate(outl):
                 if pc:
@@ -216,8 +229,8 @@ def walls_build(zm, seeds, hv):
                 else:
                     ln = 46340 if k == len(outl) - 1 else hyp(outl[k + 1][0] - x, outl[k + 1][1] - z)
                     items.append((x, z, x // 256, z // 256, ln))
-            outlines.append(items)
-            verts = [(x, terrain64(hv, x, z), z) for x, z in wall]
+            outlines.append(struct.pack("<HH", len(items), 0) + b"".join(struct.pack("<4hHH", *i, 0) for i in items))
+            verts = [(x, terrain64(hv, x, z) if hv else 0, z) for x, z in wall]
             nring = len(ring)
 
             def ptof(v):
@@ -231,25 +244,176 @@ def walls_build(zm, seeds, hv):
                         sx, sz = c * 4096 + W0, r * 4096 + W0
                         if x1 >= sx - MARGIN and x0 < sx + 4096 + MARGIN and z1 >= sz - MARGIN and z0 < sz + 4096 + MARGIN:
                             lists.setdefault(r * 8 + c, []).append((a, a + 1, ptof(a) | ptof(a + 1) << 8))
-            shapes += struct.pack("<HBB", len(verts), len(lists), oi)
+            shape = bytearray(struct.pack("<HBB", len(verts), len(lists), oi))
             for v in verts:
-                shapes += struct.pack("<4h", v[0], v[1], v[2], 0)
+                shape += struct.pack("<4h", v[0], v[1], v[2], 0)
             for n in ns:
-                shapes += struct.pack("<4h", n[0] * 4096, 0, n[1] * 4096, 0)
-            shapes += struct.pack("<4h", 0, 0, 0, 0)
+                shape += struct.pack("<4h", n[0] * 4096, 0, n[1] * 4096, 0)
+            shape += struct.pack("<4h", 0, 0, 0, 0)
             for slot in sorted(lists):
                 l = lists[slot]
-                shapes += struct.pack("<IBBH", 0, slot, oi, len(l))
+                shape += struct.pack("<IBBH", 0, slot, oi, len(l))
                 for a, b, w in l:
-                    shapes += struct.pack("<BBH", a, b, w)
-            nshapes += 1
-    cl2 = struct.pack("<I", nshapes) + bytes(shapes)
-    b7 = bytearray(struct.pack("<I", len(outlines)))
-    for items in outlines:
-        b7 += struct.pack("<HH", len(items), 0)
-        for x, z, nx, nz, ln in items:
-            b7 += struct.pack("<4hHH", x, z, nx, nz, ln, 0)
-    return cl2, bytes(b7), free
+                    shape += struct.pack("<BBH", a, b, w)
+            shapes.append(bytes(shape))
+    return shapes, outlines
+
+
+def _cl2(shapes):
+    return struct.pack("<I", len(shapes)) + b"".join(shapes)
+
+
+def _block7(outlines):
+    return struct.pack("<I", len(outlines)) + b"".join(outlines)
+
+
+def _naming(shape, oi):
+    """a CL2 shape with outline number oi for its own"""
+    s = bytearray(shape)
+    nv, nl = struct.unpack_from("<HB", s)
+    s[3] = oi
+    o = 4 + 16 * nv
+    for _ in range(nl):
+        s[o + 5] = oi
+        o += 8 + 4 * struct.unpack_from("<H", s, o + 6)[0]
+    return bytes(s)
+
+
+def _split(cl2, b7):
+    """([a CL2 shape], [an outline of PLD block 7]) of a level"""
+    shapes, outlines = [], []
+    o = 4
+    for _ in range(struct.unpack_from("<I", cl2)[0]):
+        at = o
+        nv, nl = struct.unpack_from("<HB", cl2, o)
+        o += 4 + 16 * nv
+        for _ in range(nl):
+            o += 8 + 4 * struct.unpack_from("<H", cl2, o + 6)[0]
+        shapes.append(bytes(cl2[at:o]))
+    o = 4
+    for _ in range(struct.unpack_from("<I", b7)[0]):
+        size = 4 + 12 * struct.unpack_from("<H", b7, o)[0]
+        outlines.append(bytes(b7[o:o + size]))
+        o += size
+    return shapes, outlines
+
+
+def burning(zm):
+    """the half-cells of the zone map that burn who stands on them (a no-go one does not: the game takes it for plain)"""
+    return bytearray(not v & 0x10 and v & 15 in BURNS for v in zm[:N * N])
+
+
+def _parts(mask):
+    """[the half-cells of each connected part of mask]"""
+    left, parts = bytearray(mask), []
+    for k in range(N * N):
+        if not left[k]:
+            continue
+        left[k] = 0
+        part = [k]
+        for a in part:
+            for b in _beside(a):
+                if left[b]:
+                    left[b] = 0
+                    part.append(b)
+        parts.append(part)
+    return parts
+
+
+def _beside(k):
+    r, c = divmod(k, N)
+    return [k + d for d, ok in ((N, r + 1 < N), (-N, r > 0), (1, c + 1 < N), (-1, c > 0)) if ok]
+
+
+def burning_lines(zm, disc=b""):
+    """([shape], [outline]) round the lava and the poison of a zone map, the longest first. Lava that cuts the land in
+    two, with a bridge or without, gets none: a computer that has to go to the other side finds no way round so long a
+    line and stands still, while without it hops over, as on the game's own levels. Lands of different zones (the high
+    bits: SPACECITY's islands) are joined by teleports, so nobody walks from one to the other. Nor does the lava of the
+    game's own level (disc: its zone map) while nothing is added to it."""
+    lava, own = burning(zm), burning(disc)
+    if not any(lava):
+        return [], []
+    land = bytearray(not v & 0x10 and not lava[k] for k, v in enumerate(zm[:N * N]))
+    for part in _parts(land):
+        if len(part) <= POCKET and any(lava[b] for a in part for b in _beside(a)):
+            for k in part:
+                land[k], lava[k] = 0, 1
+    lakes = _parts(lava)
+    for far, big in ((0, 0), (BRIDGE // 2, LONG)):
+        cut = [lake for lake in _cuts(zm, land, lakes, far) if _span(lake) > big]
+        for lake in cut:
+            for k in lake:
+                lava[k] = 0
+        lakes = [lake for lake in lakes if lake not in cut]
+    for lake in lakes:
+        if own and all(own[k] for k in lake):
+            for k in lake:
+                lava[k] = 0
+    lats = sorted(trace(land, lava), key=len, reverse=True)
+    return _lines(lats, None)
+
+
+def _span(part):
+    """the longer side of the box round some half-cells"""
+    rows, cols = [k // N for k in part], [k % N for k in part]
+    return max(max(rows) - min(rows), max(cols) - min(cols)) + 1
+
+
+def _cuts(zm, land, lakes, far):
+    """the lakes that would part the land if the lava were `far` half-cells wider on every side"""
+    of = [-1] * (N * N)                 # whose lava reaches a half-cell first
+    edge = []
+    for i, lake in enumerate(lakes):
+        for k in lake:
+            of[k] = i
+        edge += lake
+    for _ in range(far):
+        wider = []
+        for a in edge:
+            for b in _beside(a):
+                if land[b] and of[b] < 0:
+                    of[b] = of[a]
+                    wider.append(b)
+        edge = wider
+    piece = [-1] * (N * N)
+    for i, part in enumerate(_parts([land[k] and of[k] < 0 for k in range(N * N)])):
+        if len(part) > POCKET:
+            for k in part:
+                piece[k] = i
+    # lakes that touch once widened are one
+    joined = list(range(len(lakes)))
+
+    def root(i):
+        while joined[i] != i:
+            i = joined[i]
+        return i
+    shores = {}
+    for k, i in enumerate(of):
+        if i >= 0:
+            for b in _beside(k):
+                if of[b] >= 0:
+                    joined[root(of[b])] = root(i)
+    for k, i in enumerate(of):
+        if i >= 0:
+            for b in _beside(k):
+                if piece[b] >= 0:
+                    shores.setdefault(root(i), {})[piece[b]] = zm[b] >> 5
+    parting = {i for i, lands in shores.items() if len(set(lands.values())) < len(lands)}
+    return [lake for i, lake in enumerate(lakes) if root(i) in parting]
+
+
+def with_lines(cl2, b7, lines, old=((), ())):
+    """a level's .CL2 and PLD block 7 with burning_lines() at their end, in place of the ones an earlier save put there"""
+    shapes, outlines = _split(cl2, b7)
+    for n in range(min(len(old[0]), len(shapes), len(outlines)), 0, -1):
+        by = len(outlines) - n
+        if outlines[by:] == old[1][:n] and shapes[-n:] == [_naming(s, by + i) for i, s in enumerate(old[0][:n])]:
+            del shapes[-n:], outlines[by:]
+            break
+    by = len(outlines)
+    n = max(0, min(len(lines[0]), LINES - max(by, len(shapes))))
+    return _cl2(shapes + [_naming(s, by + i) for i, s in enumerate(lines[0][:n])]), _block7(outlines + list(lines[1][:n]))
 
 
 def heights_ram(hm):
