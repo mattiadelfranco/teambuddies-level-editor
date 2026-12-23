@@ -92,5 +92,25 @@ class ServerTest(unittest.TestCase):
         self.assertNotEqual(second.wait(timeout=20), 0)
 
 
+class TurnedZoneTest(unittest.TestCase):
+    """a crate zone pasted turned (web/js/copythings.js), in its own process: the server reads its settings when imported"""
+
+    def test_a_zone_turns_about_its_centre(self):
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from editor_server import _turned_zone as t, _zone_center as c\n"
+                "wide = [z * 128 + x for z in (20, 21) for x in range(10, 16)] + [22 * 128 + 10]\n"    # 6 x 3 half-tiles
+                "x, z = c(wide)\n"
+                "assert t(wide, (x, z), [x, z, 0, 0]) == sorted(wide)\n"
+                "one = t(wide, (x, z), [30, 40.5, 0, 1])\n"
+                "xs, zs = [v % 128 for v in one], [v // 128 for v in one]\n"
+                "assert len(one) == 13 and (max(xs) - min(xs), max(zs) - min(zs)) == (2, 5), one\n"
+                "assert all((zs[i], xs[i]) != (min(zs), max(xs)) for i in range(13))\n"
+                "back = one\n"
+                "for _ in range(3): back = t(back, c(back), [*c(back), 0, 1])\n"
+                "assert len(back) == 13\n"
+                "assert len(t(wide, (x, z), [0.5, 40, 0, 1])) < 13\n")                                      # off the map: left out
+        got = subprocess.run([sys.executable, "-c", code, os.path.join(ROOT, "tools")], capture_output=True, text=True)
+        self.assertEqual(got.returncode, 0, got.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

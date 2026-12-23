@@ -15,7 +15,7 @@ function copy() {
     recs.fill(128, i * 28 + 8, i * 28 + 24);
     v.setUint32(i * 28 + 24, i % 2 * 3, true);
   }
-  return { w, h, recs, hm: Int16Array.from([0, 4, 8, 12, 0, 4, 20, 12, 0, 4, 8, 40]), turns: 0, from: '0512' };
+  return { w, h, recs, hm: Int16Array.from([0, 4, 8, 12, 0, 4, 20, 12, 0, 4, 8, 40]), turns: 0, things: [], from: '0512' };
 }
 // the pixel (px, py) of the copy's picture, 64 to a tile, as [u, v, colours] of the atlas; as renderCell draws it
 function pixel(c, px, py) {
@@ -50,6 +50,21 @@ test('the split in two triangles turns with the ground, and flat tiles keep thei
   assert.equal(split(t, 0, 1), 0);
   assert.equal(split(c, 2, 0), 0);
   assert.equal(split(t, 0, 0), 3);
+});
+
+test('what stands on it turns with it', () => {
+  const c = { ...copy(), things: [
+    { k: 'in', x: 4, z: 2, rec: [0, 4, 0, 510, 1, 300 << 16 | 7, 0] },
+    { k: 'in', x: 4, z: 2, rec: [0, 4, 0, 510, 1, 300 << 16 | 1000, 0] },      // one the game mirrors
+    { k: 'tr', x: 20, z: 10, rec: [0, 0, 20, 16, 502, 6, 0, 512, 0, 0] },
+    { k: 'cz', x: 8, z: 8, rec: [1, 1, 0, 0] }] };
+  const t = turnedCopy(c).things;
+  assert.deepEqual(t.map(o => [o.x, o.z]), [[2, 20], [2, 20], [10, 4], [8, 16]]);
+  assert.equal(t[0].rec[5], (300 - 1024 + 4096) << 16 | 7);
+  assert.equal(t[1].rec[5], (300 + 1024) << 16 | 1000);
+  assert.equal(t[2].rec[7], 512 - 1024 + 4096);
+  assert.equal(t[3].rec[3], 1);
+  assert.deepEqual([1, 2, 3, 4].reduce(q => turnedCopy(q), c), c);
 });
 
 test('four turns give the copy back', () => {

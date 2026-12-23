@@ -128,6 +128,7 @@ export function draw() {
       if (g.hm) ctx.setLineDash([4 * px, 3 * px]);
       ctx.strokeRect(...r);
       ctx.setLineDash([]);
+      if (g.things) drawPieces(g.things, r[0], r[1]);
     }
     if (TL.T.cloneSrc) {
       ctx.strokeStyle = 'rgba(0,210,211,0.9)'; ctx.lineWidth = lw;
@@ -144,9 +145,11 @@ export function draw() {
 
 // what is being placed, under the pointer
 function drawGhost() {
-  if (!P.armed || !cursor) return;
-  for (const g of P.armed.ghost || []) {
-    const x = cursor[0] + g.dx * 8, z = cursor[1] + g.dz * 8;
+  if (P.armed && cursor) drawPieces(P.armed.ghost || [], ...cursor);
+}
+function drawPieces(list, ax, az) {
+  for (const g of list) {
+    const x = ax + g.dx * 8, z = az + g.dz * 8;
     if (g.square) {
       const h = g.square * 8;
       ctx.globalAlpha = 0.35; ctx.fillStyle = g.col; ctx.fillRect(x - h, z - h, 2 * h, 2 * h);

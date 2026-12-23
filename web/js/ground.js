@@ -101,6 +101,12 @@ export function render() {
   $('tl-sizerow').hidden = pick || !(m === 'paint' || m === 'shade' || m === 'clone');
   $('tl-again').hidden = m !== 'clone' || !TL.T.cloneSrc;
   $('tl-relrow').hidden = $('tl-turnrow').hidden = m !== 'paste';
+  const clip = TL.T.clip, there = clip && clip.from === store.entry;
+  $('tl-thingrow').hidden = m !== 'paste';
+  $('tl-things').disabled = !there || !clip.things.length;
+  $('tl-things').checked = TL.T.things && !$('tl-things').disabled;
+  $('tl-thinghow').textContent = !there ? 'Only on the map you copied from.' : !clip.things.length ? 'There is nothing on this copy.'
+    : `${clip.things.length} here: scenery, turrets, animals, crate zones, items. Not teams or paths.`;
   $('tl-turned').textContent = TL.T.clip && TL.T.clip.turns ? `Turned ${TL.T.clip.turns * 90}°` : 'Not turned';
   if (!$('gb-card').hidden && held) beside(held);
   $('ly-hm').checked = store.view.layers.hm;
@@ -193,6 +199,7 @@ function initPalette() {
   $('pl-rot').onclick = rotStamp;
   $('pl-mir').onclick = mirStamp;
   $('tl-turn').onclick = turn;
+  $('tl-things').onchange = e => { TL.T.things = e.target.checked; store.emit('stamp'); };
   $('tl-size').oninput = e => { TL.T.size = +e.target.value; $('tl-sizev').textContent = e.target.value; };
   $('tl-rel').onchange = e => { TL.T.rel = e.target.checked; };
   $('tl-again').onclick = () => { TL.T.cloneSrc = null; store.emit('stamp'); };
