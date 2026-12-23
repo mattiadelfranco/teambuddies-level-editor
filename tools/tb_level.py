@@ -205,10 +205,15 @@ def parse_level(entry):
     art, bare = tb_padart.source(BIND, folder, entry)
     lvl["padArt"] = {"recs": {i: _b64(b"".join(p["recs"])) for i, p in art.pads.items()},
                      "bare": sorted(bare)} if art and art.pads else None
+    if lvl["padArt"]:                    # and that of a pad of 3 x 3 crates
+        recs, cells = tb_padart.big_for_page(art)
+        lvl["padArt"].update(big={i: _b64(b"".join(r)) for i, r in recs.items()}, room=art.room,
+                             cells=cells and [_b64(c) for c in cells])
     # and what each pad leaves on its tiles when it is moved or taken away
     atlas, off = tb_padart.atlas_of(folder), tb_padart.tiles_offset(d)
-    lvl["padUnder"] = {t: _b64(tb_padart.ground_under(d, off, t, atlas))
-                       for t in tb_padart.pad_tiles(open(plds[0], "rb").read()) if t is not None}
+    places = open(plds[0], "rb").read()
+    lvl["padUnder"] = {t: _b64(tb_padart.ground_under(d, off, t, atlas, tb_padart.pad_size(places)))
+                       for t in tb_padart.pad_tiles(places) if t is not None}
 
     # ---- PTH (AI walkability): the 128x128 half-tile grid starts at OFFSET 0
     # (no header!); the trailing 32B (112B on 0543) are an unknown footer.
@@ -512,6 +517,8 @@ def catalogs():
     out["recipes"] = recipes
     # what a crate recipe can hold, and the sets BATTLE SELECT's TOYS row offers (tb_toys.py)
     out["toys"], out["toySets"] = tb_toys.catalog(BIND), tb_toys.battle_sets(BIND)
+    for s, more in zip(out["toySets"], tb_toys.bigger_piles(out["toySets"], out["toys"])):
+        s["bigger"] = more
 
     # per-mission team count (entry 0956, modded if present)
     p56 = os.path.join(MODS, "0956.bin")

@@ -186,6 +186,7 @@ export function initUI() {
   CAT.wire(); GROUND.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); AI.wire(); GUIDE.wire(go);
   initRecipes();
   CARD.onOpenPaths(() => go('paths'));
+  CARD.onOpenPads(() => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'start' }); });
   CARD.onOpenRule(n => {
     go('rules');
     const at = [...$('lv-msrec').querySelectorAll('.ms-n')].find(x => +x.textContent === n + 1);

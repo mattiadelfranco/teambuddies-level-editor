@@ -4,7 +4,7 @@
 // (row = z, col = x). From the engine (FUN_800a7fbc + FUN_800a79f4):
 //   instances AND extra list: canvas (x, 512 - z)   [z mirrored, x not]
 //   s0 / s6 raw values:       world units -> canvas (raw_x/... via tile*8)
-import { store, tos16, snapOdd } from './store.js';
+import { store, tos16, CORNER, snapPad } from './store.js';
 import { OWN_TOY, recordName, newRecord, defaultProfile, title } from './statics.js';
 import { modelName, placeNames, unitName } from './names.js';
 import { COLORS, addPart, cratesNear, joinSide, parts as teamParts, wantsCrates } from './teams.js';
@@ -24,13 +24,17 @@ export const routeColor = r => ROUTE_COL[r % ROUTE_COL.length];
 
 const w2raw = w => Math.round((w / 8 - 32) * 2 * 256) & 0xffff;
 
+const toCentre = () => CORNER[store.ed.padSize] / 64;   // from a pad's record to its middle
+export const padHalf = () => store.ed.padSize / 4;       // half its square of crates, in tiles
+
 export function items() {
   const st = store.ed, l = store.lvl, cat = store.cat, out = [];
   if (!st) return out;
   st.s0.forEach((p, i) => out.push({
     // the record's x, z are the CORNER of the pad's one-tile square (GAME 800E2F24: [x, x + 512) x [z, z + 512), its
-    // centre x + 256; the file's w, h are replaced by 512): the marker sits at the centre, half a tile on
-    k: 's0', i, x: t2w(p[0]) + 4, z: t2w(p[1]) + 4,
+    // centre x + 256; the file's w, h are replaced by 512): the marker sits at the centre, half a tile on. Pads of
+    // 3 x 3 crates: a tile and a half, its centre 384 on
+    k: 's0', i, x: t2w(p[0]) + toCentre(), z: t2w(p[1]) + toCentre(),
     lbl: `Team ${i + 1}`, col: COLORS[i % COLORS.length],
   }));
   const places = placeNames(st.s3);
@@ -147,8 +151,8 @@ export function moveItem(it, wx, wz) {
   if (it.k === 's0') {   // the marker is the pad's centre, the record its corner (items)
     wx = Math.max(16, Math.min(496, wx));   // its painted square and the ground around it stay on the map (else the art is left out)
     wz = Math.max(16, Math.min(496, wz));
-    st.s0[it.i][0] = snapOdd(w2raw(wx - 4));
-    st.s0[it.i][1] = snapOdd(w2raw(wz - 4));
+    st.s0[it.i][0] = snapPad(w2raw(wx - toCentre()), st.padSize);
+    st.s0[it.i][1] = snapPad(w2raw(wz - toCentre()), st.padSize);
   } else if (it.k === 'cz') {
     st.s3[it.i][0] = Math.max(4, Math.min(59, Math.round(wx / 8)));
     st.s3[it.i][1] = Math.max(4, Math.min(59, Math.round(wz / 8)));
@@ -215,9 +219,9 @@ export function owner(it) {
 export function padWaterWarning(wx, wz) {
   const l = store.lvl;
   if (!l || !l.animTiles || !l.animWater) return '';
-  const cx = Math.floor(wx / 8 - 0.5), cz = Math.floor(wz / 8 - 0.5);
+  const n = store.ed.padSize, cx = Math.round(wx / 8 - n / 2), cz = Math.round(wz / 8 - n / 2);
   const hits = [];
-  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const t = (cz + j) * 64 + (cx + i);
     if (l.animWater.includes(t)) hits.push([cx + i, cz + j]);
   }
@@ -317,7 +321,7 @@ export function addExtra(type, team = 0, wx, wz) {
 
 export function addTeam() {
   const st = store.ed, l = store.lvl, parts = [];
-  st.s0.push([snapOdd(256), snapOdd(256), 0x200, 0x200]);   // near center
+  st.s0.push([CORNER[st.padSize], CORNER[st.padSize], 0x200, 0x200]);   // near center
   const p = st.s0[st.s0.length - 1];
   const px = t2w(p[0]) / 8, pz = t2w(p[1]) / 8;   // pad tile
   const bi = st.inst.findIndex(r => (l.models[r[0]] || '').toUpperCase().startsWith('BSE'));

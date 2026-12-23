@@ -64,6 +64,7 @@ export const turrets = () => Object.keys(store.cat.staticModels).map(Number).fil
 // vehicle in a hidden crate that crates don't build; then each kind the map places that isn't there yet. The tank that
 // follows the toys is one of the crates' own, so it takes none, unless the recipes build no vehicle.
 export const MAX_VEHICLES = 8;
+export const MAX_OTHERS = 12;     // and as many places for buddies, and for weapons
 const TOYS_ROW = 2;   // the most a choice of BATTLE SELECT's TOYS row takes
 const vehicleModels = ids => ids.map(id => store.cat.toys[id]).filter(t => t && t.vehicle).map(t => t.model);
 function turretModels() {
@@ -77,7 +78,10 @@ export function ownToys(pairs = store.ed.crates) {
   const built = new Set((pairs || []).flat());
   return { all: all.length, toys: all.filter(t => !built.has(t)), most: store.ed.pts.s2.some(p => p[2] < 2) ? 4 : 6 };
 }
-export function vehiclePlaces(pairs = store.ed.crates, more = []) {   // more: records to be placed too
+// The recipes of the piles only a pad of 3 x 3 crates has can't stop a battle: the game leaves out the toys it has no
+// room for (leftOut()), so what counts for that is the first 6
+export const basePiles = () => store.ed.crates && store.ed.crates.slice(0, 6);
+export function vehiclePlaces(pairs = basePiles(), more = []) {   // more: records to be placed too
   const built = vehicleModels((pairs || []).flat()), turret = turretModels();
   const crates = store.ed.pts.s2.map(p => p[2]), own = ownToys(pairs);
   const special = own.all && !crates.some(w => w < 2) ? [] : store.cat.specialToys[store.mission()] || [];
@@ -86,6 +90,18 @@ export function vehiclePlaces(pairs = store.ed.crates, more = []) {   // more: r
   const placed = new Set([...(store.ed.extra || []), ...more].filter(r => !(fromToys && followsToys(r)))
     .map(recordModel).filter(Boolean));
   return listed.length + (pairs ? 0 : TOYS_ROW) + [...placed].filter(m => !listed.includes(m)).length;
+}
+// The toys of the larger pads' piles the game would leave out, ["pile-blue", ...]: those past 8 vehicles and turrets, 12
+// buddies or 12 weapons, counting every pile, the map's own toys and what is on the map (the port's big_pad.cpp)
+export function leftOut(pairs = store.ed.crates) {
+  const left = pairs.map(p => p.slice()), out = [], more = [...(store.cat.specialToys[store.mission()] || []), ...ownToys(pairs).toys];
+  const full = id => {
+    const { vehicle, group } = store.cat.toys[id] || {};
+    if (vehicle) return vehiclePlaces(left) > MAX_VEHICLES;
+    return !!group && [...left.flat(), ...more].filter(t => t !== null && (store.cat.toys[t] || {}).group === group).length > MAX_OTHERS;
+  };
+  for (let i = left.length - 1; i >= 6; i--) for (const j of [1, 0]) if (full(left[i][j])) { left[i][j] = null; out.push(i + '-' + j); }
+  return out;
 }
 export function tooManyKinds(id) {   // with one of these added: why not, else ''
   const n = vehiclePlaces(undefined, [newRecord(id, 0, 0, 0)]);

@@ -6,7 +6,7 @@
 import { recordModel } from './statics.js';
 import { store } from './store.js';
 import { lines } from './mappanel.js';
-import { shown, heightAt, isSelected, selectRect } from './items.js';
+import { shown, heightAt, isSelected, padHalf, selectRect } from './items.js';
 import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke } from './terrain.js';
 import * as TL from './tiles.js';
@@ -504,9 +504,10 @@ function render() {
   for (const it of list) {
     const isSel = isSelected(it);
     if (it.k === 's0') {
-      // the pad's square as the game has it: one tile around its centre (what a unit or crate must be on),
-      // light unless selected (the painted 2 x 2 pad shows through)
-      drapedQuadRect(it.tx - 0.5, it.tz - 0.5, it.tx + 0.5, it.tz + 0.5,
+      // the pad's square as the game has it: the crates' square around its centre (what a unit or
+      // crate must be on), light unless selected (the painted pad shows through)
+      const h = padHalf();
+      drapedQuadRect(it.tx - h, it.tz - h, it.tx + h, it.tz + h,
         rgba(COLORS[it.i % COLORS.length], isSel ? 0.75 : 0.35));
     } else if (it.k === 'cz') {
       const c = isSel ? [0.93, 0.76, 0.28, 1] : [1, 0.5, 0.05, 0.9], w = isSel ? 0.22 : 0.12, x = it.tx, z = it.tz;

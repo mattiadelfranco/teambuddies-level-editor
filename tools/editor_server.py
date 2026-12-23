@@ -113,14 +113,39 @@ def _repaint_pads(d, off_hm, off_tiles, moves, atlas=None):
         _level_ground(d, off_hm, nc)
 
 
-def _level_ground(d, off_hm, c):
-    """Spiana i vertici sotto i 2x2 tile della pedana centrata in c."""
-    vx, vz = _pad_center(c)[0]
-    at = [(zz * 65 + xx) * 2 + off_hm for zz in range(vz, vz + 3) for xx in range(vx, vx + 3)
+def _change_pads(d, off_hm, off_tiles, was, was_size, now, size, art, atlas):
+    """Pads of 3 x 3 crates moved, added or taken away, or all the pads made of the other size: was, now = their first
+    tiles before and after. The old pictures become the ground around them and the ground under the new ones is made
+    level and still; the new pictures come from tb_padart.settle_pads()."""
+    old = art.sized(was_size) if art and art.sized(was_size).pads else None
+    stay = set(now) & set(was) if was_size == size else set()
+    left = {}
+    for t in was:
+        if t is not None and t not in stay:
+            fill = tb_padart.ground_under(d, off_tiles, t, atlas, was_size)
+            left.update({t + q: fill for k, q in enumerate(tb_padart.span(was_size)) if old is None
+                         or bytes(d[off_tiles + (t + q) * 28:off_tiles + (t + q) * 28 + 7]) in old.looks[k]})
+    for t, fill in left.items():
+        d[off_tiles + t * 28:off_tiles + (t + 1) * 28] = fill
+    new = [t for t in now if t is not None and t not in stay]
+    _drop_anim_at(d, off_tiles, {(t % 64, t // 64) for t in left}
+                  | {((t + q) % 64, (t + q) // 64) for t in new for q in tb_padart.span(size)})
+    for t in new:
+        _level_square(d, off_hm, t % 64, t // 64, size + 1)
+
+
+def _level_square(d, off_hm, vx, vz, n):
+    """n x n vertices at the height most of them are"""
+    at = [(zz * 65 + xx) * 2 + off_hm for zz in range(vz, vz + n) for xx in range(vx, vx + n)
           if 0 <= zz < 65 and 0 <= xx < 65]
     med = sorted(struct.unpack_from("<h", d, o)[0] for o in at)[len(at) // 2]
     for o in at:
         struct.pack_into("<h", d, o, med)
+
+
+def _level_ground(d, off_hm, c):
+    """Spiana i vertici sotto i 2x2 tile della pedana centrata in c."""
+    _level_square(d, off_hm, *_pad_center(c)[0], 3)
 
 
 def _pad_center(c):
@@ -350,13 +375,14 @@ def apply_recipes(set_idx, pairs):
     return {"ok": True, "set": int(set_idx)}
 
 
-def apply_crates(entry, pairs):
-    """The level's own crate recipes (None: none). A battle of the PC port takes them from the level's tbmap.json; the
+def apply_crates(entry, pairs, size=2, kept=None):
+    """The level's own crate recipes (None: none) and the size of the pads they are for (tb_tbmap.set_crates). A battle of the PC port takes them from the level's tbmap.json; the
     ISO's story mission has its recipes in the set of the same number, so there that set follows them."""
-    tb_tbmap.set_crates(entry, pairs)
+    tb_tbmap.set_crates(entry, pairs, size, kept)
     mission = int(entry) - 512
     if PORT_MAPS or not 0 <= mission <= 40:
         return
+    pairs = pairs and pairs[:6]         # the disc's own game knows only the piles of 2 x 2 pads
     if pairs is None:
         name = f"{mission}_CRATECONTENTS.BIN"
         if os.path.exists(os.path.join(MODS, "0953", name)):
@@ -880,8 +906,16 @@ def apply_edits(entry, edits):
     # ground wins: a picture painted over is not carried around, one already at the new place (play area moved to the
     # middle: the ground went along) stays. Then settle(): no pad without its picture, no picture without its pad.
     art, bare = tb_padart.source(BIND, dst, entry)
-    was, now = tb_padart.pad_tiles(pld_before), tb_padart.pad_tiles(open(pld_path, "rb").read())
-    if "s0" in edits:
+    pld_now = open(pld_path, "rb").read()
+    was, now = tb_padart.pad_tiles(pld_before), tb_padart.pad_tiles(pld_now)
+    was_size, size = tb_padart.pad_size(pld_before), tb_padart.pad_size(pld_now)
+    if size == 3:
+        tb_padart.enlarge_in(dst, art, bytes(d), True)
+    if "s0" in edits and max(was_size, size) == 3:
+        _, _, off_hm, off_tiles = _tiles_layout(d)
+        _change_pads(d, off_hm, off_tiles, was, was_size, now, size, art, tb_padart.atlas_of(dst))
+        was = []
+    elif "s0" in edits:
         orig = pld_before          # stato PRE-edit del PLD (mod o vanilla)
         ooffs = struct.unpack_from("<17I", orig, 8)
         oo = ooffs[0] + 8
@@ -921,7 +955,7 @@ def apply_edits(entry, edits):
             else:
                 d = _clone_pad(d, off_hm, off_tiles, (32 + recs[src][0] / 2, 32 + recs[src][1] / 2), new_c)
     if art:
-        tb_padart.settle(d, now, art, bare, was)
+        tb_padart.settle_pads(d, pld_now, art, bare, was)
     # NB zone di lancio casse (s3): SOLO DATI, su richiesta dell'utente niente modifiche
     # al PND (né anello dipinto né spianamento) — l'anello vanilla è decorazione
     # e resta dov'è; la zona funziona ovunque la si metta.
@@ -1559,7 +1593,8 @@ class H(BaseHTTPRequestHandler):
                     tb_padart.settle_folder(BIND, edit, entry)
                 lvl = tb_level.parse_level(entry)
                 if lvl:
-                    lvl["crates"] = tb_tbmap.own_crates(entry)
+                    lvl["crates"], lvl["padSize"] = tb_tbmap.own_crates(entry), tb_tbmap.pad_size(entry)
+                    lvl["bigCrates"] = tb_tbmap.big_crates(entry)
                     lvl["s2"] = tb_tbmap.own_hidden(entry, lvl["s2"])
                 return self._json(lvl)
             except Exception as e:
@@ -1647,8 +1682,9 @@ class H(BaseHTTPRequestHandler):
                 rec = body["edits"].pop("recipes", None)
                 own = "crates" in body["edits"]
                 crates = body["edits"].pop("crates", None)
-                if crates is not None and not tb_toys.valid_pairs(crates):   # before anything is written
-                    raise ValueError("crates: 6 pairs [normal, mega] of toy numbers, 0 to 179")
+                size, kept = body["edits"].pop("padSize", None), body["edits"].pop("bigCrates", None)
+                if own:                        # before anything is written
+                    tb_tbmap.check_crates(crates, size or 2, kept)
                 tc = body["edits"].pop("teamCount", None)   # the old page's (build_editor.py)
                 teams = body["edits"].pop("teams", None)
                 scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
@@ -1667,7 +1703,7 @@ class H(BaseHTTPRequestHandler):
                 if rec is not None:
                     res["recipes"] = apply_recipes(rec["set"], rec["pairs"])
                 if own:
-                    apply_crates(body["entry"], crates)
+                    apply_crates(body["entry"], crates, size or 2, kept)
                 if tc is not None:
                     res["teams"] = apply_teams(int(body["entry"]) - 512, tc)
                 if teams is not None:

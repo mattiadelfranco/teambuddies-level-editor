@@ -10,10 +10,12 @@ function u8b64(a) {
 }
 
 export const tos16 = v => (v >= 32768 ? v - 65536 : v);
-// native pad grid: odd half-tiles (like every vanilla s0 value)
-export const snapOdd = r => {
-  const h = Math.round((tos16(r) / 256 - 1) / 2) * 2 + 1;
-  return (h * 256) & 0xffff;
+// a pad's record is the corner of the square its crates stand on, a quarter of the way into its first tile and a half
+// (the game's 2 x 2 crates) or three quarters (3 x 3 crates, ed.padSize); the pad's middle is as much further on
+export const CORNER = { 2: 256, 3: 384 };
+export const snapPad = (r, size) => {
+  const t = Math.round((tos16(r) - CORNER[size]) / 512);
+  return Math.max(-32, Math.min(32 - size, t)) * 512 + CORNER[size] & 0xffff;
 };
 
 const copyPairs = c => (c ? c.map(p => p.slice()) : null);
@@ -64,6 +66,7 @@ export const store = {
       addModels: ed.addModels.map(m => ({ ...m })),
       scripts: JSON.stringify(ed.scripts),
       crates: copyPairs(ed.crates), cratesTouched: ed.cratesTouched,
+      padSize: ed.padSize, bigCrates: copyPairs(ed.bigCrates),
       sel: this.sel ? { ...this.sel } : null, group: (this.group || []).map(g => ({ ...g })), dirty: this.dirty,
       entry: this.entry,
     };
@@ -94,6 +97,9 @@ export const store = {
     this.lvl.models = this.lvl.models.slice(0, ed.baseModelCount)
       .concat(ed.addModels.map(m => m.name));
     ed.crates = copyPairs(s.crates); ed.cratesTouched = s.cratesTouched;
+    ed.padSize = s.padSize; ed.bigCrates = copyPairs(s.bigCrates);
+    const l = this.lvl, same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);   // back over a save: to be saved again
+    if (ed.padSize !== l.padSize || !same(ed.crates, l.crates) || !same(ed.bigCrates, l.bigCrates)) ed.cratesTouched = true;
     this.sel = s.sel ? { ...s.sel } : null;
     this.group = (s.group || []).map(g => ({ ...g }));
     this.dirty = s.dirty;
@@ -182,6 +188,8 @@ export const store = {
         scripts: {},                      // changed mission scripts by battle type: {model, relations}
         crates: copyPairs(l.crates),      // the map's own crate recipes (null: the toys of the base map's world)
         cratesTouched: false,
+        padSize: l.padSize || 2,          // how many crates wide every team's pad is, 2 or 3 (then crates has 12 pairs)
+        bigCrates: copyPairs(l.bigCrates),   // with 2: the recipes of the piles only the larger pads have, kept aside
       };
     }
     this.ed = this.edits[entry];
@@ -256,7 +264,7 @@ export const store = {
     for (const k of ['s1', 's2', 's12', 's14', 's15', 's16']) edits[k] = pt[k];
     if (pt.timersTouched) edits.powerups = pt.timers.filter(t => t);
     if (ed.zcfgTouched) edits.zoneCfg = ed.zcfg;
-    if (ed.cratesTouched) edits.crates = ed.crates;
+    if (ed.cratesTouched) Object.assign(edits, { crates: ed.crates, padSize: ed.padSize, bigCrates: ed.padSize === 2 ? ed.bigCrates : null });
     if (ed.extra) edits.extra = ed.extra;
     if (ed.hmTouched) edits.hm = u8b64(new Uint8Array(ed.hm.buffer.slice(0)));
     if (ed.tilesTouched) edits.tiles = u8b64(ed.tiles);

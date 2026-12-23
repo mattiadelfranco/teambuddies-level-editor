@@ -90,6 +90,7 @@ async function boot() {
       if (sel.value !== store.entry) sel.value = store.entry;
     }
     if (what === 'saved') {           // baseline reloaded from disk
+      if (store.lvl.padSize === 3) TL.loadAtlas(store.entry, true).then(() => store.emit('atlas')).catch(() => {});   // the save may have put the pads' cells in it
       reloadGround(() => { PAD.update(true); V3.composeGround(); });
       V3.refreshTerrainMesh();
     }

@@ -108,7 +108,7 @@ def files(canvas, kit):
     cl2, outlines, _ = tb_walls.walls_build(walk.tobytes(), seeds, tb_walls.heights_ram(canvas.height.ravel().tolist()))
     place = pld(canvas, kit, outlines)
     ground = pnd(canvas, kit)
-    tb_padart.settle(ground, tb_padart.pad_tiles(place), tb_padart.PadArt(lv.pnd, lv.pld))
+    tb_padart.settle_pads(ground, place, tb_padart.PadArt(lv.pnd, lv.pld))
     path = one(lv.folder, ".PTH")
     n = lv.name
     return {n + ".TIM": read(one(lv.folder, ".TIM")), "TIM.BND": read(os.path.join(lv.folder, "TIM.BND")),

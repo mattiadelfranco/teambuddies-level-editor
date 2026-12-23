@@ -41,6 +41,7 @@ export function problems() {
   }
   const kinds = ST.vehiclePlaces();
   if (kinds > ST.MAX_VEHICLES) say(true, `${kinds} kinds of vehicle and turret, those that crates build included: with more than ${ST.MAX_VEHICLES} the battle never starts.`, 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
+  else if (ed.padSize === 3 && ST.leftOut().length) say(false, 'Some of the bigger piles build what 8 crates build: a battle has no room for more toys.', 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
   for (const o of It.items()) if (o.k === 'tp' && o.entrance && !ed.s10[o.dest]) say(true, `${o.lbl} leads nowhere.`, 'Show it', show(o));
   return out;
 }
