@@ -88,7 +88,7 @@ Verified on real gameplay: a team-1 auto turret ignores you and fires at enemies
 ## Create with AI
 
 The editor's **AI** section (from the PC port's launcher) has an AI invent a map with you, in the look of the game's own:
-with your Claude API key in the editor, or from the Claude app and other AI apps, connected once. See [docs/AI.md](docs/AI.md).
+with your Claude API key in the editor, or from Claude, ChatGPT and other AI apps, connected once. See [docs/AI.md](docs/AI.md).
 
 ## New levels in the game's style
 

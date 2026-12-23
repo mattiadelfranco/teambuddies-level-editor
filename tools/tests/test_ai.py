@@ -131,9 +131,9 @@ class AppsTest(unittest.TestCase):
             had = {"theme": "dark", "mcpServers": {"other": {"command": "x"}}}
             with open(path, "w") as f:
                 json.dump(had, f)
-            self.assertFalse(tb_aiconnect.state()["connected"])
+            self.assertFalse(tb_aiconnect.state()["apps"][0]["connected"])
             tb_aiconnect.connect()
-            self.assertTrue(tb_aiconnect.state()["connected"])
+            self.assertTrue(tb_aiconnect.state()["apps"][0]["connected"])
             with open(path) as f:
                 now = json.load(f)
             self.assertEqual(now["mcpServers"].pop(tb_aiconnect.NAME), tb_aiconnect.server())
@@ -147,13 +147,39 @@ class AppsTest(unittest.TestCase):
             with open(path) as f:
                 self.assertEqual(f.read(), "{ not json")
 
+    def test_other_apps(self):
+        toml = 'model = "x"  # mine\n\n[mcp_servers.other]\ncommand = "y"\n\n[mcp_servers.team-buddies]\ncommand = "old"\n\n[mcp_servers.team-buddies.env]\nA = "1"\n\n[tui]\nsound = true\n'
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"HOME": d, "USERPROFILE": d, "CODEX_HOME": "", "COPILOT_HOME": ""}):
+            self.assertFalse(any(a["here"] for a in tb_aiconnect.state()["apps"] if a["id"] != "claude"))
+            with self.assertRaises(ValueError):
+                tb_aiconnect.connect("chatgpt")
+            for f in (".codex", ".cursor", ".gemini", ".copilot", ".lmstudio"):
+                os.mkdir(os.path.join(d, f))
+            path = os.path.join(d, ".codex", "config.toml")
+            with open(path, "w") as f:
+                f.write(toml)
+            os.chmod(path, 0o600)
+            for a in ("chatgpt", "grok", "antigravity", "copilot", "lmstudio"):
+                with self.subTest(a):
+                    if a == "chatgpt" and sys.version_info < (3, 11):
+                        continue
+                    tb_aiconnect.connect(a)
+                    tb_aiconnect.connect(a)
+                    self.assertTrue(next(x for x in tb_aiconnect.state()["apps"] if x["id"] == a)["connected"])
+            if sys.version_info >= (3, 11):
+                with open(path) as f:
+                    now = f.read()
+                self.assertEqual(now.count("team-buddies]"), 1)
+                self.assertTrue(now.startswith('model = "x"  # mine\n\n[mcp_servers.other]\ncommand = "y"\n\n[tui]\nsound = true\n'))
+                self.assertEqual(os.stat(path).st_mode & 0o77, 0)
+
     def test_mcp_server_answers(self):
         with tempfile.TemporaryDirectory() as d:
             asks = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
                     {"jsonrpc": "2.0", "method": "notifications/initialized"}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
                     {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "start_level", "arguments": {}}}]
-            r = subprocess.run([sys.executable, os.path.join(TOOLS, "tb_mcp.py")], input="".join(json.dumps(a) + "\n" for a in asks),
-                               env=dict(os.environ, TB_EDITOR_DATA=d), capture_output=True, text=True, timeout=60)
+            r = subprocess.run([sys.executable, os.path.join(TOOLS, "tb_mcp.py"), "--data", d], input="".join(json.dumps(a) + "\n" for a in asks),
+                               capture_output=True, text=True, timeout=60)
             said = {m["id"]: m["result"] for m in map(json.loads, r.stdout.splitlines())}
         self.assertEqual([t["name"] for t in said[2]["tools"]], list(tb_ai.COMMANDS))
         self.assertTrue(said[3]["isError"])                        # no disc's data in that folder: said in words

@@ -3,9 +3,9 @@
 tb_mcp.py - the level editor for AI apps: a Model Context Protocol server (stdio) with the commands of tb_ai.py, so
 that Claude, or any other app that speaks MCP, can design maps with the player's own subscription (docs/AI.md).
 
-    python3 tools/tb_mcp.py          (the AI app starts it: tb_aiconnect.py writes its settings)
+    python3 tools/tb_mcp.py [--data FOLDER] [--maps FOLDER]      (the AI app starts it: tb_aiconnect.py writes its settings)
 
-TB_EDITOR_DATA: the editor's data folder; TB_PORT_MAPS: the game's maps folder. When the level editor is open a finished
+--data or TB_EDITOR_DATA: the editor's data folder; --maps or TB_PORT_MAPS: the game's maps folder. When the level editor is open a finished
 map goes straight into it (editor_server.py leaves its address in DATA/ai-editor.json), else to the maps folder.
 Speaks protocol 2026-07-28 (each request on its own) and the ones before it, 2024-11-05 to 2025-11-25 (initialize).
 Standard library only, but for the drawing (numpy, Pillow).
@@ -18,6 +18,9 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+for flag, name in (("--data", "TB_EDITOR_DATA"), ("--maps", "TB_PORT_MAPS")):      # before tb_paths reads them
+    if __name__ == "__main__" and flag in sys.argv[1:-1]:
+        os.environ[name] = sys.argv[sys.argv.index(flag) + 1]
 import tb_ai  # noqa: E402
 from tb_paths import DATA, ROOT  # noqa: E402
 
