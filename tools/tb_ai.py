@@ -479,8 +479,8 @@ def level_mark(files):
 
 
 def package_mark(path):
-    import zipfile
-    with zipfile.ZipFile(path) as z:
+    import tb_tbmap
+    with tb_tbmap.open_package(path) as z:
         return level_mark({n: z.read(n) for n in z.namelist()})
 
 

@@ -45,6 +45,12 @@ BIND = os.path.join(DATA, "dat_estratto/bind")
 EXPORT = os.path.join(CACHE, "export")
 MODES = ("deathmatch", "bombball", "domination", "capture")
 MAX_SONG_BYTES = 24 << 20   # music.mp3, at most: room for the level in the port's 32 MB package (MAX_PACKAGE_BYTES)
+# a package can come from anyone: no more is read from one than the port takes (its runtime/tbmap.h, tbmap.cpp unzip)
+MAX_PACKAGE_BYTES = 32 << 20
+MAX_ENTRY_BYTES = 32 << 20
+MAX_TOTAL_BYTES = 64 << 20
+MAX_ENTRIES = 4096
+MAX_LEVEL_BYTES = 8 << 20
 ORDER = (".TIM", "TIM.BND", "MDL.BND", ".PLD", ".PND", ".CL2", ".PTH")   # the order the game reads them in
 
 
@@ -148,12 +154,25 @@ def split_hidden(s2):
             own if any(t >= 0 for t in own) else None)
 
 
+def open_package(path):
+    """a .tbmap file as a ZipFile, refused when it is, or unpacks to, more than the port takes. What an entry says it
+    unpacks to can be trusted here: ZipFile.read stops there"""
+    if os.path.getsize(path) > MAX_PACKAGE_BYTES:
+        raise ValueError(f"the package is bigger than {MAX_PACKAGE_BYTES >> 20} MB")
+    z = zipfile.ZipFile(path)
+    sizes = [i.file_size for i in z.infolist()]
+    if len(sizes) > MAX_ENTRIES or max(sizes, default=0) > MAX_ENTRY_BYTES or sum(sizes) > MAX_TOTAL_BYTES:
+        z.close()
+        raise ValueError("the package holds too much: it is not one the game would read")
+    return z
+
+
 def package_id(path):
     """a .tbmap file's id ("" when it can't be read)"""
     try:
-        with zipfile.ZipFile(path) as z:
+        with open_package(path) as z:
             return str(json.loads(z.read("manifest.json").decode("utf-8")).get("id", ""))
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+    except (OSError, ValueError, KeyError, AttributeError, RecursionError, zipfile.BadZipFile):
         return ""
 
 
@@ -162,6 +181,8 @@ def unbind(data):
     if data[:4] != b"BIND":
         raise ValueError("level.bind is not a BIND")
     n, = struct.unpack_from("<I", data, 4)
+    if n != len(ORDER) or len(data) < 8 + 40 * n:
+        raise ValueError(f"level.bind does not hold the {len(ORDER)} files of a level")
     out = []
     for i in range(n):
         name = data[8 + 40 * i:8 + 40 * i + 32].split(b"\0", 1)[0].decode("ascii", "replace")
@@ -174,8 +195,10 @@ def unbind(data):
 
 def import_(path):
     """the package's level as the edit of its base map; returns {"entry", "manifest", "kept"}"""
-    with zipfile.ZipFile(path) as z:
+    with open_package(path) as z:
         manifest = json.loads(z.read("manifest.json").decode("utf-8"))
+        if not isinstance(manifest, dict):
+            raise ValueError("the package's manifest.json is not an object")
         base = manifest.get("base")
         if not isinstance(base, int) or not 0 <= base <= 45:
             raise ValueError("the package names no base map (0-45)")
@@ -192,6 +215,12 @@ def import_(path):
     for f, _ in files:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", f):
             raise ValueError(f"unexpected file in the package: {f}")
+        if f.startswith(".") or not f.upper().endswith(ORDER):
+            raise ValueError(f"the package's level has a file the game does not read: {f}")
+    if len(files) != len(ORDER) or len({f.upper() for f, _ in files}) != len(ORDER):
+        raise ValueError(f"the package's level is not the {len(ORDER)} files of a level")
+    if sum(len(b) for _, b in files) > MAX_LEVEL_BYTES:
+        raise ValueError(f"the package's level is bigger than {MAX_LEVEL_BYTES >> 20} MB")
     entry = f"{512 + base:04d}"
     dst = os.path.join(MODS, entry)
     kept = ""
