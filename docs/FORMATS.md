@@ -862,7 +862,9 @@ The crates a rule drops are the **black** ones (GAME `800EF270` makes each one b
 up, with one of s2's ten choices inside, 0 and 1 the map's own two toys. On Sphinx Jinx each of the two green squares
 drops one in the middle of the map, with the Plane and the Motorbike; the square's ground animation goes grey and a second rule makes
 it ready again after 60 seconds. Tried in a Death Match on the European disc: a buddy walks over the square, the crate falls.
-The editor shows them as black crates and switches (`web/js/specials.js`).
+The editor shows them as black crates and switches (`web/js/specials.js`). On a map with "Items at the start" of its own
+the PC port emptied the map's own two toys before protocol 33, so such a crate gave what crates build; from 33 it keeps
+them when a rule of the battle picks one.
 
 **Ending**: s8 n conditions, s8 n teams (-1 all), s8 n unlocks, u8 message when lost, u8 kept but its reader is *open*,
 u8 not read, u8 message when won (255 the usual), u8 not read, s32 n missions; then conditions, teams, unlocks, and the
