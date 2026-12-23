@@ -2,11 +2,13 @@
 place (tools/setup.py), whole levels too. python3 -m unittest discover -s tools/tests"""
 import json
 import os
+import shutil
 import struct
 import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 try:
@@ -103,6 +105,15 @@ class ScriptsTest(unittest.TestCase):
 
 @unittest.skipUnless(os.path.isdir(BIND), "the disc's levels are not here (tools/setup.py)")
 class LevelsTest(unittest.TestCase):
+    def test_saves_a_map_with_another_levels_name(self):
+        """a new map's files are named after the level it was drawn with, not the one it takes the place of"""
+        import editor_server
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(editor_server, "MODS", d):
+            shutil.copytree(os.path.join(BIND, "0528"), os.path.join(d, "0529"))
+            pld = next(f for f in os.listdir(os.path.join(d, "0529")) if f.endswith(".PLD"))
+            self.assertFalse(os.path.exists(os.path.join(BIND, "0529", pld)))
+            self.assertTrue(editor_server.apply_edits("0529", {"s3": [[20, 20], [40, 40]]})["ok"])
+
     def made(self, world, goal, teams):
         k = make.kit_for(BIND, world, goal=goal)
         b, _, measures = make.make(k, 11, teams, 4, goal=goal)

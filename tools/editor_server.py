@@ -632,7 +632,8 @@ def apply_edits(entry, edits):
         zones, o3, end3 = _parse_s3(d, offs)
         if not zones:
             raise ValueError("s3: il livello non ha zone casse da usare come modello")
-        van = open(os.path.join(BIND, entry, os.path.basename(pld_path)), "rb").read()
+        disc = os.path.join(BIND, entry)   # by its ending: a custom map's files can have another level's name
+        van = open(next(os.path.join(disc, f) for f in os.listdir(disc) if f.endswith(".PLD")), "rb").read()
         van_cnt = struct.unpack_from("<I", van,
                                      struct.unpack_from("<17I", van, 8)[3] + 8)[0]
         centers = [_zone_center(z) for z in zones]
