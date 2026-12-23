@@ -70,7 +70,7 @@ class Desk(tb_ai.Desk):
         self._take(new)
         os.remove(new)
         tb_ai.given(was["id"], code, self._mark())
-        return f"\"{man['name']}\" is in the level editor now, and in the game's maps. The map that was there can be brought back with Undo in the editor's AI section."
+        return f"\"{man['name']}\" is in the level editor now, and in the game's maps. The map that was there can be brought back with \"Bring back the map before\" in the editor's AI section."
 
     def _take(self, path):
         """a package in place of the map being edited; its files are the only edit there is (one map a server)"""
