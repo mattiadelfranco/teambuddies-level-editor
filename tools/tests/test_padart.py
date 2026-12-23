@@ -103,6 +103,16 @@ class PadArtTest(unittest.TestCase):
             struct.pack_into("<HHI", d, ent[0] + 2 + n * 16 + 8, 8, 0, n * 8)
         return d, bytearray(make_tim([cell, lit, [[1] * 64] * 64]))
 
+    def test_goals_and_grass(self):
+        d = bytearray(self.game)
+        P._drop_entries(d, P.tiles_offset(d), set(range(4096)))
+        art = P.PadArt(d, make_pld(PADS))                    # one picture without animations on every pad
+        self.assertTrue(art.pads and art.goal and not art.grass)
+        for t in range(4096):
+            self.paint(d, t, self.tile(d, PADS[0]))
+        art = P.PadArt(d, make_pld(PADS))                    # the same all over the map
+        self.assertTrue(art.pads and art.grass and not art.goal)
+
     def test_pads_of_3_by_3(self):
         off = P.tiles_offset(self.game)
         # room for 8 frames a tile

@@ -116,6 +116,7 @@ class PadArt:
         # in the woods that still picture is the grass itself: what looks like it elsewhere is no pad's
         still = {r[0][:7] for r in recs.values()} if self.pads and not next(iter(self.pads.values()))["anim"] else set()
         self.grass = bool(still) and sum(bytes(pnd[o:o + 7]) in still for o in range(off, off + 4096 * REC, REC)) > 8 * len(pads)
+        self.goal = bool(still) and not self.grass     # on a football pitch: larger, it runs over the goal and its posts
         self.bare = {pads[i] for i in recs if i not in self.pads}
         self.looks = [{p["recs"][k][:7] for p in self.pads.values()} for k in range(4)]   # texture, not colour
         self.big = None       # the PadArt of its pads of 3 x 3 crates, and for the page its cells (enlarge())

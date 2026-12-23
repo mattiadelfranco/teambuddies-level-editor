@@ -204,7 +204,7 @@ def parse_level(entry):
     # what a pad's picture looks like in this level (tb_padart.py): the page shows it on every pad, as a save makes it
     art, bare = tb_padart.source(BIND, folder, entry)
     lvl["padArt"] = {"recs": {i: _b64(b"".join(p["recs"])) for i, p in art.pads.items()},
-                     "bare": sorted(bare)} if art and art.pads else None
+                     "bare": sorted(bare), "goal": art.goal} if art and art.pads else None
     if lvl["padArt"]:                    # and that of a pad of 3 x 3 crates
         recs, cells = tb_padart.big_for_page(art)
         small = tb_padart.small_for_page(art, tb_padart.atlas_of(folder), len(cells)) if cells else None
