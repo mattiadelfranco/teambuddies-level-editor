@@ -68,10 +68,9 @@ export function render() {
   const dealt = basesDealt()
     ? '<div class="hint">In this type of battle the game draws who starts where each time: house 1 is not always Team 1\'s. Teams, Who starts where, changes it.</div>' : '';
   const box = (title, note, html) => `<div class="box"><h3>${title}</h3>${note ? `<p class="hint">${note}</p>` : ''}${html}</div>`;
-  const zones = d.effects.map(x => card(tools(x.ri, false) + x.text)).join('');
   R.innerHTML = box('Goals', goals.length ? '' : 'None added: the usual ones of this battle count.', dealt + goals.join('') + addGoal())
     + box('Special events', rules.length ? '' : 'None. For example: when something is destroyed, crates start to fall.', rules.join('') + addRule())
-    + box('Zones that hurt or freeze', '', zones + addZone())
+    + '<p class="hint">Areas that hurt, heal or freeze are in <button type="button" class="link" data-go="ground">Ground</button>.</p>'
     + `<details${restOpen ? ' open' : ''} id="ms-rest"><summary>Time limit and everything else</summary>${d.setup.map(x => card(x)).join('')}
       <details id="lv-msraw"${rawOpen ? ' open' : ''}><summary>For experts: every number of the file (${m.records.length} records)</summary><div></div></details></details>`;
   R.querySelectorAll('.ms-weapon').forEach(b => b.prepend(hiddenPicture(weaponAt(b))));
@@ -96,7 +95,6 @@ function addRow(kind, html) {
   return `<div class="ms-add ms-ask">Click on the map: ${asking.text} ${asking.done ? '<button class="pill" data-done>Done</button>' : ''}<button class="pill" data-cancel>Cancel</button></div>`;
 }
 const addGoal = () => addRow('goal', choices('goal', SE.GOALS));
-const addZone = () => addRow('zone', choices('zone', SE.ZONES));
 function addRule() {
   const units = unitsToSend();
   if (!units.length && chosen.then === 'units') chosen.then = 'crate';

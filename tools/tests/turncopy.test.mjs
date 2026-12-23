@@ -15,7 +15,8 @@ function copy() {
     recs.fill(128, i * 28 + 8, i * 28 + 24);
     v.setUint32(i * 28 + 24, i % 2 * 3, true);
   }
-  return { w, h, recs, hm: Int16Array.from([0, 4, 8, 12, 0, 4, 20, 12, 0, 4, 8, 40]), turns: 0, things: [], from: '0512' };
+  return { w, h, recs, hm: Int16Array.from([0, 4, 8, 12, 0, 4, 20, 12, 0, 4, 8, 40]),
+    kinds: Uint8Array.from({ length: w * h * 4 }, (_, i) => i % 8), turns: 0, things: [], from: '0512' };
 }
 // the pixel (px, py) of the copy's picture, 64 to a tile, as [u, v, colours] of the atlas; as renderCell draws it
 function pixel(c, px, py) {
@@ -31,6 +32,8 @@ test('every pixel and every height goes where a quarter turn takes it', () => {
     assert.deepEqual(pixel(t, x, y), pixel(c, c.w * 64 - 1 - y, x));
   for (let z = 0; z <= t.h; z++) for (let x = 0; x <= t.w; x++)
     assert.equal(t.hm[z * (t.w + 1) + x], c.hm[x * (c.w + 1) + c.w - z]);
+  for (let z = 0; z < t.h * 2; z++) for (let x = 0; x < t.w * 2; x++)      // what each half-tile does
+    assert.equal(t.kinds[z * t.w * 2 + x], c.kinds[x * c.w * 2 + c.w * 2 - 1 - z]);
 });
 
 test('its tiles are turned the way the game writes them', () => {

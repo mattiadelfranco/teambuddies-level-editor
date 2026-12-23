@@ -9,6 +9,7 @@ import { store } from './store.js';
 import { b64u8 } from './api.js';
 import { groundUnderPads } from './padoverlay.js';
 import * as CT from './copythings.js';
+import * as SF from './surface.js';
 
 // the 8 orientations: (du1,dv1)=M*(63,0), (du2,dv2)=M*(0,63) for the 8
 // symmetries of the square; base corner = 0 or 63 so sampling spans the cell
@@ -40,8 +41,9 @@ export const T = {
   cloneDelta: null,     // stamp offset while clone-painting
   onPatch: null,        // callback(tileIdx) after a tile is painted
   atlasN: 0,            // which atlas is loaded
-  clip: null,           // region clipboard {w, h, recs, hm, turns, things, from} — survives level switches; turns: quarters it was turned by
+  clip: null,           // region clipboard {w, h, recs, hm, kinds, turns, things, from} — survives level switches; turns: quarters it was turned by
   rel: true,            // paste heights relative to the target terrain
+  acts: true,           // painting a picture makes the ground do what it goes with (surface.js)
   things: false,        // paste what stands on the copy too (copythings.js)
 };
 
@@ -211,12 +213,14 @@ function writeStamp(i) {
   for (let k = 0; k < 4; k++)                      // neutral vertex colors
     tl.set([128, 128, 128, 0], i * 28 + 8 + k * 4);
   dv.setUint32(i * 28 + 24, 0, true);              // flags
+  if (T.acts) SF.likePicture(i, cellsX());
   patchCanvas(i);
 }
 
 function copyTile(src, dst) {
   const tl = store.ed.tiles;
   tl.copyWithin(dst * 28, src * 28, src * 28 + 28);
+  SF.kinds(src).forEach((id, q) => SF.put(SF.cellOf(dst, q), id));
   patchCanvas(dst);
 }
 
@@ -302,6 +306,7 @@ export function paintAt(tx, tz, alt) {
     painted = true;
   }
   if (painted) store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
+  SF.done();
   if (animHit) store.say('⚠ There was moving water or an arrow here: it stops moving when you save.', 'undo');
   return painted;
 }
@@ -312,11 +317,14 @@ export function fillRect(tx0, tz0, tx1, tz1) {
   const z0 = Math.max(0, Math.min(Math.floor(tz0), Math.floor(tz1)));
   const z1 = Math.min(63, Math.max(Math.floor(tz0), Math.floor(tz1)));
   let animHit = false;
+  store.beginGesture();
   for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
     writeStamp(z * 64 + x);
     if (store.lvl.animTiles.includes(z * 64 + x)) animHit = true;
   }
   store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
+  SF.done();
+  store.endGesture();
   if (animHit) store.say('⚠ There was moving water or an arrow here: it stops moving when you save.', 'undo');
 }
 
@@ -339,10 +347,12 @@ export function copyRegion(tx0, tz0, tx1, tz1) {
     const i = (z0 + z) * 64 + x0 + x;
     recs.set(bare.get(i) || tl.subarray(i * 28, i * 28 + 28), (z * w + x) * 28);
   }
+  const kinds = new Uint8Array(w * h * 4);      // what the ground does there, by half-tiles
+  if (store.ed.pth) for (let i = 0; i < kinds.length; i++) kinds[i] = store.ed.pth[(z0 * 2 + (i / (2 * w) | 0)) * 128 + x0 * 2 + i % (2 * w)] & 15;
   const ch = new Int16Array((w + 1) * (h + 1));
   for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++)
     ch[z * (w + 1) + x] = hm[(z0 + z) * 65 + x0 + x];
-  T.clip = { w, h, recs, hm: ch, turns: 0, things: CT.take(x0, z0, w, h), from: store.entry };
+  T.clip = { w, h, recs, hm: ch, kinds, turns: 0, things: CT.take(x0, z0, w, h), from: store.entry };
   T.mode = 'paste';      // what comes next
   store.emit('stamp');
   store.say(`Copied ${w} x ${h} tiles. Click where the copy goes.`);
@@ -352,7 +362,7 @@ export function copyRegion(tx0, tz0, tx1, tz1) {
 export const thingsNow = () => (T.things && T.clip && T.clip.from === store.entry ? T.clip.things : []);
 
 // the copy a quarter turn on, anticlockwise in rows and columns: the views show the rows from the bottom up, so there it
-// goes clockwise. Each place takes its heights along, each tile its picture, turned too, and the way it is split in two
+// goes clockwise. Each place takes its heights and what it does along, each tile its picture, turned too, and the way it is split in two
 // triangles. (The 4 corner colours are always the same one: the game's, and what Darken makes.)
 export function turnedCopy(c) {
   const w = c.h, h = c.w, recs = new Uint8Array(c.recs.length), hm = new Int16Array(c.hm.length);
@@ -369,7 +379,9 @@ export function turnedCopy(c) {
     if (c.hm[n] + c.hm[n + c.w + 2] !== c.hm[n + 1] + c.hm[n + c.w + 1]) to.setUint32(b + 24, from.getUint32(a + 24, true) ^ 3, true);
   }
   for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++) hm[z * (w + 1) + x] = c.hm[x * (c.w + 1) + c.w - z];
-  return { w, h, recs, hm, turns: (c.turns + 1) % 4, things: CT.turnedThings(c.things, c.w), from: c.from };
+  const kinds = new Uint8Array(c.kinds.length);
+  for (let i = 0; i < kinds.length; i++) kinds[i] = c.kinds[i % (2 * w) * 2 * c.w + 2 * c.w - 1 - (i / (2 * w) | 0)];
+  return { w, h, recs, hm, kinds, turns: (c.turns + 1) % 4, things: CT.turnedThings(c.things, c.w), from: c.from };
 }
 
 export function pasteRegion(tx, tz) {
@@ -391,6 +403,8 @@ export function pasteRegion(tx, tz) {
   }
   store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
   store.apply(s => { s.ed.hmTouched = true; }, 'hm');
+  c.kinds.forEach((id, i) => SF.put((z0 * 2 + (i / (2 * c.w) | 0)) * 128 + x0 * 2 + i % (2 * c.w), id));
+  SF.done();
   const things = thingsNow();
   let n = { put: 0, full: 0 };
   if (things.length) store.apply(() => { n = CT.put(things, x0, z0, delta); });

@@ -33,8 +33,8 @@ export const store = {
   tool: 'select',
   view: {
     mode: '3d', mirrorX: false, mirrorY: true, rot: 0, zoom: 1, cx: 256, cz: 256,      // zoom, cx, cz: from above
-    layers: { ground: true, hm: false, pth: false, obj: true },
-    sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16]),   // PLD lists shown on the map (ui.js)
+    layers: { ground: true, hm: false, pth: false, kinds: false, obj: true },
+    sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16, 100]),   // PLD lists shown on the map (ui.js)
     coords: false,      // the pointer's coordinates shown
     spot: null,         // while the pointer is on a row of that panel: the only list shown
   },
@@ -211,6 +211,12 @@ export const store = {
   },
   // the script shown, with the changes not saved yet
   script() { return (this.ed.scripts[this.msn.mode] || {}).model || this.msn.model; },
+  // the same to change inside apply(): the level's own copy of it
+  ownScript() {
+    const all = this.ed.scripts, k = this.msn.mode;
+    if (!(all[k] && all[k].model)) all[k] = { ...all[k], model: JSON.parse(JSON.stringify(this.msn.model)) };
+    return all[k].model;
+  },
   relations() { return (this.ed.scripts[this.msn.mode] || {}).relations || this.msn.relations; },
   // a change to it: fn gets a copy that becomes the level's (key: 'model' or 'relations')
   editScript(key, fn) {

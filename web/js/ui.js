@@ -10,6 +10,7 @@ import * as GROUND from './ground.js';
 import * as MISSION from './mission.js';
 import * as INFO from './mapinfo.js';
 import * as TEAMS from './teamlist.js';
+import * as FX from './effects.js';
 import * as PATHS from './paths.js';
 import * as PANEL from './mappanel.js';
 import * as GUIDE from './guide.js';
@@ -27,9 +28,9 @@ const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', 
 const SECTIONS = {
   ai: [[0, 3], 'teams and crate zones'], teams: [[0], 'teams'], crates: [[0, 3, 2, 12], 'teams and crates'], things: [[0, 6], 'teams and units'],
   paths: [[0, 6, 10, 16], 'teams, units, routes and tunnels'],
-  ground: [[0], 'teams'], rules: [[0, 3], 'teams and crate zones'], info: [[0], 'teams'], advanced: [null, 'what you tick'],
+  ground: [[0, 100], 'teams and areas'], rules: [[0, 3], 'teams and crate zones'], info: [[0], 'teams'], advanced: [null, 'what you tick'],
 };
-const EVERYTHING = [0, 1, 2, 3, 6, 10, 12, 14, 15, 16];
+const EVERYTHING = [0, 1, 2, 3, 6, 10, 12, 14, 15, 16, 100];
 let now = '', everything = false;
 
 function sections() {
@@ -55,6 +56,7 @@ export function go(name) {
   setSpots(null);
   GROUND.show(name === 'ground');
   AI.show(name === 'ai');
+  if (name === 'rules' && store.ed) MISSION.render();      // the areas may have changed the script
   store.apply(sections, 'layers');
   try { localStorage.tbSection = name; } catch (e) {}
 }
@@ -112,7 +114,7 @@ function toast() {
 function rowsOnMap(box) {      // the rows that stand for a thing of the map: shown on it under the pointer, selected with a click
   const all = e => { const b = e.target.closest('[data-item]'), of = b ? [b.dataset.item, ...(b.dataset.also || '').split(' ')] : []; return b ? It.items().filter(o => of.includes(o.k + o.i)) : []; };
   const of = e => all(e)[0];
-  box.addEventListener('mouseover', e => { const l = all(e); setSpots(l.length ? l.map(o => (o.k === 'cz' ? { x: o.x - 32, z: o.z - 32, w: 64, h: 64 } : { x: o.x, z: o.z })) : null); });
+  box.addEventListener('mouseover', e => { const l = all(e); setSpots(l.length ? l.map(o => (o.k === 'cz' ? { x: o.x - 32, z: o.z - 32, w: 64, h: 64 } : o.k === 'ea' ? { x: o.x - o.w / 2, z: o.z - o.h / 2, w: o.w, h: o.h } : { x: o.x, z: o.z })) : null); });
   box.addEventListener('mouseleave', () => setSpots(null));
   box.addEventListener('click', e => { const o = of(e); if (o) { STAGE.select(o); CARD.reopen(); STAGE.look(o.x, o.z); } });
 }
@@ -181,9 +183,9 @@ export function initUI() {
     const b = e.target.closest('[data-add]');
     if (b) { if (b.dataset.add === 'zone') CAT.armZone(); else CAT.armPoint(b.dataset.add); }
   });
-  rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('pt-list'));
+  rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('pt-list')); rowsOnMap($('fx-list'));
 
-  CAT.wire(); GROUND.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); AI.wire(); GUIDE.wire(go);
+  CAT.wire(); GROUND.wire(); FX.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); AI.wire(); GUIDE.wire(go);
   initRecipes();
   CARD.onOpenPaths(() => go('paths'));
   CARD.onOpenRule(n => {
