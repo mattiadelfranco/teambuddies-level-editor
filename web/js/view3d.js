@@ -213,7 +213,8 @@ function buildBatches(batches) {
     const vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-    return { vbo, n, tex: b.t, col: [b.c[0] / 128, b.c[1] / 128, b.c[2] / 128, 1] };
+    const lo = [0, 1, 2].map(k => b.p.reduce((v, q, i) => (i % 3 === k ? Math.min(v, q) : v), Infinity)), hi = [0, 1, 2].map(k => b.p.reduce((v, q, i) => (i % 3 === k ? Math.max(v, q) : v), -Infinity));
+    return { vbo, n, lo, hi, tex: b.t, col: [b.c[0] / 128, b.c[1] / 128, b.c[2] / 128, 1] };
   });
 }
 
@@ -486,9 +487,9 @@ function render() {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, E3.terr.ibo);
     gl.drawElements(gl.TRIANGLES, E3.terr.n, gl.UNSIGNED_SHORT, 0);
   }
-  const list = items3();
+  const list = items3(), on = it => isSelected(it) || P.isLit(it);
   // real models for instances
-  if (store.view.layers.obj) {
+  if (store.view.layers.obj || P.choosing('in')) {
     for (const it of list) {
       if (it.k !== 'in') continue;
       const name = (store.lvl.models[it.m] || '').toUpperCase();
@@ -496,13 +497,13 @@ function render() {
       const y = (it.alt || 0) / 8;
       const yaw = instYaw(it.rot);
       if (ms) for (const b of ms)
-        drawMesh(b, it.tx, y, it.tz, yaw, b.col, b.tex ? E3.texs[b.tex] : null, true);
+        drawMesh(b, it.tx, y, it.tz, yaw, P.isLit(it) ? [b.col[0] * 1.7, b.col[1] * 1.5, b.col[2] * 0.9, 1] : b.col, b.tex ? E3.texs[b.tex] : null, true);
       else drawMesh(E3.gizmo.box, it.tx, y, it.tz, yaw, [0.55, 0.55, 0.6, 1], null, true);
     }
   }
   // gizmos
   for (const it of list) {
-    const isSel = isSelected(it);
+    const isSel = on(it);
     if (it.k === 's0') {
       // the pad's square as the game has it: one tile around its centre (what a unit or crate must be on),
       // light unless selected (the painted 2 x 2 pad shows through)
@@ -575,6 +576,7 @@ function render() {
       gl.depthMask(true);
     }
   }
+  if (P.lit && P.lit.k === 'in') drapedRing(P.lit.x / 8, P.lit.z / 8, 1.9, [0.93, 0.76, 0.28, 1], 0.3);
   if (spots) {      // what the page points at
     gl.depthMask(false);
     for (const q of spots) {
@@ -770,6 +772,26 @@ function drapedRing(cx, cz, r, col, w = 0.08) {
 }
 
 // ---------------------------------------------------------------- input ----
+// the thing to choose (placing.js) under the pointer: an object by the box its model takes on the screen, the nearest to
+// the eye first; a crate zone by its square on the ground
+function pickChoice(mx, my) {
+  const w = E3.cv.clientWidth, h = E3.cv.clientHeight, g = groundHit(mx, my, w, h);
+  let best = null, bd = Infinity;
+  for (const it of items3()) {
+    if (!P.armed.kinds.includes(it.k)) continue;
+    let d = Infinity;
+    if (it.k === 'cz') { if (g && Math.abs(g[0] - it.tx) <= 4 && Math.abs(g[1] - it.tz) <= 4) d = Math.hypot(g[0] - it.tx, g[1] - it.tz); } else {
+      const ms = (E3.models && E3.models[(it.raw || '').toUpperCase()]) || [{ lo: [-0.5, 0, -0.5], hi: [0.5, 1, 0.5] }], y = (it.alt || 0) / 8, a = instYaw(it.rot), c = Math.cos(a), s = Math.sin(a);
+      const lo = [0, 1, 2].map(k => Math.min(...ms.map(b => b.lo[k]))), hi = [0, 1, 2].map(k => Math.max(...ms.map(b => b.hi[k]))), p = [];
+      for (const x of [lo[0], hi[0]]) for (const u of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) p.push(project([it.tx + x * c - z * s, y + u, it.tz + x * s + z * c], E3.vp, w, h));
+      if (p.some(q => !q)) continue;
+      const xs = p.map(q => q[0]), ys = p.map(q => q[1]), pad = 4;
+      if (mx >= Math.min(...xs) - pad && mx <= Math.max(...xs) + pad && my >= Math.min(...ys) - pad && my <= Math.max(...ys) + pad) d = Math.min(...p.map(q => q[2]));
+    }
+    if (d < bd) { bd = d; best = it; }
+  }
+  return best;
+}
 function pick3(mx, my) {
   const tag = LABELS.hit(mx, my);
   if (tag) return { ...tag, tx: tag.x / 8, tz: tag.z / 8 };
@@ -845,9 +867,11 @@ function input() {
       if (g) { store.mouse = [g[0] * 8, g[1] * 8]; STAGE.showCoords(...store.mouse); }
       E3.ghostAt = E3.brushPos = g;
       if (!d) {
-        const it = here && store.tool === 'select' && !P.armed && !PA.drawing ? pick3(...p) : null;
+        const choice = here && P.armed && P.armed.kinds ? pickChoice(...p) : null;
+        const it = choice ? P.point(choice) : here && store.tool === 'select' && !P.armed && !PA.drawing ? pick3(...p) : null;
+        if (P.lit && !choice) P.point(null);
         LABELS.hover(it, ...p);
-        c.style.cursor = P.armed || PA.drawing || store.tool !== 'select' ? 'crosshair' : it ? 'pointer' : 'grab';
+        c.style.cursor = choice ? it.bad ? 'not-allowed' : 'pointer' : P.armed || PA.drawing || store.tool !== 'select' ? 'crosshair' : it ? 'pointer' : 'grab';
         return;
       }
       if (d.what === 'sculpt' && g) moveStroke(g[0], g[1], e.altKey);
@@ -889,7 +913,8 @@ function input() {
       STAGE.boxed(n);
     } else if (still && q.menu) {      // a right-click that did not turn the view
       if (!P.stop() && store.tool !== 'ai') openFor(e.clientX, e.clientY, store.tool === 'select' ? pick3(q.x0, q.y0) : null, q.g && [q.g[0] * 8, q.g[1] * 8]);
-    } else if (still && q.place) {
+    } else if (still && q.place && P.armed && P.armed.kinds) P.choose(pickChoice(q.x0, q.y0));
+    else if (still && q.place) {
       const g = inMap(q.g);
       if (g) P.placeAt(g[0] * 8, g[1] * 8);
     } else if (still && !q.button && store.tool === 'select') {

@@ -72,6 +72,7 @@ export function hover(it, x, y) {
   tip.style.display = it ? 'block' : 'none';
   if (!it) return;
   tip.textContent = it.lbl;
+  tip.classList.toggle('bad', !!it.bad);
   tip.style.left = x + 14 + 'px';
   tip.style.top = y + 16 + 'px';
 }

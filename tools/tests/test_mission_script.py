@@ -90,7 +90,7 @@ class WordsTest(unittest.TestCase):
         code = (f"import * as S from {json.dumps('file://' + os.path.join(ROOT, 'web/js/script.js'))};"
                 f"const m = {json.dumps(example())};"
                 "const text = h => h.replace(/<select.*?<\\/select>/g, s => (/selected>([^<]*)/.exec(s) || [])[1])"
-                ".replace(/<input[^>]*value=\"([^\"]*)\"[^>]*>/g, '$1').replace(/<[^>]*>/g, '').replace(/&#39;/g, \"'\");"
+                ".replace(/<button[^>]*class=\"ms-(more|out)\".*?<\\/button>/g, '').replace(/<input[^>]*value=\"([^\"]*)\"[^>]*>/g, '$1').replace(/<[^>]*>/g, '').replace(/&#39;/g, \"'\");"
                 "let near = \"Team 2's base\"; const say = () => { const d = S.describe(m, {units: {5: 'Farmer', 15: 'Lion'}, battle: true, mode: 1,"
                 " teams: 2, nearest: () => ({label: near, far: 0}),"
                 " weapon: k => (k === 3 ? 'Shotgun' : '')});"
@@ -120,9 +120,10 @@ class WordsTest(unittest.TestCase):
             "m.records.push(rule([[10, 10]], [c]), rule([[20, 10]], [c]), rule([[30, 10]], [c]), rule([], [c + 1]));"
             "near = 'house 1'; const out = [say().rules[3]]; m.records[m.records.length - 5].value = 4; out.push(say().rules[3]);"
             "m.records[m.records.length - 6].value = 2; out.push(say().rules[3]); console.log(JSON.stringify(out))")
-        self.assertIn("2 of the 3 houses are destroyed (counter 1)", d[0])
-        self.assertIn("only 3 are counted", d[1])
-        self.assertIn("counter 1 is 4 (changed by rules 1, 2 and 3)", d[2])
+        self.assertIn("2 of these houses are destroyed", d[0])
+        self.assertNotIn("counter", d[0])
+        self.assertIn("only 3 are in the list", d[1])
+        self.assertIn("counter 1 is 4 (changed by events 1, 2 and 3)", d[2])
 
     def test_time_limit_takes_its_clocks_along(self):
         d = self.run_js("S.setValue(m, 'timeLimit', 'time', '5:30');"
@@ -168,11 +169,11 @@ class TemplatesTest(WordsTest):
 
     def test_goals_end_the_battle_when_they_say(self):
         d = self.run_js(ENGINE + """
-          const P = [{x: 40, z: 80}, {x: 80, z: 80}], o = P.map(p => S.toObject(p.x, p.z).join()), G = E.GOALS;
+          const P = [{x: 40, z: 80}], O = [[10, 108], [20, 108]], o = O.map(p => p.join()), G = E.GOALS;
           console.log(JSON.stringify([
-            play(made(G.destroy, P, true), 100, t => ({broken: t < 10 ? [] : t < 50 ? [o[0]] : o})),
-            play(made(G.destroy, P, true), 100, t => ({broken: [o[0]]})),
-            play(made(G.protect, [P[0]], true), 100, t => ({broken: t < 10 ? [] : [o[0]]})),
+            play(made(G.destroy, O, true), 100, t => ({broken: t < 10 ? [] : t < 50 ? [o[0]] : o})),
+            play(made(G.destroy, O, true), 100, t => ({broken: [o[0]]})),
+            play(made(G.protect, [O[0]], true), 100, t => ({broken: t < 10 ? [] : [o[0]]})),
             play(made(G.survive, [], false), 9000, t => ({})),
             play(made(G.hold, [P[0]], true), 9000, t => ({owner: t < 1000 ? 2 : 1})),
             play(made(G.hold, [P[0]], true), 9000, t => ({owner: (t / 1000 | 0) % 4})),
@@ -184,21 +185,45 @@ class TemplatesTest(WordsTest):
     def test_every_template_is_accepted_and_can_be_taken_out(self):
         d = self.run_js(ENGINE + """
           const all = {...E.GOALS, ...E.ZONES}, out = {};
-          for (const w in E.WHEN) for (const t in E.THEN) all[w + ' ' + t] = E.ruleFrom(w, t);
+          const when = {one: {when: 'destroyed', objects: [[10, 10]]}, some: {when: 'destroyed', objects: [[10, 10], [20, 10], [30, 10]], need: 2},
+            enters: {when: 'enters', zone: {x: 40, z: 80}}, time: {when: 'time', time: 60000}};
+          const then = {crate: {then: 'crate', at: {x: 80, z: 80}, kind: 0}, zone: {then: 'zone', crates: [5, 6]}, units: {then: 'units', at: {x: 80, z: 80}, unit: 35, count: 2}};
+          for (const w in when) for (const t in then) all[w + ' ' + t] = {places: [], make: x => E.addEvent(x, {...when[w], ...then[t]})};
           for (const [name, t] of Object.entries(all)) {
             const x = JSON.parse(JSON.stringify(m)), n = x.records.length;
-            t.make(x, [{x: 40, z: 80}, {x: 80, z: 80}].slice(0, t.places.length), {battle: true, teams: 4, unit: 35, kind: 0});
+            t.make(x, t.places.map((p, k) => (p.object ? [10 + k, 20] : {x: 40, z: 80})), {battle: true, teams: 4});
             const back = JSON.parse(JSON.stringify(x));
             for (let i; (i = back.records.findIndex((r, k) => k >= n && (r.conds || r.mode === 2 || r.mode === 3))) >= 0;)
-              (back.records[i].t === 3 ? E.removeZone : E.removeRecord)(back, i);
+              (back.records[i].t === 3 ? E.removeZone : E.removeWhole)(back, i);
             out[name] = [x, back];
           }
           console.log(JSON.stringify(out))""")
-        self.assertEqual(len(d), 18)
+        self.assertEqual(len(d), 21)
         for name, (added, back) in d.items():
             with self.subTest(name):
                 tb_mission.from_model(added, EMPTY)
                 self.assertEqual(back, example())
+
+    def test_an_event_counts_its_objects(self):
+        d = self.run_js(ENGINE + """
+          const o = [[10, 10], [20, 10], [30, 10]], keys = o.map(p => p.join()), out = [];
+          const event = x => x.records.findIndex(r => r.crates && r.crates.length), told = x => { m.records = x.records; m.start = []; near = 'house 1';
+            const e = say().rules[x.records.filter(r => r.t === 1).findIndex(r => r.crates.length)]; return e.split(' > ')[0]; };
+          // what fires it: a mark of its own that the test's engine can see, an ending on the same count
+          const fires = (x, broken) => { const y = JSON.parse(JSON.stringify(x)), r = y.records[event(y)];
+            y.records.push({t: 5, conds: r.conds, teams: [0]}); return !!play(y, 10, () => ({broken})); };
+          const x = blank(); E.addEvent(x, {when: 'destroyed', objects: o, need: 2, then: 'crate', at: {x: 80, z: 80}, kind: 0});
+          out.push(told(x), fires(x, keys.slice(0, 1)), fires(x, keys.slice(1)), fires(x, keys));      // three at the same instant too
+          const a = x.records.findIndex(r => r.t === 3); const c = x.records.filter(r => r.t === 3).indexOf(x.records[a]);
+          E.takeFromCount(x, c, 0); out.push(told(x), fires(x, keys.slice(1)));
+          E.addToCount(x, c, [40, 10]); out.push(told(x), fires(x, keys.slice(1)));
+          const y = blank(); E.addEvent(y, {when: 'destroyed', objects: [o[0]], then: 'crate', at: {x: 80, z: 80}, kind: 0});
+          out.push(told(y)); E.addToRule(y, event(y), o[1]); out.push(told(y), fires(y, keys.slice(0, 1)), fires(y, keys.slice(0, 2)));
+          E.removeWhole(y, event(y)); out.push(y.records.length); console.log(JSON.stringify(out))""")
+        self.assertEqual(d, ["2 of these houses are destroyedhouse 1house 1house 1", False, True, True,
+                             "all 2 of these houses are destroyedhouse 1house 1", True,
+                             "all 3 of these houses are destroyedhouse 1house 1house 1", False,
+                             "house 1 is destroyed", "all 2 of these houses are destroyedhouse 1house 1", False, True, 0])
 
     def test_removing_renumbers_and_copying_keeps_its_own_values(self):
         d = self.run_js(ENGINE + """

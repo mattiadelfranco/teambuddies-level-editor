@@ -245,22 +245,22 @@ function picture(it, on) {
 }
 
 function drawMarkers() {
-  const sel = store.sel;
+  const sel = store.sel, on = it => isSelected(it) || P.isLit(it);
   const list = shown();
   // footprints first (pads 4x4 tiles, zones 8x8)
   for (const it of list) {
     if (it.k === 's0') {
-      ctx.fillStyle = it.col + '55'; ctx.strokeStyle = isSelected(it) ? '#fff' : it.col;
-      ctx.lineWidth = (isSelected(it) ? 3 : 1.5) * px;
+      ctx.fillStyle = it.col + '55'; ctx.strokeStyle = on(it) ? '#fff' : it.col;
+      ctx.lineWidth = (on(it) ? 3 : 1.5) * px;
       // the pad's one-tile square around its centre, as the game has it (items: s0)
       ctx.fillRect(it.x - 4, it.z - 4, 8, 8); ctx.strokeRect(it.x - 4, it.z - 4, 8, 8);
     } else if (it.k === 'cz') {
-      ctx.fillStyle = `rgba(255,159,26,${isSelected(it) ? 0.3 : 0.12})`; ctx.strokeStyle = isSelected(it) ? '#fff' : 'rgba(255,159,26,0.9)';
-      ctx.lineWidth = (isSelected(it) ? 3 : 1.5) * px;
+      ctx.fillStyle = `rgba(255,159,26,${on(it) ? 0.3 : 0.12})`; ctx.strokeStyle = on(it) ? '#fff' : 'rgba(255,159,26,0.9)';
+      ctx.lineWidth = (on(it) ? 3 : 1.5) * px;
       ctx.fillRect(it.x - 32, it.z - 32, 64, 64); ctx.strokeRect(it.x - 32, it.z - 32, 64, 64);
     } else if (it.k === 'sw') {
-      ctx.fillStyle = it.col + '66'; ctx.strokeStyle = isSelected(it) ? '#fff' : it.col;
-      ctx.lineWidth = (isSelected(it) ? 3 : 1.5) * px;
+      ctx.fillStyle = it.col + '66'; ctx.strokeStyle = on(it) ? '#fff' : it.col;
+      ctx.lineWidth = (on(it) ? 3 : 1.5) * px;
       ctx.fillRect(it.x - it.w / 2, it.z - it.h / 2, it.w, it.h); ctx.strokeRect(it.x - it.w / 2, it.z - it.h / 2, it.w, it.h);
     } else if (it.k === 'tp') {
       // teleport zone: its rect, plus an arrow to the paired destination
@@ -304,8 +304,8 @@ function drawMarkers() {
     }
   }
   for (const it of list) {
-    if (it.k === 'in' && !store.view.layers.obj) continue;
-    const isSel = isSelected(it);
+    if (it.k === 'in' && !store.view.layers.obj && !P.choosing('in')) continue;
+    const isSel = on(it);
     if (it.k === 'in' && picture(it, isSel)) continue;
     ctx.strokeStyle = isSel ? '#fff' : '#000';
     ctx.lineWidth = (isSel ? 2.5 : 1) * px;
@@ -319,6 +319,16 @@ function drawMarkers() {
   }
 }
 
+// the thing to choose (placing.js) at this place: an object by its picture, a crate zone by its square
+function pickChoice(wx, wz) {
+  let best = null, bd = Infinity;
+  for (const it of shown(true)) {
+    if (!P.armed.kinds.includes(it.k)) continue;
+    const d = Math.hypot(it.x - wx, it.z - wz), over = it.k === 'cz' ? Math.abs(it.x - wx) <= 32 && Math.abs(it.z - wz) <= 32 : d < Math.max(14 * px, 9);
+    if (over && d < bd) { bd = d; best = it; }
+  }
+  return best;
+}
 function pick(wx, wz) {
   let best = null, bd = 14 * px;
   for (const it of shown()) {
@@ -423,9 +433,11 @@ export function init2d(canvas) {
     }
     if (strokeActive()) moveStroke(wx / 8, wz / 8, e.altKey);
     else if (!drag) {
-      const it = here && store.tool === 'select' && !P.armed ? under(e, w) : null;
+      const choice = here && P.armed && P.armed.kinds ? pickChoice(...w) : null;
+      const it = choice ? P.point(choice) : here && store.tool === 'select' && !P.armed ? under(e, w) : null;
+      if (P.lit && !choice) P.point(null);
       LABELS.hover(it, ...local(e));
-      cv.style.cursor = P.armed ? 'crosshair' : it ? 'pointer' : store.tool === 'select' && !PA.drawing ? 'grab' : 'crosshair';
+      cv.style.cursor = choice ? it.bad ? 'not-allowed' : 'pointer' : P.armed ? 'crosshair' : it ? 'pointer' : store.tool === 'select' && !PA.drawing ? 'grab' : 'crosshair';
       if (!P.armed && store.tool === 'select') return;
     } else if (drag.pan) {
       const v = store.view, m = matrix(), k = devicePixelRatio;
@@ -459,7 +471,7 @@ export function init2d(canvas) {
       STAGE.boxed(n);
     } else if (!d.moved && d.button === 2) {
       if (!P.stop() && store.tool !== 'ai') openFor(e.clientX, e.clientY, store.tool === 'select' ? under(e, d.w) : null, d.w);
-    } else if (!d.moved && d.place) P.placeAt(...d.w);
+    } else if (!d.moved && d.place) { if (P.armed && P.armed.kinds) P.choose(pickChoice(...d.w)); else P.placeAt(...d.w); }
     else if (!d.moved && !d.button && store.tool === 'select') STAGE.clickGround(...d.w);
     draw();
   });

@@ -852,8 +852,20 @@ off, 6 paint them in the zone's team colour, 7 bring in props. A rule runs once,
 ready again; one of mode 4 starts as already run, except in Domination and in mission 29. With other modes than 4-6 the
 listed objects, and always the listed props, must be **destroyed** first.
 
-A rule takes the object **nearest** its place, however far (ENG `800ABD20`), so moving or deleting an object in the
-editor can change a rule. Type 11 wants the object **at** its place; the code does not check that there is one.
+A rule takes the object of the PND **nearest** its place when the battle starts, however far, and keeps to that one (ENG
+`800ABD20`). The distance is in three dimensions, from the ground's height at the place to the object's own; flag poles
+(`BASE_FLAG`) are passed over, and so is what is not in the PND (turrets, vehicles, units). Tried in a Death Match on the
+European disc: with a house moved 10 tiles in the PND alone, breaking it did nothing for its rule, and breaking the tree now
+nearest did. Type 11 wants the object **at** its place; the code does not check that there is one.
+
+So the editor has the person choose an object and writes a place where the game finds that one (`web/js/follow.js`); when it is
+moved, the places of the rules about it go with it, in the scripts of every battle of the map, and so do those of the
+crate zones. Of a rule whose place is more than 3 tiles from any object, it says so and changes nothing.
+
+"When 2 of these 4 houses are destroyed" takes several records: a sensor with nothing listed (a counter), a rule for each
+house that adds 1 to it, and the rule or ending that tests it. The editor shows those as one event (`counted` in
+`web/js/script.js`), as long as nothing else changes the counter; one it makes tests "more than 1", so that two houses
+that break in the same instant are not missed.
 
 In a Death Match and in Domination the teams get the bases in an order drawn for each battle (ENG `80071078`), so a
 place says nothing about whose base it is.

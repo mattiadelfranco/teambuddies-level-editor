@@ -196,7 +196,7 @@ export function initUI() {
   STAGE.onSwitch(() => go('crates'));
   CARD.onOpenRule(n => {
     go('rules');
-    const at = [...$('lv-msrec').querySelectorAll('.ms-n')].find(x => +x.textContent === n + 1);
+    const at = $('lv-msrec').querySelector(`[data-rule="${n}"]`);
     if (at) { at.parentElement.scrollIntoView({ block: 'center' }); at.parentElement.classList.add('flash'); }
   });
 

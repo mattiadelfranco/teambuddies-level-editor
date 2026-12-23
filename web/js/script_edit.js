@@ -1,7 +1,7 @@
 // Goals and rules added to, copied in and taken out of a mission script (store.script()'s model). A record names
 // another by its place among the records of its own type (docs/FORMATS.md, "Mission script"), so new ones go at the
 // end and taking one out renumbers what names the later ones. No page here: ui.js asks for the places on the map.
-import { ofType, isAction, toObject, toCell, toZone } from './script.js';
+import { counted, ofType, isAction, toObject, toCell, toZone, wanted } from './script.js';
 
 const EMPTY_RULE = () => ({
   t: 1, mode: -1, ownerPoints: 0, otherPoints: 0, unread: [0, 0], zones: [], unitsRandom: [], unitsAt: [], conds: [],
@@ -100,6 +100,42 @@ export function removeRecord(m, ri) {
   if (broken >= 0) throw new Error('another rule gives points for the zone that this one watches: remove that one first');
 }
 
+// what the page shows as one goal or event: with it go the rules that count its objects, when nothing else reads the count
+export function removeWhole(m, ri) {
+  const alone = Object.values(counted(m)).filter(g => g.whole && g.readers.length === 1 && g.readers[0] === ri).flatMap(g => g.objs.map(o => m.records[o.ri]));
+  removeRecord(m, ri);
+  for (const r of alone) removeRecord(m, m.records.indexOf(r));
+}
+
+// ---- the objects of an event: "when 2 of these 4 are destroyed" (script.js counted) ----
+// a place is one of the script's, [x, z]. The tests that wait for all of them go on waiting for all; none waits for more
+// than there are
+function recount(m, a, change) {
+  const readers = ofType(m, 4).map(x => x.r).filter(r => !isAction(r.op) && r.a === a && wanted(r) !== null), was = counted(m)[a].objs.length;
+  change();
+  const now = counted(m)[a].objs.length;
+  for (const r of readers) if (wanted(r) === was || wanted(r) > now) r.value += now - wanted(r);
+  if (m.hudSensor === a) m.hudTotal = now;
+}
+function addCounted(m, a, place) {
+  const plus = ofType(m, 4).findIndex(({ r }) => r.a === a && r.op === 4 && r.value === 1);
+  rule(m, { objs: [place], conds: [plus >= 0 ? plus : cond(m, a, 4, 1)] });
+}
+export const addToCount = (m, a, place) => recount(m, a, () => addCounted(m, a, place));
+export function takeFromCount(m, a, k) {
+  const { objs } = counted(m)[a];
+  if (objs.length < 2) throw new Error('an event needs an object: delete the event, or choose another object');
+  recount(m, a, () => removeRecord(m, objs[k].ri));
+}
+// an event about one object gets a second: from then on it counts them, and waits for both
+export function addToRule(m, ri, place) {
+  const r = m.records[ri], c = counter(m), [first] = r.objs;
+  r.objs = [];
+  r.conds.push(cond(m, c, 2, 1));
+  addCounted(m, c, first);
+  addCounted(m, c, place);
+}
+
 // a zone that hurts or freezes, which no rule or goal uses
 export function removeZone(m, ri) {
   const s = ofType(m, 3).findIndex(x => x.ri === ri);
@@ -129,7 +165,7 @@ export function copyRecord(m, ri) {
 
 // ---- templates ----
 // {label, places: what to click on the map, in order ({say, object: an object of the map, many: until "Done"}),
-//  make(m, places, ctx)}; a place is {x, z} in the 2D view's world. ctx: {battle, teams, unit: a unit type}
+//  make(m, places, ctx)}; a place is {x, z} in the 2D view's world, or [x, z] of the script for an object. ctx: {battle, teams}
 const OBJECT = { say: 'the object to destroy', object: true };
 const winners = ctx => [...Array(ctx.battle ? Math.min(4, Math.max(2, ctx.teams)) : 1).keys()];
 
@@ -151,7 +187,7 @@ export const GOALS = {
     label: 'Win: destroy objects', places: [{ ...OBJECT, say: 'an object to destroy', many: true }],
     make(m, places) {
       const c = counter(m), plus = cond(m, c, 4, 1);
-      for (const p of places) rule(m, { objs: [toObject(p.x, p.z)], conds: [plus] });
+      for (const p of places) rule(m, { objs: [p], conds: [plus] });
       ending(m, { conds: [cond(m, c, 0, places.length)] });
       if (m.hudSensor < 0) { m.hudSensor = c; m.hudTotal = places.length; }
     },
@@ -160,7 +196,7 @@ export const GOALS = {
     label: 'Lose: an object is destroyed', places: [{ ...OBJECT, say: 'the object to protect' }],
     make(m, [p]) {
       const c = counter(m);
-      rule(m, { objs: [toObject(p.x, p.z)], conds: [cond(m, c, 4, 1)] });
+      rule(m, { objs: [p], conds: [cond(m, c, 4, 1)] });
       ending(m, { t: 6, conds: [cond(m, c, 0, 1)] });
     },
   },
@@ -199,44 +235,29 @@ export const GOALS = {
   },
 };
 
-export const WHEN = {
-  destroyed: { label: 'an object is destroyed', places: [OBJECT], make: (m, [p], r) => { r.objs = [toObject(p.x, p.z)]; } },
-  enters: {
-    label: 'somebody enters a zone', places: [{ say: 'the zone to enter' }],
-    make: (m, [p], r) => { r.conds.push(cond(m, zoneAt(m, 1, p), 2, 0)); },
-  },
-  time: { label: 'a time has passed', places: [], make: (m, _, r) => { r.conds.push(cond(m, battleClock(m), 0, 60000)); } },
-};
-export const THEN = {
-  crate: {
-    label: 'drop a weapon crate', places: [{ say: 'where the crate falls' }],
-    make: (m, [p], r, ctx) => { r.crates = [[...toCell(p.x, p.z), 0, ctx.kind]]; },
-  },
-  units: {
-    label: 'send in units', places: [{ say: 'where the units arrive' }], units: true,
-    make: (m, [p], r, ctx) => { r.mode = 2; r.unitsAt = [[ctx.unit, 1, ...toObject(p.x, p.z)]]; },
-  },
-  crates: {
-    label: 'start a crate zone', places: [{ say: 'the crate zone that starts then' }],
-    make: (m, [p], r) => { r.mode = 0; r.zones = [toCell(p.x, p.z)]; },
-  },
-};
 export const ZONES = {
   hurts: { label: 'A zone that hurts', places: [{ say: 'the zone that hurts' }], make: (m, [p]) => zoneAt(m, 2, p, { strength: -5 }) },
   heals: { label: 'A zone that heals', places: [{ say: 'the zone that heals' }], make: (m, [p]) => zoneAt(m, 2, p, { strength: 5 }) },
   freezes: { label: 'A zone that freezes', places: [{ say: 'the zone that freezes' }], make: (m, [p]) => zoneAt(m, 3, p, { strength: -80 }) },
 };
-export function ruleFrom(when, then) {
-  const n = WHEN[when].places.length;
-  return {
-    places: [...WHEN[when].places, ...THEN[then].places],
-    make(m, places, ctx) {
-      const r = EMPTY_RULE();
-      WHEN[when].make(m, places.slice(0, n), r, ctx);
-      THEN[then].make(m, places.slice(n), r, ctx);
-      add(m, r);
-    },
-  };
+
+// ---- a new event, from what the page's steps asked (eventguide.js) ----
+// {when: 'destroyed', objects: [[x, z] of the script], need: how many of them | 'enters', zone: {x, z} | 'time', time: ms,
+//  then: 'crate', at: {x, z}, kind: what is in it | 'zone', crates: [x, z] of the crate zone, for the script | 'units', at, unit, count}
+export function addEvent(m, e) {
+  const r = EMPTY_RULE();
+  if (e.when === 'destroyed' && e.objects.length === 1) r.objs = [e.objects[0]];
+  if (e.when === 'destroyed' && e.objects.length > 1) {
+    const c = counter(m);
+    for (const p of e.objects) addCounted(m, c, p);
+    r.conds.push(cond(m, c, 2, e.need - 1));      // "more than": two that break at the same instant are not missed
+  }
+  if (e.when === 'enters') r.conds.push(cond(m, zoneAt(m, 1, e.zone), 2, 0));
+  if (e.when === 'time') r.conds.push(cond(m, battleClock(m), 0, e.time === m.timeLimit ? e.time - 1 : e.time));
+  if (e.then === 'crate') r.crates = [[...toCell(e.at.x, e.at.z), 0, e.kind]];
+  if (e.then === 'zone') { r.mode = 0; r.zones = [e.crates]; }
+  if (e.then === 'units') { r.mode = 2; r.unitsAt = [[e.unit, e.count, ...toObject(e.at.x, e.at.z)]]; }
+  add(m, r);
 }
 
 // The types a rule can send in: a new unit joins the group of the level's placed units of its type (GAME 800eeb08,

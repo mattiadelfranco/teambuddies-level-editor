@@ -1,53 +1,37 @@
-// The rules of a battle on this map, in the Rules section: its goals and special events in words (script.js), and new
-// ones made from templates (script_edit.js). In a story mission the alliances too.
+// The rules of a battle on this map, in the Rules section: its goals and special events in words (script.js), new goals
+// from templates (script_edit.js) and new events a step at a time (eventguide.js). In a story mission the alliances too.
 import { store } from './store.js';
 import * as It from './items.js';
 import * as P from './placing.js';
 import * as MS from './script.js';
 import * as SE from './script_edit.js';
+import * as GUIDE from './eventguide.js';
+import * as ZC from './zonecard.js';
+import { basesDealt, chooseObject, chooseZone, objectAt, zoneOf } from './ruleobjects.js';
+import { catalogPicture } from './catalog.js';
 import { chooseHidden, hiddenPicture } from './hiddenpicker.js';
 import { setSpots } from './spots.js';
 import { count as teamCount } from './teams.js';
-import { isTeamHouse, unitName } from './names.js';
+import { unitName } from './names.js';
 
 const $ = id => document.getElementById(id);
 
 // ---- mission script: alliances, then the rules in words (script.js) ----
 let rawOpen = false, restOpen = false;
 
-// the object the engine takes for a place of the script: the nearest one, however far (ENG 800abd20)
-function nearestObject(x, z) {
-  let best = null, bd = Infinity;
-  for (const it of It.items()) {
-    if (it.k !== 'in') continue;
-    const d = Math.hypot(it.x - x, it.z - z);
-    if (d < bd) { bd = d; best = it; }
-  }
-  if (!best) return null;
-  let label = 'the ' + best.lbl.charAt(0).toLowerCase() + best.lbl.slice(1);
-  if (isTeamHouse(best.raw)) {
-    const o = It.owner(best);
-    label = !o || o.base.i !== best.i ? 'a house without a team' : basesDealt() ? 'house ' + (o.team + 1) : `Team ${o.team + 1}'s house`;
-  }
-  return { label, at: { x: best.x, z: best.z }, far: bd > 24 ? Math.round(bd / 8) : 0 };
-}
-
-// a Death Match and Domination deal the bases out anew at each battle (ENG 80071078), unless the map has them "As
-// numbered" (Teams): there a base has only a number
-const basesDealt = () => !!store.msn && (store.msn.mode === 1 || store.msn.mode === 3) && store.ed.teams.starts !== 'fixed';
-
 // what the rules say, in words; plain: only to be read
-export function words(plain) {
+export function words(plain, script = store.script()) {
   const msn = store.msn;
-  return MS.describe(store.script(), {
+  return MS.describe(script, {
     plain, units: store.cat.s6Names.map(unitName), battle: msn.mode >= 1 && msn.mode <= 4, mode: msn.mode, mission: store.mission(),
-    teams: teamCount(), nearest: nearestObject, send: unitsToSend(), weapon: k => (It.hiddenWeapon(k) || '').replace(/^What/, 'what'),
+    teams: teamCount(), nearest: (x, z) => objectAt(MS.toObject(x, z)), zone: zoneOf, send: unitsToSend(), weapon: k => (It.hiddenWeapon(k) || '').replace(/^What/, 'what'),
   });
 }
 
 export function render() {
   const A = $('lv-almx'), R = $('lv-msrec'), B = $('lv-msbattle');
-  setSpots(null);
+  GUIDE.check(scriptKey());
+  setSpots(GUIDE.spots());
   if (asking && asking.script !== scriptKey()) P.stop();     // another level or battle: its places mean nothing here
   if (!store.msn || !store.msn.model) {
     A.innerHTML = R.innerHTML = B.innerHTML = '';
@@ -69,18 +53,24 @@ export function render() {
   const tools = (ri, copy = true) => `<span class="ms-tools">${copy ? `<button data-copy="${ri}" title="Copy" aria-label="Copy">⧉</button>` : ''}`
     + `<button data-remove="${ri}" title="Delete" aria-label="Delete">✕</button></span>`;
   const goals = d.goals.map(g => card(`${tools(g.ri)}<b class="ms-${g.kind}">${g.title}</b>${g.when.length ? ' when ' + g.when.join(' and ') : ''}${note(g.notes)}`));
-  const rules = d.rules.map(r => card(`${tools(r.ri)}<span class="ms-n">${r.n + 1}</span> <b class="ms-when">${r.when.length ? 'When' : 'At once'}</b> ${r.when.join(' and ')}`
-    + `<br><b class="ms-when">Then</b> ${r.then.join(', ') || 'nothing'}${note(r.notes)}`));
+  const rules = d.rules.filter(r => !r.part).map(r => card(`${tools(r.ri)}<span class="ms-n" data-rule="${r.n}">${r.no}</span> <b class="ms-when">${r.when.length ? 'When' : 'At once'}</b> ${r.when.join(' and ')}`
+    + `${r.when.some(w => w.includes('ms-objs')) ? '' : '<br>'}<b class="ms-when">Then</b> ${r.then.join(', ') || 'nothing'}${note(r.notes)}`));
   const dealt = basesDealt()
     ? '<div class="hint">In this type of battle the game draws who starts where each time: house 1 is not always Team 1\'s. Teams, Who starts where, changes it.</div>' : '';
   const box = (title, note, html) => `<div class="box"><h3>${title}</h3>${note ? `<p class="hint">${note}</p>` : ''}${html}</div>`;
   const zones = d.effects.map(x => card(tools(x.ri, false) + x.text)).join('');
   R.innerHTML = box('Goals', goals.length ? '' : 'None added: the usual ones of this battle count.', dealt + goals.join('') + addGoal())
-    + box('Special events', rules.length ? '' : 'None. For example: when something is destroyed, crates start to fall.', rules.join('') + addRule())
+    + box('Special events', rules.length || GUIDE.open() ? '' : 'None. For example: when a house is destroyed, a black crate falls.', rules.join('') + (GUIDE.open() ? GUIDE.html() : '<button type="button" class="add" data-new-event>+ New event</button>'))
     + box('Zones that hurt or freeze', '', zones + addZone())
     + `<details${restOpen ? ' open' : ''} id="ms-rest"><summary>Time limit and everything else</summary>${d.setup.map(x => card(x)).join('')}
       <details id="lv-msraw"${rawOpen ? ' open' : ''}><summary>For experts: every number of the file (${m.records.length} records)</summary><div></div></details></details>`;
-  R.querySelectorAll('.ms-weapon').forEach(b => b.prepend(hiddenPicture(weaponAt(b))));
+  R.querySelectorAll('.ms-weapon[data-weapon]').forEach(b => b.prepend(hiddenPicture(weaponAt(b))));
+  R.querySelectorAll('[data-pic]').forEach(b => {
+    const im = Object.assign(new Image(), { alt: '', className: 'ms-pic' });
+    b.prepend(im);
+    catalogPicture('in', +b.dataset.pic).then(u => { if (u) im.src = u; else im.remove(); }).catch(() => im.remove());
+  });
+  GUIDE.wire(R);
   $('ms-rest').ontoggle = e => { if (e.target.id === 'ms-rest') restOpen = e.target.open; };
   const raw = $('lv-msraw');
   const fill = () => { raw.querySelector('div').innerHTML = rawOpen ? rawRecords(m) : ''; };
@@ -89,13 +79,13 @@ export function render() {
 }
 
 // ---- goals and rules from templates (script_edit.js) ----
-const chosen = { goal: 'destroy', when: 'destroyed', then: 'crate', zone: 'hurts', unit: null };
+const chosen = { goal: 'destroy', zone: 'hurts' };
 let asking = null;      // a template waiting for its places: {script, text, done: for a list of places, its "Done"}
 const scriptKey = () => store.entry + '/' + (store.msn && store.msn.mode);
 const unitsToSend = () => SE.unitsToSend(store.msn.mode, store.ed.s6.records.map(r => r[0]));
 
-const choices = (key, list, off = () => false) => `<select data-add="${key}">` + Object.entries(list).map(([k, v]) =>
-  `<option value="${k}"${String(chosen[key]) === k ? ' selected' : ''}${off(v) ? ' disabled' : ''}>${v.label}</option>`).join('') + '</select>';
+const choices = (key, list) => `<select data-add="${key}">` + Object.entries(list).map(([k, v]) =>
+  `<option value="${k}"${chosen[key] === k ? ' selected' : ''}>${v.label}</option>`).join('') + '</select>';
 function addRow(kind, html) {
   if (!asking) return `<div class="ms-add">${html} <button type="button" class="pill" data-make="${kind}">Add</button></div>`;
   if (asking.kind !== kind) return '';
@@ -103,24 +93,50 @@ function addRow(kind, html) {
 }
 const addGoal = () => addRow('goal', choices('goal', SE.GOALS));
 const addZone = () => addRow('zone', choices('zone', SE.ZONES));
-function addRule() {
-  const units = unitsToSend();
-  if (!units.length && chosen.then === 'units') chosen.then = 'crate';
-  if (!units.includes(chosen.unit)) chosen.unit = units[0];
-  const names = Object.fromEntries(units.map(u => [u, { label: unitName(store.cat.s6Names[u]) || 'unit ' + u }]));
-  return addRow('rule', `When ${choices('when', SE.WHEN)} then ${choices('then', SE.THEN, t => t.units && !units.length)}`
-    + (chosen.then === 'units' ? choices('unit', names) : ''))
-    + (units.length || asking ? '' : '<div class="hint">Sending in units works only in missions and Capture, with a unit of that type already placed on the map: elsewhere they would join Team 1.</div>');
+
+// "New event": the steps are eventguide.js's
+function newEvent() {
+  P.stop();
+  GUIDE.start({ key: scriptKey, render, units: unitsToSend, add: addEvent, words: (e, whole) => {
+    const m = JSON.parse(JSON.stringify(store.script()));
+    try { SE.addEvent(m, whole ? e : { ...e, then: 'crate', at: { x: 0, z: 0 } }); } catch (x) { return '⚠ ' + x.message; }
+    const r = words(true, m).rules.pop();
+    return `<b class="ms-when">When</b> ${r.when.join(' and ')}${whole ? `<br><b class="ms-when">then</b> ${r.then.join(', ')}` : '…'}`;
+  } });
+  $('lv-msrec').querySelector('.ev').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+const FOR_A_WHILE = 10 * 60 * ZC.TICKS;
+function addEvent(e) {
+  store.beginGesture();      // one step to undo
+  const n = store.script().records.length;
+  changeScript(m => SE.addEvent(m, e));
+  let more = '';
+  if (e.then === 'zone' && store.script().records.length > n) {
+    // a zone that a rule starts needs a time to stop at, or nothing falls (docs/FORMATS.md, "Crate zones")
+    const row = store.ed.zcfg[e.zoneAt] || ZC.GAME_DEFAULT;
+    if ([0, 1].some(k => ZC.isOn(row, k) && row[4 + k] < 0)) {
+      store.apply(({ ed }) => {
+        for (let i = 0; i <= e.zoneAt; i++) if (!ed.zcfg[i]) ed.zcfg[i] = ZC.GAME_DEFAULT.slice();
+        for (const k of [0, 1]) if (ed.zcfg[e.zoneAt][4 + k] < 0) ed.zcfg[e.zoneAt][4 + k] = FOR_A_WHILE;
+        ed.zcfgTouched = true;
+      });
+      more = ' Its crates stop 10 minutes after they start: the zone\'s card, on the map, changes it.';
+    }
+  }
+  store.endGesture();
+  if (store.script().records.length === n) return;
+  store.say('The event is added.' + more, 'undo');
+  const all = $('lv-msrec').querySelectorAll('[data-rule]'), at = all[all.length - 1];
+  if (at) { at.parentElement.scrollIntoView({ block: 'center' }); at.parentElement.classList.add('flash'); }
 }
 
 // asks for a template's places one by one, then adds it to the script as one step to undo
 function addTemplate(kind) {
-  const t = kind === 'goal' ? SE.GOALS[chosen.goal] : kind === 'zone' ? SE.ZONES[chosen.zone] : SE.ruleFrom(chosen.when, chosen.then);
+  const t = kind === 'goal' ? SE.GOALS[chosen.goal] : SE.ZONES[chosen.zone];
   const places = [], script = scriptKey();
   const finish = () => {
     asking = null;
-    changeScript(m => t.make(m, places, { battle: store.msn.mode >= 1 && store.msn.mode <= 4, teams: teamCount(), unit: chosen.unit,
-      kind: It.hiddenWeapon(0) ? 0 : 2 }));      // the map's own weapon; without one, what 1 crate builds
+    changeScript(m => t.make(m, places, { battle: store.msn.mode >= 1 && store.msn.mode <= 4, teams: teamCount() }));
   };
   const cancel = () => { asking = null; render(); };
   const next = () => {
@@ -129,16 +145,9 @@ function addTemplate(kind) {
     asking = { kind, script, text: step.say + (step.many ? ` (${places.length} so far)` : ''),
       done: step.many && places.length ? () => { P.finish(); finish(); } : null };
     render();
-    const say = step.say.charAt(0).toUpperCase() + step.say.slice(1);
-    P.arm({ label: say, how: 'Click it on the map.', once: true, stopped: cancel, ghost: [{ dx: 0, dz: 0, square: step.object ? 0.6 : 2, col: '#ffc061' }], put: (wx, wz) => {
-      const near = step.object && nearestObject(wx, wz);
-      if (step.object && (!near || near.far)) store.say('Nothing there. Click on an object.');
-      else if (near && places.some(p => p.x === near.at.x && p.z === near.at.z)) store.say(near.label + ' is already chosen.');
-      else {
-        places.push(near ? near.at : { x: wx, z: wz });
-      }
-      next();
-    } });
+    const say = step.say.charAt(0).toUpperCase() + step.say.slice(1), put = p => { places.push(p); next(); };
+    if (step.object) chooseObject({ label: say, stopped: cancel, had: () => places, put });
+    else P.arm({ label: say, how: 'Click it on the map.', once: true, stopped: cancel, ghost: [{ dx: 0, dz: 0, square: 2, col: '#ffc061' }], put: (x, z) => put({ x, z }) });
   };
   next();
 }
@@ -200,6 +209,19 @@ async function pickWeapon(b) {
   if (again) again.focus();
 }
 
+// another object, or crate zone, for a place of the script
+function chooseAgain(path) {
+  const [, ri, list, k] = path.split('.'), rule = store.script().records[ri], put = place => store.editScript('model', m => MS.setAt(m, path, place));
+  if (list === 'zones') { chooseZone({ label: 'Another crate zone', put }); return; }
+  const whole = Object.values(MS.counted(store.script())).find(g => g.objs.some(o => o.ri === +ri));      // not one its event has already
+  chooseObject({ label: 'Another object', put, had: () => (whole ? whole.objs.map(o => o.at) : rule[list]) });
+}
+// one more object for an event: to: 'counter:its number' or 'rule:its record', one that is about a single object
+function chooseMore(to) {
+  const [what, n] = to.split(':'), had = () => (what === 'rule' ? store.script().records[n].objs : MS.counted(store.script())[n].objs.map(o => o.at));
+  chooseObject({ label: 'One more object', had, put: place => changeScript(m => (what === 'rule' ? SE.addToRule : SE.addToCount)(m, +n, place)) });
+}
+
 // the script's fields and places: one set of listeners for whatever render() shows
 export function wire() {
   const R = $('lv-msrec');
@@ -212,15 +234,15 @@ export function wire() {
   });
   const show = e => {
     const s = e.target.closest && e.target.closest('.ms-spot');
-    setSpots(s ? JSON.parse(s.dataset.spot) : null);
+    setSpots(s ? JSON.parse(s.dataset.spot) : GUIDE.spots());
   };
   R.addEventListener('mouseover', show);
   R.addEventListener('focusin', show);
-  R.addEventListener('mouseleave', () => setSpots(null));
+  R.addEventListener('mouseleave', () => setSpots(GUIDE.spots()));
   R.addEventListener('change', e => {
     const { add } = e.target.dataset;
     if (!add) return;
-    chosen[add] = add === 'unit' ? +e.target.value : e.target.value;
+    chosen[add] = e.target.value;
     render();
   });
   R.addEventListener('click', e => {
@@ -228,9 +250,13 @@ export function wire() {
     if (b) {
       const { make, copy, remove } = b.dataset;
       if (b.dataset.weapon) pickWeapon(b);
+      else if ('newEvent' in b.dataset) newEvent();
+      else if (b.dataset.object) chooseAgain(b.dataset.object);
+      else if (b.dataset.more) chooseMore(b.dataset.more);
+      else if (b.dataset.out) { const [a, k] = b.dataset.out.split('.'); changeScript(m => SE.takeFromCount(m, +a, +k)); }
       else if (make) addTemplate(make);
       else if (copy) changeScript(m => SE.copyRecord(m, +copy));
-      else if (remove) changeScript(m => (m.records[remove].t === 3 ? SE.removeZone : SE.removeRecord)(m, +remove));
+      else if (remove) changeScript(m => (m.records[remove].t === 3 ? SE.removeZone : SE.removeWhole)(m, +remove));
       else if ('done' in b.dataset) asking.done();
       else if ('cancel' in b.dataset) P.stop();
       return;

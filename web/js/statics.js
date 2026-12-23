@@ -114,6 +114,7 @@ function dropsText(p) {
   return 'leaves ' + what + (p.chance < 4096 ? ` (${Math.round(p.chance / 40.96)}% of the time)` : '');
 }
 
+export const neverBreaks = i => !!store.cat.profiles[i] && !!(store.cat.profiles[i].flags & F_NO_DAMAGE);
 export function profileText(i) {
   const p = store.cat.profiles[i];
   if (!p) return 'not known';

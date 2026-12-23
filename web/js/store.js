@@ -2,6 +2,9 @@
 // store.apply(fn) so both views stay in sync (and undo can hook in later).
 import { api, b64i16, b64u8 } from './api.js';
 import * as TEAMS from './teams.js';
+import * as FOLLOW from './follow.js';
+import { heightAt } from './items.js';
+import { isFlagPole } from './names.js';
 
 function u8b64(a) {
   let s = '';
@@ -15,6 +18,10 @@ export const snapOdd = r => {
   const h = Math.round((tos16(r) / 256 - 1) / 2) * 2 + 1;
   return (h * 256) & 0xffff;
 };
+
+// what the page says when a change to the map leaves a rule without its object
+const LOST = '⚠ A special event or a goal was about what you deleted. The game would take whatever is nearest instead: look in Rules and choose another, or undo.';
+const TOO_CLOSE = '⚠ A special event is about this object, but another one is so near that the game can’t tell them apart. Move them a little farther from each other.';
 
 const copyPairs = c => (c ? c.map(p => p.slice()) : null);
 
@@ -30,6 +37,7 @@ export const store = {
   sel: null,            // {k, i}
   group: [],            // with two or more selected: all of them ({k, i}), sel one of them
   dirty: false,
+  msns: {},             // the mission scripts of the level's battles as they are on disk, by battle type
   tool: 'select',
   view: {
     mode: '3d', mirrorX: false, mirrorY: true, rot: 0, zoom: 1, cx: 256, cz: 256,      // zoom, cx, cz: from above
@@ -109,8 +117,13 @@ export const store = {
     if (this._gesture) return;
     this.pushUndo();
     this._gesture = true;
+    this._links = this._ruleLinks();      // the same ones until it ends, whatever is passed over on the way
   },
-  endGesture() { this._gesture = false; },
+  endGesture() {
+    this._gesture = false;
+    if (this._links && this._links.close) this.say(TOO_CLOSE);
+    this._links = null;
+  },
   undo() {
     const s = [...this._undo].reverse().find(x => x.entry === this.entry);
     if (!s) { this.say('Nothing to undo.'); return; }
@@ -136,13 +149,49 @@ export const store = {
     this.say('Done again.');
   },
 
-  // every mutation goes through here
-  apply(fn, what = 'edit') {
+  // every mutation goes through here; rules: it is one of the rules themselves, which have nothing to go after then
+  apply(fn, what = 'edit', rules = false) {
     const dirties = what === 'edit' || what === 'hm' || what === 'tiles' || what === 'pth';
     if (dirties && !this._gesture) this.pushUndo();
+    const links = what !== 'edit' || rules ? null : this._gesture ? this._links : this._ruleLinks();
     fn(this);
     if (dirties) this.dirty = true;
+    if (rules && this._gesture) this._links = this._ruleLinks();
+    const lost = links && this._follow(links);
     this.emit(what);
+    if (lost) this.emit('mission');
+  },
+
+  // ---- the objects and crate zones that rules are about: the rules' places go after them (follow.js) ----
+  // of every battle of the level, whichever the page shows
+  ruleWorld() {
+    const ed = this.ed, names = this.lvl.models, ground = (x, z) => heightAt(x / 8, z / 8) * 8;
+    return {
+      ground,
+      objects: ed.inst.filter(r => !isFlagPole(names[r[0]])).map(r => ({ row: r, x: r[1], z: 512 - r[3], y: r[2] })),
+      zones: ed.s3.map(r => ({ row: r, x: r[0] * 8, z: r[1] * 8, y: 0 })),
+    };
+  },
+  _model(mode) { return (this.ed.scripts[mode] || {}).model || (this.msns[mode] || {}).model; },
+  _ruleLinks() {
+    const w = this.ruleWorld(), of = {};
+    for (const mode of Object.keys(this.msns)) if (this._model(mode)) of[mode] = FOLLOW.links(this._model(mode), w);
+    return { of, close: false };
+  },
+  // whether a rule has lost what it was about
+  _follow(links) {
+    const w = this.ruleWorld();
+    let lost = false, close = false;
+    for (const [mode, was] of Object.entries(links.of)) {
+      if (!was.length) continue;
+      const r = FOLLOW.follow(this._model(mode), was, w);
+      if (r.model) this.ed.scripts[mode] = { ...this.ed.scripts[mode], model: r.model };
+      lost = lost || r.lost.length > 0;
+      close = close || r.close.length > 0;
+    }
+    if (this._gesture) links.close = close;
+    else if (lost || close) queueMicrotask(() => this.say(lost ? LOST : TOO_CLOSE, lost ? 'undo' : undefined));      // after what the page says of the change itself
+    return lost;
   },
 
   say(msg, how) { this.log = msg; this.undoable = how === 'undo'; this.emit('log'); },
@@ -187,6 +236,7 @@ export const store = {
     this.ed = this.edits[entry];
     if (!known) TEAMS.start(this.ed, teams);
     this.msn = null;
+    this.msns = {};
     this.loadMission();
     // unsaved imports survive a level round-trip: re-extend the model list
     for (const m of this.ed.addModels)
@@ -205,8 +255,10 @@ export const store = {
       if (this.entry !== entry) return undefined;
       const b = mode === undefined && this.ed.teams.battles.length && !(m.mode >= 1 && m.mode <= 4) ? m.battles.find(q => q.mode >= 1 && q.mode <= 4) : null;
       if (b) return this.loadMission(b.mode);      // a map that is a story mission too: the battle first
-      this.msn = m;
+      this.msn = this.msns[m.mode] = m;
       this.emit('mission');
+      const all = this.msns, others = (m.battles || []).filter(q => !all[q.mode]);
+      return Promise.all(others.map(q => api.mission(entry, q.mode).then(o => { all[o.mode] = o; })));
     }).catch(e => this.say('⚠ The rules could not be read: ' + e.message));
   },
   // the script shown, with the changes not saved yet
@@ -218,7 +270,7 @@ export const store = {
       const now = JSON.parse(JSON.stringify(key === 'model' ? s.script() : s.relations()));
       fn(now);
       s.ed.scripts[s.msn.mode] = { ...s.ed.scripts[s.msn.mode], [key]: now };
-    });
+    }, 'edit', true);
     this.emit('mission');
   },
 
@@ -277,6 +329,7 @@ export const store = {
       TEAMS.saved(ed);
       if (r.mission) {
         ed.scripts = {};
+        this.msns = {};
         await this.loadMission(this.msn && this.msn.mode);
       }
       // reload from disk so the baseline matches what was written
