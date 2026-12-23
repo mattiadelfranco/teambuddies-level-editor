@@ -97,7 +97,7 @@ def problems(canvas, now):
     if not all(np.isfinite(walk[min(int(p[1]), 63), min(int(p[0]), 63)]) for p in [*canvas.points, *canvas.pens]):
         out.append("a flag or a pen cannot be reached")
     for x, z in canvas.pads:
-        h = canvas.height[int(z) - 1:int(z) + 2, int(x) - 1:int(x) + 2]
+        h = canvas.height[int(z) - 1:int(z) + canvas.pad, int(x) - 1:int(x) + canvas.pad]
         if (h != h[0, 0]).any():
             out.append("a base is not on level ground")
     if now["reach"] < .6:

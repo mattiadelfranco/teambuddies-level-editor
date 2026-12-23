@@ -9,7 +9,7 @@ KINDS = ("hill", "plateau", "hollow", "patch", "water")
 SHAPES = ("round", "square", "blob", "ring", "way", "polygon", "outline")
 KNOWN = {"name", "goal", "world", "textures", "teams", "symmetry", "seed", "idea", "ground", "rim", "regions", "landmark",
          "bases", "crates", "points", "about", "pieces", "objects", "furniture", "flowers", "props",
-         "turrets", "vehicles", "jumps", "powerups", "items"}
+         "turrets", "vehicles", "jumps", "powerups", "items", "pads"}
 
 
 def _number(v, low, high, what):
@@ -120,6 +120,8 @@ def check(plan):
         raise ValueError("plan: teams must be 2, 3 or 4")
     if plan["symmetry"] not in (1, 2, 4):
         raise ValueError("plan: symmetry must be 1 (none), 2 (half turn) or 4 (quarter turns)")
+    if plan.get("pads", 2) not in (2, 3) or plan.get("pads") == 3 and plan["goal"] == "bombball":
+        raise ValueError("plan: pads must be 2 or 3, crates wide, and 2 in bombball, which has no crates")
     if plan.get("idea") and plan["idea"] not in IDEAS:
         raise ValueError(f"plan: idea must be one of {', '.join(IDEAS)}")
     _number(plan["seed"], 0, 2 ** 31, "seed")

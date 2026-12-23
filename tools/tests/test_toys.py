@@ -91,6 +91,15 @@ class ToysTest(unittest.TestCase):
         self.assertEqual([s["name"] for s in tb_toys.battle_sets(self.bind)], ["PARK AREA", "ICE"])
         self.assertEqual(tb_toys.battle_sets(self.bind)[0]["pairs"], [[2, 2]] * 6)
 
+    def test_bigger_piles(self):
+        toys = [{"group": g} for g in ["weapon"] * 6 + ["buddy"] * 8 + ["vehicle"] * 4]
+        one = {"pairs": [[0, 1], [2, 3], [6, 7], [14, 15], [8, 9], [0, 1]]}
+        two = {"pairs": [[4, 5], [2, 3], [10, 11], [16, 17], [12, 13], [14, 15]]}
+        first, second = tb_toys.bigger_piles([one, two], toys)
+        self.assertEqual([toys[p[0]]["group"] for p in first], ["weapon", "buddy", "weapon", "buddy", "buddy", "vehicle", "buddy"])
+        self.assertEqual((first[0], first[1], first[3], first[5]), ([4, 5], [12, 13], [10, 11], [16, 17]))
+        self.assertEqual(second[0], [0, 1])
+
     def test_valid_pairs(self):
         self.assertTrue(tb_toys.valid_pairs(PAIRS))
         for bad in (None, [], PAIRS[:5], [[1, 180]] * 6, [[1]] * 6, [[1, "2"]] * 6, [[True, 2]] * 6, "abcdef"):
@@ -124,6 +133,18 @@ class OwnCratesTest(unittest.TestCase):
         self.assertEqual(tb_tbmap.saved_manifest("0512"), {"crates": PAIRS, "music": 3})
         tb_tbmap.set_crates("0512", None)
         self.assertEqual(tb_tbmap.saved_manifest("0512"), {"music": 3})
+
+    def test_the_size_of_the_pads(self):
+        more = [[p[1], p[0]] for p in PAIRS]
+        self.assertEqual(tb_tbmap.pad_size("0512"), 2)
+        tb_tbmap.set_crates("0512", PAIRS + more, 3)
+        self.assertEqual((tb_tbmap.pad_size("0512"), tb_tbmap.own_crates("0512")), (3, PAIRS + more))
+        self.assertEqual(tb_tbmap.saved_manifest("0512"), {"crates": PAIRS + more, "pad_size": 3})
+        tb_tbmap.set_crates("0512", None, 2, more)           # back to the game's pads: the larger piles' are kept
+        self.assertEqual((tb_tbmap.pad_size("0512"), tb_tbmap.own_crates("0512"), tb_tbmap.big_crates("0512")), (2, None, more))
+        for pairs, size, kept in ((PAIRS, 3, None), (None, 3, None), (PAIRS + more, 2, None), (PAIRS, 4, None), (PAIRS, 2, more[:2])):
+            with self.assertRaises(ValueError):
+                tb_tbmap.set_crates("0512", pairs, size, kept)
 
     def test_wrong_ones_are_refused(self):
         with self.assertRaises(ValueError):

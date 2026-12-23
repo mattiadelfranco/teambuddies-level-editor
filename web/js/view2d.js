@@ -2,7 +2,7 @@
 // matrix so picking stays exact. Left drag on the ground or right drag moves over it, the wheel zooms, Shift + drag
 // selects.
 import { store } from './store.js';
-import { items, shown, owner, isSelected, selectRect } from './items.js';
+import { items, shown, owner, isSelected, padHalf, selectRect } from './items.js';
 import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
@@ -263,8 +263,9 @@ function drawMarkers() {
     if (it.k === 's0') {
       ctx.fillStyle = it.col + '55'; ctx.strokeStyle = on(it) ? '#fff' : it.col;
       ctx.lineWidth = (on(it) ? 3 : 1.5) * px;
-      // the pad's one-tile square around its centre, as the game has it (items: s0)
-      ctx.fillRect(it.x - 4, it.z - 4, 8, 8); ctx.strokeRect(it.x - 4, it.z - 4, 8, 8);
+      // the pad's square of crates around its centre, as the game has it (items: s0)
+      const h = padHalf() * 8;
+      ctx.fillRect(it.x - h, it.z - h, 2 * h, 2 * h); ctx.strokeRect(it.x - h, it.z - h, 2 * h, 2 * h);
     } else if (it.k === 'cz') {
       ctx.fillStyle = `rgba(255,159,26,${on(it) ? 0.3 : 0.12})`; ctx.strokeStyle = on(it) ? '#fff' : 'rgba(255,159,26,0.9)';
       ctx.lineWidth = (on(it) ? 3 : 1.5) * px;

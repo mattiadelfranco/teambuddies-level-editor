@@ -35,7 +35,7 @@ def main(argv=None):
     p.add_argument("--teams", type=int, default=4, choices=(2, 4))
     p.add_argument("--seed", type=int, default=0, help="another number, another level")
     p.add_argument("--idea", default="", choices=[""] + list(IDEAS), help="the kind of layout; default: any")
-    p.add_argument("--special", default="all", help=f"special things to put on it: all, none, or some of {','.join(extras.KINDS)}")
+    p.add_argument("--special", default="all", help=f"special things to put on it: all (but {','.join(extras.ASKED)}), none, or some of {','.join(extras.KINDS)}")
     p.add_argument("--tries", type=int, default=16, help="how many designs to choose from")
     p.add_argument("--plan", help="build this plan (JSON) instead of designing one")
     p.add_argument("--save-plan", help="write the plan of the level here")
@@ -44,7 +44,7 @@ def main(argv=None):
     p.add_argument("--author", default="unknown")
     p.add_argument("--out", required=True, help="the .tbmap to write")
     a = p.parse_args(argv)
-    special = {"all": set(extras.KINDS), "none": set()}.get(a.special) or {k for k in a.special.split(",") if a.special != "none"}
+    special = {"all": set(extras.KINDS) - extras.ASKED, "none": set()}.get(a.special) or {k for k in a.special.split(",") if a.special != "none"}
     if special - set(extras.KINDS):
         p.error(f"--special: some of {', '.join(extras.KINDS)}, all or none")
     data = os.path.join(DATA, "dat_estratto", "bind")

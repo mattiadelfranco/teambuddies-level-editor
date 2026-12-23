@@ -20,6 +20,9 @@ const $ = id => document.getElementById(id);
 export const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let openRule = () => {};
 export const onOpenRule = fn => { openRule = fn; };
+let openPads = () => {};
+export const onOpenPads = fn => { openPads = fn; };
+export const showPads = () => openPads();
 let openPaths = () => {};
 export const onOpenPaths = fn => { openPaths = fn; };
 
@@ -61,6 +64,7 @@ function teamCard(F, i) {
     <ul class="parts">${part(p.house, 'House', 'house', 'Add a house')}${part(p.flag, 'Flag', 'flag', 'Add a flag')}${
     T.wantsCrates() ? part(T.cratesNear(p), 'Crates falling nearby', 'crates', 'Add a crate zone') : ''}</ul>
     ${It.padWaterWarning(p.pad.x, p.pad.z) ? `<p class="zc-warn">${It.padWaterWarning(p.pad.x, p.pad.z)}</p>` : ''}
+    ${field('Pad', `${store.ed.padSize} × ${store.ed.padSize} crates <button type="button" class="link" id="if-size" title="The same for every team">Change for all</button>`)}
     ${i === 0 ? `<p class="hint">${battle ? t.starts === 'fixed' ? 'Player 1 starts here.' : 'Who starts here is drawn at each battle: see Teams.' : 'You start here.'}</p>`
     : `<button type="button" class="pill" id="if-p1">${battle ? 'Player 1 starts here' : 'You start here'}</button>`}
     ${whole ? `<label class="tick"><input type="checkbox" id="if-alone"${alone ? ' checked' : ''}> Move only the pad, leave the rest</label>` : ''}`;
@@ -69,6 +73,7 @@ function teamCard(F, i) {
     if (!err) It.setSelection(T.ownParts(i).map(o => ({ k: o.k, i: o.i })));
     return err;
   }); });
+  $('if-size').onclick = showPads;
   if ($('if-p1')) $('if-p1').onclick = () => { change(() => T.makePlayer1(i)); selectTeam(0); };
   if (whole) $('if-alone').onchange = e => (e.target.checked
     ? store.apply(() => It.setSelection([{ k: 's0', i }]), 'select') : selectTeam(i));

@@ -196,6 +196,7 @@ export function initUI() {
   initRecipes();
   CARD.onOpenPaths(() => go('paths'));
   STAGE.onSwitch(() => go('crates'));
+  CARD.onOpenPads(() => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'start' }); });
   CARD.onOpenRule(n => {
     go('rules');
     const at = $('lv-msrec').querySelector(`[data-rule="${n}"]`);

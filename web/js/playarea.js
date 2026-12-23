@@ -72,7 +72,8 @@ export function apply() {
       const tx = it.x / 8, tz = it.z / 8;
       if (inside(r, tx, tz)) continue;
       if (it.k === 's0') {
-        moveItem(it, Math.max(r[0] + 1.5, Math.min(r[2] - 1.5, tx)) * 8, Math.max(r[1] + 1.5, Math.min(r[3] - 1.5, tz)) * 8);
+        const edge = ed.padSize === 3 ? 2 : 1.5;
+        moveItem(it, Math.max(r[0] + edge, Math.min(r[2] - edge, tx)) * 8, Math.max(r[1] + edge, Math.min(r[3] - edge, tz)) * 8);
         moved++;
       } else if (it.k === 'cz') {
         moveItem(it, Math.max(r[0] + 4, Math.min(r[2] - 4, tx)) * 8, Math.max(r[1] + 4, Math.min(r[3] - 4, tz)) * 8);

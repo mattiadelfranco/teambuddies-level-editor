@@ -41,6 +41,7 @@ export const T = {
   cloneDelta: null,     // stamp offset while clone-painting
   onPatch: null,        // callback(tileIdx) after a tile is painted
   atlasN: 0,            // which atlas is loaded
+  own: [],              // cells it doesn't have yet
   clip: null,           // region clipboard {w, h, recs, hm, kinds, turns, things, from} — survives level switches; turns: quarters it was turned by
   rel: true,            // paste heights relative to the target terrain
   acts: true,           // painting a picture makes the ground do what it goes with (surface.js)
@@ -48,6 +49,17 @@ export const T = {
 };
 
 const cellCache = new Map();
+
+// cells the atlas doesn't have yet (the larger pads' picture, tools/tb_padart.py), after those it has
+export const OWN_CELL = 512;
+export function setOwnCells(cells) {
+  T.own = cells.map(b => {
+    const raw = b64u8(b), idx = new Uint8Array(4096);
+    raw.forEach((v, i) => { idx[2 * i] = v & 15; idx[2 * i + 1] = v >> 4; });
+    return idx;
+  });
+  for (const k of cellCache.keys()) if (k >= OWN_CELL * 4096) cellCache.delete(k);
+}
 
 // decode an /api/atlas payload: nibble-packed indices -> one byte per pixel
 export function decodeAtlas(a) {
@@ -60,8 +72,8 @@ export function decodeAtlas(a) {
   return { w: a.w, h: a.h, idx, cluts: a.cluts, imports: a.imports || {} };
 }
 
-export async function loadAtlas(entry) {
-  if (T.entry === entry && T.atlas) return;
+export async function loadAtlas(entry, again) {
+  if (T.entry === entry && T.atlas && !again) return;
   const a = decodeAtlas(await (await fetch('/api/atlas/' + entry)).json());
   T.atlas = a;
   T.atlasN++;
@@ -103,8 +115,9 @@ export function renderCell(cell, clut, orient) {
   const key = cell * 4096 + clut * 8 + orient;
   let im = cellCache.get(key);
   if (im) return im;
-  const A = T.atlas, o = ORIENTS[orient];
-  const cu = (cell % cellsX()) * 64, cv = (cell / cellsX() | 0) * 64;
+  const own = cell >= OWN_CELL ? T.own[cell - OWN_CELL] : null;
+  const A = T.atlas, o = ORIENTS[orient], idx = own || A.idx, w = own ? 64 : A.w;
+  const cu = own ? 0 : (cell % cellsX()) * 64, cv = own ? 0 : (cell / cellsX() | 0) * 64;
   const cl = A.cluts[Math.min(clut, A.cluts.length - 1)];
   im = new ImageData(64, 64);
   const px = im.data;
@@ -115,7 +128,7 @@ export function renderCell(cell, clut, orient) {
       let sv = Math.round(o.v0 + (x * o.d[1] + yy * o.d[3]) / 63);
       su = su < 0 ? 0 : su > 63 ? 63 : su;
       sv = sv < 0 ? 0 : sv > 63 ? 63 : sv;
-      const c = cl[A.idx[(cv + sv) * A.w + cu + su]];
+      const c = cl[idx[(cv + sv) * w + cu + su]];
       const k = (y * 64 + x) * 4;
       px[k] = c[0]; px[k + 1] = c[1]; px[k + 2] = c[2]; px[k + 3] = c[3];
     }
@@ -135,12 +148,12 @@ export function setGroundImage(img) {
 export function groundCanvas() { return T.canvas; }
 
 // render the 28B record at byte offset `off` of `tl` -> ImageData 64x64
-function renderRec(tl, off) {
+function renderRec(tl, off, own) {
   const dv = new DataView(tl.buffer, tl.byteOffset);
   const u = dv.getUint16(off, true), v = tl[off + 2];
   const d = [dv.getInt8(off + 3), dv.getInt8(off + 4),
              dv.getInt8(off + 5), dv.getInt8(off + 6)];
-  const cell = ((v >> 6) * cellsX()) + (u >> 6);
+  const cell = own ? OWN_CELL + (u >> 6) : ((v >> 6) * cellsX()) + (u >> 6);
   let im = renderCell(cell, tl[off + 7], orientIndex(u & 63, v & 63, d));
   // vertex-color modulation (mean of the 4 corners, 128 = neutral) — same
   // as render_ground.py, so the client patch matches the server PNG
@@ -160,10 +173,10 @@ function renderRec(tl, off) {
 }
 
 // draw an arbitrary record onto canvas cell i (the pad overlay blits records
-// at foreign positions; painting is the tl = ed.tiles, off = i*28 case)
-export function drawRecAt(i, tl, off) {
+// at foreign positions; painting is the tl = ed.tiles, off = i*28 case). own: its cell is one of setOwnCells()
+export function drawRecAt(i, tl, off, own) {
   if (!T.canvas || !T.atlas) return;
-  T.canvas.getContext('2d').putImageData(renderRec(tl, off), (i % 64) * 64, (i >> 6) * 64);
+  T.canvas.getContext('2d').putImageData(renderRec(tl, off, own), (i % 64) * 64, (i >> 6) * 64);
   if (T.onPatch) T.onPatch(i);
 }
 

@@ -31,6 +31,27 @@ function centerOf(cx, cz) {
   const x = Math.round(cx - 0.5), z = Math.round(cz - 0.5);
   return [[x, z], [x + 1, z], [x, z + 1], [x + 1, z + 1]];
 }
+// ---- pads of 3 x 3 crates: one of them here now, or in what was read ----
+// Simpler than the moves below, as the save does it: what was a pad becomes the ground the server says fits there,
+// and every pad gets its picture. The larger one's cells may not be in the atlas before the first save (art.cells), nor
+// the smaller one's after it (art.small).
+const NINE = [0, 1, 2, 64, 65, 66, 128, 129, 130];
+const firstTile = p => (Math.floor(ct(p[1])) << 6) + Math.floor(ct(p[0]));
+function sized(base, cur, was, size) {
+  const span = n => (n === 3 ? NINE : QUAD), draw = [];
+  const at = cur.map(firstTile), stay = t => was === size && at.includes(t);
+  for (const p of base) {
+    const t = firstTile(p), under = (store.lvl.padUnder || {})[t];
+    if (under && !stay(t)) { const rec = b64u8(under); span(was).forEach((q, k) => draw.push([t + q, rec, rec.length > 28 ? k * 28 : 0, false])); }
+  }
+  const a = padArt();
+  if (a) at.forEach((t, i) => {
+    const from = size === 3 ? a.big : a.small || a.recs, recs = from.get(i) || from.values().next().value;
+    if (recs && !(size === 2 && a.bare.has(t))) span(size).forEach((q, k) => draw.push([t + q, recs, k * 28, size === 3 ? a.own : !!a.small]));
+  });
+  return draw;
+}
+
 const inb = b => b.every(([x, z]) => x >= 0 && x < 64 && z >= 0 && z < 64);
 
 // most common record of the block's ring (the local ground around the pad
@@ -63,7 +84,8 @@ function padArt() {
   art = null;
   if (!a) return art;
   const recs = new Map(Object.entries(a.recs).map(([i, b]) => [+i, b64u8(b)]));
-  art = { recs, first: recs.values().next().value, bare: new Set(a.bare),
+  if (a.cells) TL.setOwnCells(a.cells);
+  art = { recs, small: a.small && new Map(Object.entries(a.small).map(([i, b]) => [+i, b64u8(b)])), own: !!a.cells, big: new Map(Object.entries(a.big || {}).map(([i, b]) => [+i, b64u8(b)])), first: recs.values().next().value, bare: new Set(a.bare),
           looks: QUAD.map((_, k) => [...recs.values()].map(r => r.subarray(k * 28, k * 28 + 7))) };
   return art;
 }
@@ -104,6 +126,13 @@ function loose(tl, base, cur, acts) {
 export function groundUnderPads() {
   const out = new Map(), tl = store.ed.tiles;
   if (!padArt()) return out;
+  if (store.lvl.padSize === 3) {                  // the larger picture: where the save put it, as sized() does
+    for (const p of store.lvl.s0) {
+      const t = firstTile(p), under = (store.lvl.padUnder || {})[t], rec = under && b64u8(under);
+      if (rec) NINE.forEach((q, k) => { const off = rec.length > 28 ? k * 28 : 0; out.set(t + q, rec.slice(off, off + 28)); });
+    }
+    return out;
+  }
   const put = (t, q) => {
     const under = (store.lvl.padUnder || {})[t], off = under ? 0 : ringFillerOff(tl, t % 64 + 0.5, (t >> 6) + 0.5);
     out.set(t + q, under ? b64u8(under) : tl.slice(off, off + 28));
@@ -126,7 +155,16 @@ export function update(force) {
     force = true;
   }
   if (!TL.T.canvas || !TL.T.atlas || TL.T.entry !== store.entry) return false;
-  const base = store.lvl.s0, cur = store.ed.s0;
+  const base = store.lvl.s0, cur = store.ed.s0, was = store.lvl.padSize, size = store.ed.padSize;
+  if (was === 3 || size === 3) {
+    const now = [was, size, base.map(firstTile), cur.map(firstTile)].join(';');
+    if (!force && now === sig) return false;
+    sig = now;
+    for (const i of applied) TL.patchCanvas(i);
+    applied = [];
+    for (const [i, tl, off, own] of sized(base, cur, was, size)) { TL.drawRecAt(i, tl, off, own); applied.push(i); }
+    return true;
+  }
   const acts = [];                      // {i, oc:[cx,cz]?, sc:[cx,cz]?, nc:[cx,cz]?}
   const tl = store.ed.tiles;
   // a level whose pads' picture is not known: as if it were there

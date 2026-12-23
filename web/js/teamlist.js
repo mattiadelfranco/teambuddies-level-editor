@@ -3,7 +3,7 @@
 import { store } from './store.js';
 import * as T from './teams.js';
 import { armTeam } from './catalog.js';
-import { selectTeam, teamOf } from './card.js';
+import { selectTeam, showPads, teamOf } from './card.js';
 import { setSpots } from './spots.js';
 import { look } from './stage.js';
 import { openFor } from './ctxmenu.js';
@@ -31,6 +31,7 @@ export function render() {
   if (extra > 0) h += `<div class="tm-info warn">Only the first ${n} teams play: ${cfg.port ? 'the map this one is made from' : 'a battle'} has room for ${n}.</div>`;
   h += T.room() ? '<button type="button" class="add" data-do="add">+ Add a team</button>' : `<p class="hint">${T.FULL()}</p>`;
   h += `<p class="hint">${!battle ? 'The first team is yours.' : n < 2 ? 'A battle needs two teams.' : n === 2 ? 'For 2 players.' : `For 2 ${n === 3 ? 'or' : 'to'} ${n} players.`}</p>`;
+  h += `<div class="box"><h3>Pads</h3><p class="hint">Every team stacks its crates on a pad of ${ed.padSize} × ${ed.padSize}. <button type="button" class="link" data-do="pads">Change the size</button></p></div>`;
   if (battle && n > 1) {
     const fixed = t.starts === 'fixed';
     h += `<div class="box"><h3>Who starts where</h3>${seg('starts', [['fixed', 'In this order'], ['shuffled', 'Drawn each time']], t.starts)}
@@ -95,6 +96,7 @@ export function wire() {
     if (!b) { if (i >= 0) show(i); return; }
     const v = b.dataset.v, t = store.ed.teams;
     if (b.dataset.do === 'add') armTeam();
+    else if (b.dataset.do === 'pads') showPads();
     else if (b.dataset.do === 'show') show(i);
     else if (b.dataset.do === 'up' || b.dataset.do === 'down') act(() => T.moveTeam(i, i + (b.dataset.do === 'up' ? -1 : 1)));
     else if (b.dataset.do === 'starts') act(() => { t.starts = v; });

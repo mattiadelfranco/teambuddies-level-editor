@@ -88,6 +88,9 @@ powerups [{"at": [x, z], "drops": [names], "every": seconds, "start": seconds}]:
 one of drops at random. Risky or far places deserve the better ones.
 items [{"at": [x, z], "item": name}]: only in bombball, what lies on the ground when the match starts; without item, what \
 this battle's crates build.
+pads 2 | 3: how many crates wide every team's pad is. 2 is the game's. 3 lets teams also stack piles of 3 to 18 crates, \
+which build six more toys, the largest ones worth a long wait: give such a map more crates (a zone more near each team, or \
+one more to fight for), room around the bases (8 level tiles) and ways to raid an enemy who is busy stacking. Not in bombball.
 textures: the number start_level gives, when it gives one.
 landmark true: a large piece of the game's in the middle (default false here). ground 0 | 1: the world's most used or \
 second ground. seed: another number, the strewn things elsewhere."""
@@ -104,7 +107,7 @@ PLAN_SCHEMA = {
         "bases": {"type": "array", "items": PLACE}, "crates": {"type": "array", "items": PLACE}, "points": {"type": "array", "items": PLACE},
         "pieces": {"type": "array", "items": {"type": "object"}}, "objects": {"type": "array", "items": {"type": "object"}},
         **{k: {"type": "array", "items": {"type": "object"}} for k in ("turrets", "vehicles", "jumps", "powerups", "items")},
-        "textures": {"type": "integer"},
+        "textures": {"type": "integer"}, "pads": {"type": "integer", "enum": [2, 3]},
         "landmark": {"type": "boolean"}, "furniture": {"type": "number"}, "flowers": {"type": "number"}, "props": {"type": "integer"},
     },
     "required": ["name", "about", "world", "bases"],
@@ -200,10 +203,10 @@ MADE = os.path.join(SHELF, "given.json")    # a custom map's id: the code of the
 
 
 def wanted():
-    """the player's ticks: {kind of special thing: use it or not}, all of them until told otherwise"""
-    from levelgen.extras import KINDS
+    """the player's ticks: {kind of special thing: use it or not}, until told otherwise all of them but the larger pads"""
+    from levelgen.extras import ASKED, KINDS
     kept = _json(SPECIAL)
-    return {k: kept.get(k) is not False for k in KINDS}
+    return {k: bool(kept.get(k, k not in ASKED)) for k in KINDS}
 
 
 def want(ticks):

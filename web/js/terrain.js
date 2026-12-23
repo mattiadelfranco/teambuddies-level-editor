@@ -79,10 +79,10 @@ export function strokeActive() { return !!shadow; }
 function padWarnings(set) {
   const st = store.ed, hits = [];
   st.s0.forEach((p, n) => {
-    const cx = 32 + tos16(p[0]) / 512, cz = 32 + tos16(p[1]) / 512;
+    const half = st.padSize / 2, cx = 32 + Math.floor(tos16(p[0]) / 512) + half, cz = 32 + Math.floor(tos16(p[1]) / 512) + half;
     for (const k of set) {
       const i = k % 65, j = (k / 65) | 0;
-      if (Math.abs(i - cx) <= 2.5 && Math.abs(j - cz) <= 2.5) { hits.push('Team ' + (n + 1)); break; }
+      if (Math.abs(i - cx) <= half + 1 && Math.abs(j - cz) <= half + 1) { hits.push('Team ' + (n + 1)); break; }
     }
   });
   st.s3.forEach((p, n) => {

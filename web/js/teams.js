@@ -7,7 +7,7 @@
 // map said when it was read, if more teams than it has pads; else 0), starts ('fixed'
 // or 'shuffled'), allies ('none', 'sides' or 'custom': made by hand in the script), battles (their names), and
 // alliesTouched.
-import { store } from './store.js';
+import { store, tos16, CORNER } from './store.js';
 import * as It from './items.js';
 
 export const WAS = 4, SIDE = 5;
@@ -113,6 +113,27 @@ export function moveTeam(from, to) {
 export function makePlayer1(i) {
   moveTeam(i, 0);
   store.ed.teams.starts = 'fixed';
+}
+
+// every pad to the size of 2 x 2 or 3 x 3 crates. The first has its middle where four tiles meet, the other on a tile's:
+// a pad goes half a tile towards the middle of the map, away from its house, and back out when it is made small again
+export function setPadSize(size) {
+  const ed = store.ed, was = ed.padSize;
+  if (size === was) return;
+  const to = raw => {
+    const first = Math.floor(32 + tos16(raw) / 512), middle = first + was / 2;
+    const now = size === 3 ? (middle <= 32 ? first : first - 1) : (middle <= 32.5 ? first : first + 1);
+    return (Math.max(0, Math.min(64 - size, now)) - 32) * 512 + CORNER[size] & 0xffff;
+  };
+  const tile = p => (32 + Math.floor(tos16(p[1]) / 512)) * 64 + 32 + Math.floor(tos16(p[0]) / 512);
+  const raw = t => (t - 32) * 512 + CORNER[2] & 0xffff;
+  for (const p of ed.s0) {
+    const old = p.slice(0, 2), saved = (store.lvl.smallPads || {})[tile(p)];
+    const back = size === 2 && (ed.smallPads[tile(p)] || (saved != null && [raw(saved % 64), raw(saved >> 6)]));
+    [p[0], p[1]] = back || old.map(to);              // one that was not moved goes back exactly
+    if (size === 3) ed.smallPads[tile(p)] = old;
+  }
+  ed.padSize = size;
 }
 
 export function deleteTeam(i) {

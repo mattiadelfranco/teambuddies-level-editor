@@ -80,16 +80,49 @@ def saved_manifest(entry):
 
 
 def own_crates(entry):
-    """the level's own crate recipes: 6 pairs [normal, mega], None when BATTLE SELECT's TOYS row picks them"""
-    pairs = saved_manifest(entry).get("crates")
-    return pairs if tb_toys.valid_pairs(pairs) else None
+    """the level's own crate recipes: 6 pairs [normal, mega], 12 with pads of 3 x 3 crates; None when BATTLE SELECT's
+    TOYS row picks them"""
+    man = saved_manifest(entry)
+    return man.get("crates") if tb_toys.valid_pairs(man.get("crates"), pad_size(entry)) else None
 
 
-def set_crates(entry, pairs):
-    """the level's own crate recipes into its tbmap.json (None: none of its own)"""
-    if pairs is not None and not tb_toys.valid_pairs(pairs):
-        raise ValueError("crates: 6 pairs [normal, mega] of toy numbers, 0 to 179")
-    settings(entry, {"crates": pairs})
+def pad_size(entry):
+    """how many crates wide the level's pads are, 2 or 3 (3: the port's manifest key "pad_size")"""
+    man = saved_manifest(entry)
+    return 3 if man.get("pad_size") == 3 and tb_toys.valid_pairs(man.get("crates"), 3) else 2
+
+
+def big_crates(entry):
+    """the 6 recipes of the piles only a pad of 3 x 3 crates has, kept while the level's pads are of 2 x 2; else None"""
+    kept = saved_manifest(entry).get("big_crates")
+    return kept if tb_toys.valid_pairs(kept) else None
+
+
+def pad_ground(entry):
+    """what was under each pad of 3 x 3 crates before it was one, by its first tile (editor_server._keep_ground)"""
+    kept = saved_manifest(entry).get("pad_ground")
+    keys = {"tiles", "moving", "heights", "small", "level"}
+    return {t: k for t, k in kept.items() if t.isdigit() and int(t) < 4096 and isinstance(k, dict) and keys <= set(k)
+            and len(k["tiles"]) == 336 and len(k["heights"]) == 16} if isinstance(kept, dict) else {}
+
+
+def check_crates(pairs, size, kept=None):
+    """ValueError when the recipes are not those of pads of this size"""
+    if size not in tb_toys.PILES:
+        raise ValueError("pads are 2 or 3 crates wide")
+    if pairs is None and size == 3:
+        raise ValueError("pads of 3 x 3 crates need the map's own crate recipes")
+    if pairs is not None and not tb_toys.valid_pairs(pairs, size):
+        raise ValueError(f"crates: {tb_toys.PILES[size]} pairs [normal, mega] of toy numbers, 0 to 179")
+    if kept is not None and not tb_toys.valid_pairs(kept):
+        raise ValueError("bigCrates: 6 pairs [normal, mega] of toy numbers, 0 to 179")
+
+
+def set_crates(entry, pairs, size=2, kept=None):
+    """the level's own crate recipes into its tbmap.json (None: none of its own), with the size of the pads they are
+    for; kept: those of the piles a 2 x 2 pad has no room for, for when the pads are 3 x 3 again"""
+    check_crates(pairs, size, kept)
+    settings(entry, {"crates": pairs, "pad_size": 3 if size == 3 else None, "big_crates": kept if size == 2 else None})
 
 
 # a hidden crate's choice on the page: 0-9 as in the PLD's s2, OWN_TOY + n toy n, whatever crates build (the manifest's
@@ -224,11 +257,11 @@ def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=
     music.mp3 (MP3 bytes; song_clear: none)"""
     dst = edit_folder(entry)
     man = saved_manifest(entry)
-    for key in ("battles", "crates", "music", "hidden"):
+    for key in ("battles", "crates", "pad_size", "big_crates", "pad_ground", "music", "hidden"):
         if key not in s:
             continue
         v = s[key]
-        if v in (None, [], ""):
+        if v in (None, [], {}, ""):
             man.pop(key, None)
         else:
             man[key] = v
@@ -284,7 +317,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         manifest["modes"] = modes
     # format 2 (the port's docs/TBMAP_FORMAT.md): battles, crates and music from the level's tbmap.json (edited by
     # hand or kept from an imported package); rules/, units/ and loading.png from the level's folder
-    for key in ("battles", "crates", "music", "starts", "hidden"):
+    for key in ("battles", "crates", "pad_size", "big_crates", "pad_ground", "music", "starts", "hidden"):
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2

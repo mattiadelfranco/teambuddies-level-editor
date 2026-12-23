@@ -351,6 +351,12 @@ calibration predated the exact tile-array offset fix and is obsolete.
   tiles: a custom map made from them gets two cells and the colours from
   QUARRELSOMEQUARRY's atlas, and its pads the nearest place where one fits.
   Crate-launch zones (s3) have no picture of their own in any vanilla level.
+- **A 3×3 pad** (custom maps of the PC port, `pad_size` in docs/TBMAP_FORMAT.md) is centred on a tile and its picture is
+  3×3 tiles. No level has one: `tb_padart.enlarge` draws it from the level's own 2×2 picture into 6 free cells of the
+  atlas (corner, side and middle, lamps off and on), turned for the 9 tiles. Most atlases have fewer free: the 2×2 picture's
+  own 8 are used then, as such a map doesn't show it, and get their pixels back from the game's level when the pads are
+  2×2 again (`restore_small`). A borrowed picture's (above) can't be: `padArt.room` says if there was room for the cells
+  with the lamps off; without it the pads work and nobody sees them.
 - **Animation queue** (`tiles_start + 131072`):
   `s16 n_tex` + `n_tex * 12-byte` animated-texture records, then
   `u16 n_desc` + `n_desc * 16-byte` descriptors whose field 0 is a **tile index**
@@ -401,6 +407,8 @@ The six pairs are the six piles the game knows, the same for every team: 1 crate
 
 What comes out goes by the toy's class (`TOYS.BIN`): a weapon or a power-up lands on the ground; a buddy joins the team,
 or leaves health and ammo if it has 4 already; a vehicle appears, or leaves health and ammo if the map is full.
+
+With pads of 3×3 crates (`pad_size`, PC port only) there are six more piles and pairs, listed in docs/TBMAP_FORMAT.md.
 
 The red toy of some piles is also what a battle's teams start with, by its index alone, with no check of its class:
 "2 stacked" (and "4 as a wall", in some battle types) as buddies, "1 crate" as their weapon. A toy of another class
