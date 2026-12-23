@@ -104,4 +104,5 @@ two nearer each team; hills not wider than about 9 tiles; ways at least 4 tiles 
 
 - 2 or 4 teams from the designer. Tried in the PC port, not online.
 - No tunnels, teleports or story missions.
-- The bank of lava is closed to walkers, as on the game's SPACECITY: the computer's buddies would walk in.
+- Lava burns who walks in. The way to every base and crate zone goes round it, and the computer's units walk round it too
+  (docs/FORMATS.md, "Lines round painted lava").

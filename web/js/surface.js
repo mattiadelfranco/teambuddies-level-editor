@@ -8,8 +8,8 @@ import { BLOCKED } from './aiwalk.js';
 // col: on the map while the Effect tool is in hand; say: measured in the game (EU disc)
 export const SURFACES = [
   { id: 0, name: 'Plain ground', col: null, say: 'Nothing happens to who walks here.' },
-  { id: 4, name: 'Lava', col: [255, 70, 20], say: 'Kills who stays in for about 8 seconds. Computer players do not avoid it.' },
-  { id: 7, name: 'Poison', col: [176, 70, 255], say: 'The same as lava. Computer players do not avoid it.' },
+  { id: 4, name: 'Lava', col: [255, 70, 20], say: 'Kills who stays in for about 8 seconds. Computer players walk round it, unless it cuts the map in two: then they hop over.' },
+  { id: 7, name: 'Poison', col: [176, 70, 255], say: 'The same as lava, for computer players too.' },
   { id: 3, name: 'Water', col: [40, 130, 255], say: 'Puts out the fire of who is burning. It does not slow anybody.' },
   { id: 1, name: 'Ice', col: [60, 235, 255], say: 'Slippery: slow to start and slow to stop.' },
   { id: 2, name: 'Snow or sand', col: [255, 255, 255], say: 'A bit slow to walk on.' },

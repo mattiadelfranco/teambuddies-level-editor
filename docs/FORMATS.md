@@ -66,7 +66,7 @@ DAT entries **512–556** (~45 levels) are BIND containers. Entry 512 = BATTLEHI
 | `<NAME>.PLD` | placement data (spawns, units, AI paths…) |
 | `<NAME>.PND` | terrain + object instances |
 | `<NAME>.CL2` | collision |
-| `<NAME>.PTH` | AI pathing grid (fixed 16416 bytes) |
+| `<NAME>.PTH` | AI pathing grid (16416 bytes, SPACECITY 16496) |
 
 Other useful entries: **818+** mission briefing text, **953** config bundle
 (unit/weapon/static tables, crate recipes), **958** the 62 unit definition files,
@@ -340,8 +340,27 @@ calibration predated the exact tile-array offset fix and is obsolete.
   | 7 | poison | as lava |
   | 8 | | about as plain; a few cells of PORKSCRATCHIN |
 
-  With bit 0x10 (no-go for the computer) the type counts as 0, for everybody. The computer's units do not avoid lava,
-  nor does a border of no-go cells keep them out of it: only collision lines (.CL2) do, and those stop everybody.
+  With bit 0x10 (no-go for the computer) the type counts as 0, for everybody.
+- **Teleport zones** (the .PTH's bits 5 to 7): 1 to 7, 0 for none. Only SPACECITY (its four islands), SPHINXJINX and
+  ONYERBIKE have them. After the 16384 cells come eight lists, one per zone, the zones counted from 0
+  here: `u16 count`, `u16` the list's own number, then per entry `u16` zone it leads to, `u16` teleport. A computer's unit whose goal is in another zone goes to that teleport (EU `800A8B6C`,
+  `800D36A4`).
+- **How the computer finds its way**, read in the code of the European disc and seen in battles without a window:
+  - From a unit to its goal the game draws a ray (`800D1558`). Where it meets a line of the .CL2, coming from the line's
+    free side, the unit walks round the outline (PLD s7) of that line's shape. Heights do not count. No-go cells
+    alone do not turn anybody: they are for choosing a spot to go to.
+  - Only units the computer moves look at the lines, the player's own team-mates too. The buddy the player walks with goes
+    through them: at a cliff it is the slope that stops it.
+  - Lava and poison turn nobody by themselves. A unit standing in them jumps all the time towards its goal (`800D725C`), so
+    it hops over. The one refusal is in `800D36A4`: a unit in a teleport zone does not take a goal whose cell is exactly 4
+    or 7. So on SPACECITY no computer heads into the lava; on the other levels with lava or poison they do, briefly.
+  - The game's own lava has neither lines nor no-go cells round it. It is in short strips: units spend 0.1 to 0.9% of
+    their time in it, 0.2 to 2 seconds at once. Painted lakes without lines: 1.9 to 3.7%, up to 12 seconds.
+- **Lines round painted lava** (`tools/tb_walls.py` `burning_lines`, on every save): each lake painted in the editor gets
+  a line and an outline at the end of the .CL2 and of s7, and loses them when it is painted over. With them
+  computers spend a half to a tenth of that time in it, the player walks in as before. Lava that cuts the land in two gets
+  none, not even with a bridge 20 half-cells wide: on such maps computers stood still at the bank for minutes. There they
+  hop over, as on the game's own levels.
 - **A pad's picture** is the 2×2 tiles centred on its s0 record (the coloured
   square with its arrows) plus one animation entry of type 1 per tile, each with
   frames of its own (the game recolours the frames for the team). Nothing in the

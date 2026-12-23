@@ -724,9 +724,14 @@ def enlarge_in(folder, art, pnd, pld, write, to=None):
             f.write(atlas)
 
 
-def _source(bind, folder, entry, write):
+def home(bind, folder, entry):
+    """the folder of the game's level that the files in folder, an edit of entry, come from"""
     made = made_from(folder)
-    src = os.path.join(bind, f"{512 + made:04d}" if isinstance(made, int) else entry)
+    return os.path.join(bind, f"{512 + made:04d}" if isinstance(made, int) else entry)
+
+
+def _source(bind, folder, entry, write):
+    src = home(bind, folder, entry)
     pnd, pld = _one(src, ".PND"), _one(src, ".PLD")
     if not (pnd and pld):
         return None, set()
