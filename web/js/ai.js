@@ -44,7 +44,7 @@ function drawSpecial() {
 }
 
 // ---- the three ways ----
-const WAYS = { here: 'Ask the AI here', app: 'Use the Claude app', random: 'Random map' };
+const WAYS = { here: 'Ask the AI here', app: 'Use an AI app', random: 'Random map' };
 function pickWay(to) {
   way = WAYS[to] ? to : '';
   try { localStorage.tbAiWay = way; } catch (e) {}
@@ -137,21 +137,75 @@ async function act(what, body = {}, wait = '') {
 }
 const send = async text => { if (await act('send', { text })) $('ai-text').value = ''; };
 
-async function apps() {
-  let s;
-  try { s = await api.ai('apps'); } catch (e) { return bad(e); }
-  $('ai-line').value = s.line;
-  $('ai-json').value = s.json;
-  $('ai-has-app').hidden = !s.connected;
-  $('ai-claude').classList.toggle('done', s.connected);
-  const b = el('button', s.connected ? 'link' : 'pill main', s.connected ? 'Add again' : 'Add to Claude');
+// ---- an AI app ----
+// what each app needs after it has the editor: again (how it notices it), tip
+const QUIT = 'Only the first time. Quit it completely (⌘Q on a Mac): closing its window is not enough.';
+const APPS = {
+  claude: { again: QUIT },
+  chatgpt: { again: QUIT, tip: 'In the ChatGPT desktop app or Codex, not on the website. The desktop app keeps such tools under Settings, MCP servers.' },
+  grok: { again: QUIT, tip: 'The app that was called Cursor.' },
+  antigravity: { again: QUIT, tip: 'Google’s app for Gemini, and its command line.' },
+  copilot: { again: QUIT, tip: 'In VS Code with the Copilot session, or in the Copilot command line.' },
+  lmstudio: { again: QUIT, tip: 'Runs on your computer. Pick a model that can use tools and see pictures: small ones may not manage.' },
+  code: { name: 'Claude Code', add: 'Run this in a terminal', field: 'ai-line', key: 'line', again: 'Only the first time: sessions already open don’t have it.', open: 'Start a new session' },
+  other: { name: 'Other app', add: 'Add this to the app’s MCP servers', field: 'ai-json', key: 'json', again: QUIT, open: 'Quit the app and open it again', tip: 'Any app that takes local MCP servers.' },
+};
+let app = '', known = null;
+function copyable(id, text, label) {
+  const d = el('div', 'ai-copy'), t = el('textarea'), b = el('button', 'pill', 'Copy');
+  Object.assign(t, { id, value: text, readOnly: true, rows: 4 });
+  t.setAttribute('aria-label', label);
   b.type = 'button';
-  b.onclick = async () => {
-    try { await api.ai('connect', {}); } catch (e) { return bad(e); }
-    apps();
-  };
-  $('ai-claude').replaceChildren(el('b', '', s.connected ? 'The editor is in the Claude app' : 'Add the editor to the Claude app'),
-    s.claude ? b : el('p', 'hint', 'The Claude app is not on this computer. Get it from claude.com/download, open it once, then come back here.'));
+  b.dataset.copy = id;
+  d.append(t, b);
+  return d;
+}
+function drawApp() {
+  const all = [...known.apps, { id: 'code' }, { id: 'other' }], now = all.find(a => a.id === app) || all.find(a => a.connected) || all.find(a => a.here) || all[0];
+  const more = APPS[now.id], name = now.name || more.name;
+  app = now.id;
+  $('ai-has-app').hidden = !known.apps.some(a => a.connected);
+  $('ai-apps').replaceChildren(...all.map(a => {
+    const b = el('button', '', a.name || APPS[a.id].name);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', a.id === app);
+    b.onclick = () => {
+      app = a.id;
+      try { localStorage.tbAiApp = app; } catch (e) {}
+      drawApp();
+      $('ai-apps').querySelector('[aria-pressed=true]').focus();
+    };
+    return b;
+  }));
+  const step = $('ai-add');
+  step.classList.toggle('done', !!now.connected);
+  if (more.field) step.replaceChildren(el('b', '', more.add), copyable(more.field, known[more.key], more.add));
+  else if (!now.here) step.replaceChildren(el('b', '', `Get ${name}`), el('p', 'hint', `${name} was not found on this computer. Install it, open it once, then come back here.`));
+  else {
+    const b = el('button', now.connected ? 'link' : 'pill main', now.connected ? 'Add again' : `Add to ${name}`);
+    b.type = 'button';
+    b.onclick = async () => {
+      try { await api.ai('connect', { app: now.id }); } catch (e) { return bad(e); }
+      apps();
+    };
+    step.replaceChildren(el('b', '', now.connected ? `The editor is in ${name}` : `Add the editor to ${name}`), b);
+  }
+  $('ai-again').querySelector('b').textContent = more.open || `Quit ${name} and open it again`;
+  $('ai-again').querySelector('p').textContent = more.again;
+  $('ai-tip').textContent = more.tip || '';
+  $('ai-tip').hidden = !more.tip;
+}
+async function apps() {
+  try { known = await api.ai('apps'); } catch (e) { return bad(e); }
+  drawApp();
+}
+async function copy(b) {
+  const t = $(b.dataset.copy);
+  t.focus();
+  t.select();
+  try { await navigator.clipboard.writeText(t.value); } catch (e) { document.execCommand('copy'); }
+  b.textContent = 'Copied';
+  setTimeout(() => { b.textContent = 'Copy'; }, 1500);
 }
 
 export function dirty(on) {
@@ -166,7 +220,7 @@ export function start() {      // true when this editor can take an AI's map: on
   const can = !!(cfg.map && cfg.map.entry);
   $('nav-ai').hidden = !can;
   let was = '';
-  try { was = localStorage.tbAiWay; } catch (e) {}
+  try { was = localStorage.tbAiWay; app = localStorage.tbAiApp; } catch (e) {}
   if (can) { pickWay(was); ask(); }
   return can;
 }
@@ -188,13 +242,5 @@ export function wire() {
   for (const b of document.querySelectorAll('.ai-way')) b.onclick = () => { pickWay(b.dataset.way); $('ai-back').focus(); };
   $('ai-back').onclick = () => { const was = way; pickWay(''); document.querySelector(`[data-way=${was}]`).focus(); };
   $('ai-gear').onclick = () => { $('ai-settings').hidden = !$('ai-settings').hidden; render(); };
-  for (const b of document.querySelectorAll('[data-copy]')) {
-    const t = $(b.dataset.copy);
-    t.onfocus = () => t.select();
-    b.onclick = async () => {
-      try { await navigator.clipboard.writeText(t.value); } catch (e) { t.focus(); document.execCommand('copy'); }
-      b.textContent = 'Copied';
-      setTimeout(() => { b.textContent = 'Copy'; }, 1500);
-    };
-  }
+  $('ai-app').addEventListener('click', e => { const b = e.target.closest('[data-copy]'); if (b) copy(b); });
 }

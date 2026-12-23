@@ -6,7 +6,7 @@ looks at the result from above and corrects it until it is good. Two ways in, th
 
 | | In the editor | In an AI app |
 |---|---|---|
-| Who | anyone with a Claude API key (paid to Anthropic, by use) | anyone with Claude (desktop app, Claude Code) or another app that takes MCP servers |
+| Who | anyone with a Claude API key (paid to Anthropic, by use) | anyone with Claude, ChatGPT, Grok Build, Antigravity, GitHub Copilot, LM Studio or another app that takes local MCP servers |
 | Where | the **AI** section, a box beside the map | the app's own chat |
 | Code | `tb_aichat.py` | `tb_mcp.py`, set up by `tb_aiconnect.py` |
 
@@ -34,7 +34,11 @@ them; a random map follows them to the letter. What the PC port must be able to 
   used). The editor says so.
 - The open editor's address and a key made at each start: `DATA/ai-editor.json`, readable by the user alone. With it
   `tb_mcp.py` may ask two things, which map is open and to take a map; a web page can't use it.
-- `tb_aiconnect.py` changes one entry, `team-buddies`, of `claude_desktop_config.json`, and keeps the file as it was beside it.
+- `tb_aiconnect.py` changes one entry, `team-buddies`, of the settings of the app the player picks, and keeps the file as it
+  was beside it: Claude's `claude_desktop_config.json`, `~/.codex/config.toml` (ChatGPT's desktop app and Codex),
+  `~/.cursor/mcp.json` (Grok Build, once Cursor), `~/.gemini/config/mcp_config.json` (Antigravity),
+  `~/.copilot/mcp-config.json` (VS Code and the Copilot CLI), `~/.lmstudio/mcp.json`. The apps move these: check them when
+  one stops finding the editor.
 
 If the model declines a request, the API may answer with another Claude model (`fallbacks`). Prices in `tb_aichat.py` are
 those of December 2026: the amount shown is worked out from each answer's token counts.

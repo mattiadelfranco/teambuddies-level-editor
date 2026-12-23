@@ -144,7 +144,7 @@ class Desk(tb_ai.Desk):
             code = self.at_random(str(body.get("world", "")), str(body.get("goal") or "deathmatch"))
             self.put_in_editor(code)
         elif what == "connect":
-            tb_aiconnect.connect()
+            tb_aiconnect.connect(str(body.get("app") or "claude"))
             return dict(tb_aiconnect.state(), ok=True)
         else:
             raise tb_ai.Problem("not found")
