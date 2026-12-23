@@ -11,6 +11,8 @@ import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke } from './terrain.js';
 import * as TL from './tiles.js';
 import * as AI from './aiwalk.js';
+import * as FX from './effects.js';
+import { paint as paintKinds } from './surface.js';
 import * as P from './placing.js';
 import * as LABELS from './labels.js';
 import * as CARD from './card.js';
@@ -292,6 +294,7 @@ export function composeGround() {
       x.fillRect(cc * cell, r * cell, cell, cell);
     }
   }
+  if (v.kinds) paintKinds(x, 2048);
   if (E3.ground) E3.gl.deleteTexture(E3.ground);
   E3.ground = tex(c);
 }
@@ -515,6 +518,10 @@ function render() {
       for (const q of [[x - 4, z - 4, x + 4, z - 4 + w], [x - 4, z + 4 - w, x + 4, z + 4], [x - 4, z - 4, x - 4 + w, z + 4], [x + 4 - w, z - 4, x + 4, z + 4]]) drapedQuadRect(...q, c);
     } else if (it.k === 'sw') {
       drapedQuadRect(it.tx - it.w / 16, it.tz - it.h / 16, it.tx + it.w / 16, it.tz + it.h / 16, rgba(it.col, isSel ? 0.7 : 0.35));
+    } else if (it.k === 'ea') {
+      const [x0, z0, x1, z1] = [it.tx - it.w / 16, it.tz - it.h / 16, it.tx + it.w / 16, it.tz + it.h / 16], c = isSel ? [1, 1, 1, 1] : rgba(it.col, 1), w = 0.12;
+      drapedQuadRect(x0, z0, x1, z1, rgba(it.col, isSel ? 0.5 : 0.35));
+      for (const q of [[x0, z0, x1, z0 + w], [x0, z1 - w, x1, z1], [x0, z0, x0 + w, z1], [x1 - w, z0, x1, z1]]) drapedQuadRect(...q, c);
     } else if (it.k === 'tp') {
       const hw = Math.max(it.w / 16, 0.25), hh = Math.max(it.h / 16, 0.25);
       const col = it.entrance ? [0.77, 0.42, 0.94, isSel ? 0.6 : 0.32]
@@ -594,6 +601,10 @@ function render() {
   if (store.tool === 'ai' && E3.brushPos) {
     const s = AI.A.size, q = E3.brushPos.map(v => Math.floor(v * 2 - (s - 1) / 2) / 2);
     drapedQuadRect(q[0], q[1], q[0] + s / 2, q[1] + s / 2, AI.A.mode === 'block' ? [1, 0.27, 0.27, 0.6] : [0.18, 0.84, 0.45, 0.6]);
+  }
+  if (store.tool === 'effect' && E3.brushPos) {
+    const g = FX.preview(E3.brushPos[0] * 8, E3.brushPos[1] * 8);
+    drapedQuadRect(g.x / 8, g.z / 8, (g.x + g.w) / 8, (g.z + g.h) / 8, [...g.col.map(v => v / 255), 0.7]);
   }
   drawGhost();
   // brush ring (heights tool)
@@ -845,6 +856,10 @@ function input() {
       d.what = 'ai';
       store.beginGesture();
       AI.paintAt(g[0] * 8, g[1] * 8, e.altKey);
+    } else if (store.tool === 'effect') {
+      if (!g) return;
+      d.what = 'effect'; d.plane = heightAt(...g);
+      FX.press(g[0] * 8, g[1] * 8, e.altKey);
     } else if (store.tool === 'tiles') {
       if (!g) return;
       const kind = TL.press(g[0], g[1], e.altKey);
@@ -865,7 +880,7 @@ function input() {
   window.addEventListener('mousemove', e => {
     if (!E3.on || !E3.vp || !E3.tanF) return;
     const p = local(e), here = e.target === c;
-    if (!d || ['sculpt', 'ai', 'paint', 'none'].includes(d.what) || d.place) {
+    if (!d || ['sculpt', 'ai', 'paint', 'effect', 'none'].includes(d.what) || d.place) {
       const g = here ? inMap(hit(p, d ? d.plane : undefined)) : null;
       if (g) { store.mouse = [g[0] * 8, g[1] * 8]; STAGE.showCoords(...store.mouse); }
       E3.ghostAt = E3.brushPos = g;
@@ -879,6 +894,7 @@ function input() {
       }
       if (d.what === 'sculpt' && g) moveStroke(g[0], g[1], e.altKey);
       if (d.what === 'ai' && g) AI.paintAt(g[0] * 8, g[1] * 8, e.altKey);
+      if (d.what === 'effect' && g) FX.move(g[0] * 8, g[1] * 8, e.altKey);
       if (d.what === 'paint' && g) TL.paintAt(g[0], g[1], e.altKey);
       if (!d.place) return;
     }
@@ -905,6 +921,7 @@ function input() {
     if (!q || !E3.on) return;
     const still = !q.moved && e.target === c;
     if (q.what === 'sculpt') endStroke();
+    else if (q.what === 'effect') FX.release();
     else if (q.what === 'paint') { store.endGesture(); TL.T.cloneDelta = null; } else if (q.what === 'ai') store.endGesture();
     else if (q.what === 'rect') { const a = E3.rectA, b = E3.rectB; E3.rectA = E3.rectB = null; TL.release(a, b); } else if (q.what === 'area') { PA.drawing = false; store.emit('playarea'); } else if (q.what === 'move') STAGE.release(q.item);
     else if (q.what === 'box') {

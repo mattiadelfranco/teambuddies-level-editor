@@ -2,12 +2,12 @@
 // under the pointer. A tag stands for its item: clicking or dragging it is clicking or dragging the item. The views give
 // the places on the screen (at) each time they draw.
 import { store } from './store.js';
-import { heightAt, isSelected, shown, wpAt } from './items.js';
+import { AREAS, heightAt, isSelected, shown, wpAt } from './items.js';
 import { crateIcon, isOn, GAME_DEFAULT } from './zonecard.js';
 import { COLORS } from './teams.js';
 import { dropPics, fillPics } from './hiddenpicker.js';
 
-const TAGGED = ['s0', 'cz', 'tp', 'hw', 'pu', 'fs', 'sw', 'bc'];
+const TAGGED = ['s0', 'cz', 'tp', 'hw', 'pu', 'fs', 'sw', 'bc', 'ea'];
 const box = () => document.getElementById('tags');
 const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
@@ -23,7 +23,7 @@ function text(it) {
     return on.map(k => crateIcon(k, 13)).join('') + esc(it.place) + (on.length ? '' : ' (off)');
   }
   if (it.k === 'bc') return crateIcon(2, 13) + esc(it.lbl.split(':')[0]) + dropPics(it);
-  return (it.k === 'hw' || it.k === 'pu' ? dropPics(it) : `<i class="dot" style="background:${it.col}"></i>`) + esc(it.k === 'wp' || it.k === 'tp' && it.lbl.endsWith('both ways') ? it.lbl.split(',')[0] : it.k === 'hw' || it.k === 'pu' ? it.lbl.split(':')[0] : it.lbl);
+  return (it.k === 'hw' || it.k === 'pu' ? dropPics(it) : `<i class="dot" style="background:${it.col}"></i>`) + esc(it.k === 'wp' || it.k === 'tp' && it.lbl.endsWith('both ways') ? it.lbl.split(',')[0] : it.k === 'hw' || it.k === 'pu' ? it.lbl.split(':')[0] : it.k === 'ea' ? AREAS[it.kind].name : it.lbl);
 }
 
 // the tags made again when what they say changed; at(x, z, y) gives a point's place on the page's map

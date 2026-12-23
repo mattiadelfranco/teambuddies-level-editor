@@ -13,6 +13,7 @@ import { armCopy, armRoute, catalogPicture, RISKY } from './catalog.js';
 import { words } from './mission.js';
 import { timeText } from './script.js';
 import { crateIcon } from './zonecard.js';
+import { areaCard, glyph } from './effects.js';
 import { isFlagPole, isTeamHouse, placeName, unitName } from './names.js';
 
 const $ = id => document.getElementById(id);
@@ -24,8 +25,8 @@ export const onOpenPaths = fn => { openPaths = fn; };
 
 const item = (k, i) => It.items().find(o => o.k === k && o.i === i);
 const opt = (v, t, now, off) => `<option value="${v}"${v === now ? ' selected' : ''}${off ? ' disabled' : ''}>${esc(t)}</option>`;
-const field = (label, html) => `<div class="field"><label>${label}</label>${html}</div>`;
-const step = (id, v, min, by, label) => `<span class="step"><button type="button" data-by="-1" aria-label="Less">−</button>`
+export const field = (label, html) => `<div class="field"><label>${label}</label>${html}</div>`;
+export const step = (id, v, min, by, label) => `<span class="step"><button type="button" data-by="-1" aria-label="Less">−</button>`
   + `<input type="number" id="${id}" min="${min}" step="${by}" value="${v}" aria-label="${label}"><button type="button" data-by="1" aria-label="More">+</button></span>`;
 const turn = deg => field('Facing', `<button type="button" class="pill" id="if-rotl">Turn left</button><button type="button" class="pill" id="if-rotr">Turn right</button>
   <input id="if-rot" type="number" value="${deg}" step="15" aria-label="Facing, degrees">°`);
@@ -260,7 +261,7 @@ function switchCard(F, i) {
 }
 
 const KIND = { s0: 'teams', cz: 'crate zones', tp: 'tunnel ends', s6: 'units', tr: 'turrets and vehicles', in: 'objects',
-  fs: 'ending spots', hw: 'items at the start', pu: 'power-ups', fp: 'forward posts', hp: 'home posts', wp: 'route points', bc: 'black crates', sw: 'switches' };
+  fs: 'ending spots', hw: 'items at the start', pu: 'power-ups', fp: 'forward posts', hp: 'home posts', wp: 'route points', bc: 'black crates', sw: 'switches', ea: 'areas' };
 function groupCard(F, sel) {
   const n = {};
   for (const s of sel) n[s.k] = (n[s.k] || 0) + 1;
@@ -289,7 +290,7 @@ export function duplicate() {
 }
 
 // ---- the card itself ----
-const C = { s6: unitCard, tr: turretCard, in: objectCard, tp: tunnelCard, cz: zoneCard, bc: blackCard, sw: switchCard, ...POINTS };
+const C = { s6: unitCard, tr: turretCard, in: objectCard, tp: tunnelCard, cz: zoneCard, bc: blackCard, sw: switchCard, ea: areaCard, ...POINTS };
 let shut = '', shown = '', dragging = false;       // shut: the selection whose card was closed with ✕
 const nameOf = () => It.selection().map(s => s.k + s.i).join();
 
@@ -314,6 +315,7 @@ export function render() {
   if (team >= 0) pic.innerHTML = `<i class="chip" style="background:${o.colour}">${team + 1}</i>`;
   else if (sel.length < 2 && It.isRules(one.k)) pic.innerHTML = one.k === 'bc' ? crateIcon(2, 26) : `<i class="dot" style="background:${item('sw', one.i).col}"></i>`;
   else if (sel.length < 2 && (one.k === 'pu' || one.k === 'hw')) { pic.innerHTML = dropPics(item(one.k, one.i)); fillPics(pic); }
+  else if (sel.length < 2 && one.k === 'ea') pic.innerHTML = glyph(item('ea', one.i).kind, 38);
   else if (sel.length < 2) catalogPicture(one.k, one.i).then(u => { if (u) { const im = new Image(); im.alt = ''; im.src = u; pic.replaceChildren(im); } }).catch(() => {});
   card.querySelector('footer').hidden = sel.every(s => It.isRules(s.k));
   $('card-x').onclick = () => { shut = key; render(); };
@@ -342,7 +344,8 @@ export function follow(at) {
   const V = $('viewport'), W = V.clientWidth, H = V.clientHeight, [w, h] = size;
   const y3 = it.k === 'in' ? (it.alt || 0) / 8 : It.heightAt(it.x / 8, it.z / 8);
   const p = at(it.x, it.z, y3 + 0.5) || [W / 2, H / 2];
-  const edge = it.k === 'cz' ? Math.max(...[[-32, -32], [32, -32], [-32, 32], [32, 32]].map(([dx, dz]) => { const q = at(it.x + dx, it.z + dz, y3); return q ? Math.abs(q[0] - p[0]) : 0; })) : 0;
+  const [hw, hh] = it.k === 'ea' ? [it.w / 2, it.h / 2] : [32, 32];
+  const edge = it.k === 'cz' || it.k === 'ea' ? Math.max(...[[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh]].map(([dx, dz]) => { const q = at(it.x + dx, it.z + dz, y3); return q ? Math.abs(q[0] - p[0]) : 0; })) : 0;
   const gap = Math.min(edge + 24, W / 3) + (edge ? 0 : 22), right = p[0] + gap + w <= W - 8, left = !right && p[0] - gap - w >= 8;
   const x = right ? p[0] + gap : left ? p[0] - gap - w : W - w - 8;
   const y = Math.max(8, Math.min(H - h - 8, p[1] - 70));

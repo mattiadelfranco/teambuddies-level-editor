@@ -860,6 +860,12 @@ def apply_edits(entry, edits):
         if pth_path:
             pd = bytearray(open(pth_path, "rb").read())
             if len(pd) >= 16384 and bytes(pd[:16384]) != grid:
+                # what the ground does (the low half byte) is in the PND too, its rows from the south: kept the same
+                off = _tiles_layout(d)[3] + 4096 * 28
+                for k in range(16384):
+                    if (pd[k] ^ grid[k]) & 15:
+                        at = off + (127 - k // 128) * 128 + k % 128
+                        d[at] = d[at] & 0xF0 | grid[k] & 15
                 pd[:16384] = grid
                 open(pth_path, "wb").write(pd)
 

@@ -15,11 +15,12 @@ export const A = {
 
 export const BLOCKED = 16;
 
-function cells(hx, hz) {
-  const half = (A.size - 1) / 2;
+// the half-tiles under a square brush `size` of them wide, its middle at (hx, hz) in half-tiles
+export function cells(hx, hz, size = A.size) {
+  const half = (size - 1) / 2;
   const out = [];
-  for (let dz = 0; dz < A.size; dz++)
-    for (let dx = 0; dx < A.size; dx++) {
+  for (let dz = 0; dz < size; dz++)
+    for (let dx = 0; dx < size; dx++) {
       const x = Math.floor(hx - half + dx), z = Math.floor(hz - half + dz);
       if (x >= 0 && x < 128 && z >= 0 && z < 128) out.push(z * 128 + x);
     }

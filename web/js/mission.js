@@ -58,10 +58,9 @@ export function render() {
   const dealt = basesDealt()
     ? '<div class="hint">In this type of battle the game draws who starts where each time: house 1 is not always Team 1\'s. Teams, Who starts where, changes it.</div>' : '';
   const box = (title, note, html) => `<div class="box"><h3>${title}</h3>${note ? `<p class="hint">${note}</p>` : ''}${html}</div>`;
-  const zones = d.effects.map(x => card(tools(x.ri, false) + x.text)).join('');
   R.innerHTML = box('Goals', goals.length ? '' : 'None added: the usual ones of this battle count.', dealt + goals.join('') + addGoal())
     + box('Special events', rules.length || GUIDE.open() ? '' : 'None. For example: when a house is destroyed, a black crate falls.', rules.join('') + (GUIDE.open() ? GUIDE.html() : '<button type="button" class="add" data-new-event>+ New event</button>'))
-    + box('Zones that hurt or freeze', '', zones + addZone())
+    + '<p class="hint">Areas that hurt, heal or freeze are in <button type="button" class="link" data-go="ground">Ground</button>.</p>'
     + `<details${restOpen ? ' open' : ''} id="ms-rest"><summary>Time limit and everything else</summary>${d.setup.map(x => card(x)).join('')}
       <details id="lv-msraw"${rawOpen ? ' open' : ''}><summary>For experts: every number of the file (${m.records.length} records)</summary><div></div></details></details>`;
   R.querySelectorAll('.ms-weapon[data-weapon]').forEach(b => b.prepend(hiddenPicture(weaponAt(b))));
@@ -79,7 +78,7 @@ export function render() {
 }
 
 // ---- goals and rules from templates (script_edit.js) ----
-const chosen = { goal: 'destroy', zone: 'hurts' };
+const chosen = { goal: 'destroy' };
 let asking = null;      // a template waiting for its places: {script, text, done: for a list of places, its "Done"}
 const scriptKey = () => store.entry + '/' + (store.msn && store.msn.mode);
 const unitsToSend = () => SE.unitsToSend(store.msn.mode, store.ed.s6.records.map(r => r[0]));
@@ -92,8 +91,6 @@ function addRow(kind, html) {
   return `<div class="ms-add ms-ask">Click on the map: ${asking.text} ${asking.done ? '<button class="pill" data-done>Done</button>' : ''}<button class="pill" data-cancel>Cancel</button></div>`;
 }
 const addGoal = () => addRow('goal', choices('goal', SE.GOALS));
-const addZone = () => addRow('zone', choices('zone', SE.ZONES));
-
 // "New event": the steps are eventguide.js's
 function newEvent() {
   P.stop();
@@ -132,7 +129,7 @@ function addEvent(e) {
 
 // asks for a template's places one by one, then adds it to the script as one step to undo
 function addTemplate(kind) {
-  const t = kind === 'goal' ? SE.GOALS[chosen.goal] : SE.ZONES[chosen.zone];
+  const t = SE.GOALS[chosen.goal];
   const places = [], script = scriptKey();
   const finish = () => {
     asking = null;
@@ -256,7 +253,7 @@ export function wire() {
       else if (b.dataset.out) { const [a, k] = b.dataset.out.split('.'); changeScript(m => SE.takeFromCount(m, +a, +k)); }
       else if (make) addTemplate(make);
       else if (copy) changeScript(m => SE.copyRecord(m, +copy));
-      else if (remove) changeScript(m => (m.records[remove].t === 3 ? SE.removeZone : SE.removeWhole)(m, +remove));
+      else if (remove) changeScript(m => SE.removeWhole(m, +remove));
       else if ('done' in b.dataset) asking.done();
       else if ('cancel' in b.dataset) P.stop();
       return;

@@ -36,7 +36,11 @@ const rule = (m, o) => add(m, { ...EMPTY_RULE(), ...o });
 export const ending = (m, o) => add(m, { ...EMPTY_ENDING(), ...o });
 const counter = m => sensor(m, {});
 const clock = m => sensor(m, { mode: 5 });
-const zoneAt = (m, mode, p, o = {}) => sensor(m, { mode, scope: 1, teams: clone(EVERY_TEAM), zones: [[...toZone(p.x, p.z, side(mode), side(mode)), side(mode), side(mode)]], ...o });
+// p: its middle, and its size w x h in half-tiles when it has one of its own
+function zoneAt(m, mode, p, o = {}) {
+  const w = p.w || side(mode), h = p.h || side(mode);
+  return sensor(m, { mode, scope: 1, teams: clone(EVERY_TEAM), zones: [[...toZone(p.x, p.z, w, h), w, h]], ...o });
+}
 function atStart(m, c) {
   if (m.start.length >= MAX_START) throw new Error(`this script already does ${MAX_START} things at the start, the most there is room for`);
   m.start.push(c);
@@ -136,10 +140,10 @@ export function addToRule(m, ri, place) {
   addCounted(m, c, place);
 }
 
-// a zone that hurts or freezes, which no rule or goal uses
+// a zone that hurts, heals or freezes, which no rule or goal uses
 export function removeZone(m, ri) {
   const s = ofType(m, 3).findIndex(x => x.ri === ri);
-  if (usedZone(m, s)) throw new Error('a rule or a goal uses this zone: remove that first');
+  if (usedZone(m, s)) throw new Error('a rule or a goal uses this area: remove that first');
   drop(m, 3, s);
 }
 export const usedZone = (m, s) => m.hudSensor === s || ofType(m, 4).some(x => x.r.a === s || x.r.b === s)
@@ -235,11 +239,26 @@ export const GOALS = {
   },
 };
 
+// the zones that act by themselves, without a rule: on the map they are "areas" (items.js, effects.js)
 export const ZONES = {
   hurts: { label: 'A zone that hurts', places: [{ say: 'the zone that hurts' }], make: (m, [p]) => zoneAt(m, 2, p, { strength: -5 }) },
   heals: { label: 'A zone that heals', places: [{ say: 'the zone that heals' }], make: (m, [p]) => zoneAt(m, 2, p, { strength: 5 }) },
   freezes: { label: 'A zone that freezes', places: [{ say: 'the zone that freezes' }], make: (m, [p]) => zoneAt(m, 3, p, { strength: -80 }) },
 };
+export const zoneKind = r => (r.mode === 3 ? 'freezes' : r.strength > 0 ? 'heals' : 'hurts');
+// every rectangle of theirs: {ri: the record, r: it, k: which of its rectangles, z: [x, z, w, h]}
+export const areas = m => m.records.flatMap((r, ri) => (r.t === 3 && (r.mode === 2 || r.mode === 3) ? r.zones.map((z, k) => ({ ri, r, k, z })) : []));
+export function removeArea(m, ri, k) {
+  if (m.records[ri].zones.length > 1) m.records[ri].zones.splice(k, 1); else removeZone(m, ri);
+}
+// a copy of one rectangle, a zone of its own beside the first; the new record's place
+export function copyArea(m, ri, k) {
+  const r = clone(m.records[ri]), z = r.zones[k];
+  r.zones = [[z[0] + z[2] * 2 <= 128 ? z[0] + z[2] : Math.max(0, z[0] - z[2]), ...z.slice(1)]];
+  r.enabled = -1;      // no rule switches the copy on or off
+  add(m, r);
+  return m.records.length - 1;
+}
 
 // ---- a new event, from what the page's steps asked (eventguide.js) ----
 // {when: 'destroyed', objects: [[x, z] of the script], need: how many of them | 'enters', zone: {x, z} | 'time', time: ms,

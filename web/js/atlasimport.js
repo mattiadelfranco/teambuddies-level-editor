@@ -6,8 +6,9 @@
 // Imports are immediate server-side writes (mods/<entry>/*.TIM): they are
 // NOT part of undo/redo, but harmless until a tile actually uses the cell.
 import { store } from './store.js';
-import { api } from './api.js';
+import { api, b64u8 } from './api.js';
 import * as TL from './tiles.js';
+import * as SF from './surface.js';
 import { mapName } from './statics.js';
 
 const $ = id => document.getElementById(id);
@@ -147,8 +148,10 @@ export async function pickDst(cell) {
   if (msg && !confirm(msg)) return;
   const body = { dst: store.entry, src: IM.entry, srcCell: IM.cell,
                  srcClut: srcClut(), dstCell: cell };
-  let r;
+  let r, does = null;      // what the ground under it does on its own map
   try {
+    const l = await api.level(IM.entry);
+    if (l.pth) does = SF.learn(b64u8(l.tiles), b64u8(l.pth), srcCols()).get(IM.cell);
     r = await api.importCell(body);
   } catch (e) { r = { err: e.message }; }
   if (r.err) { store.say('⚠ The tile was not taken: ' + r.err); return; }
@@ -156,6 +159,7 @@ export async function pickDst(cell) {
   $('im-go').textContent = 'Take this tile…';
   TL.T.entry = null;                       // force a fresh /api/atlas fetch
   await TL.loadAtlas(store.entry);
+  SF.take(cell, does);
   TL.T.stamp.cell = cell;
   TL.T.stamp.autoClut = true;              // auto resolves to the imported CLUT
   if (n || anim) store.emit('tiles-restored');   // cell was visible: repaint ground

@@ -59,10 +59,13 @@ export function release(d) {
   else store.emit('again');
 }
 
-// a click on the ground: the crate zone whose square it is in, else nothing is selected any more
+// the smallest area that hurts, heals or freezes this place is in
+export const areaUnder = (wx, wz) => It.shown().filter(o => o.k === 'ea' && Math.abs(o.x - wx) <= o.w / 2 && Math.abs(o.z - wz) <= o.h / 2).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+
+// a click on the ground: the area or crate zone whose square it is in, else nothing is selected any more
 export function clickGround(wx, wz) {
   const zone = It.shown().filter(o => o.k === 'cz' && Math.abs(o.x - wx) <= 32 && Math.abs(o.z - wz) <= 32)
-    .sort((a, b) => Math.hypot(a.x - wx, a.z - wz) - Math.hypot(b.x - wx, b.z - wz))[0];
+    .sort((a, b) => Math.hypot(a.x - wx, a.z - wz) - Math.hypot(b.x - wx, b.z - wz))[0] || areaUnder(wx, wz);
   if (zone && !It.isSelected(zone)) { select(zone); return; }
   if (store.sel) store.apply(() => It.clearSelection(), 'select');
   if (!store.view.coords) return;

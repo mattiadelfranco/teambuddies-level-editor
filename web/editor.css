@@ -401,15 +401,25 @@ body[data-view='2d'] #groundbar { bottom: 14px; }
 .gb-now { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .gb-now button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 99px; }
 #gb-tiles canvas { border-radius: 9px; }
+#gb-effect h4 { margin-top: 4px; }
+#fx-area { grid-template-columns: repeat(3, 1fr); }
+#gb-effect .pick { font-size: 12px; line-height: 1.2; text-align: center; padding: 5px 2px; }
+input.short { width: 62px; }
+.pick:has(:disabled) { opacity: .4; }
+.fx-pic { width: 32px; height: 32px; margin: 3px; border-radius: 6px; }
+.fx-glyph { color: var(--c); }
+.fx-glyph rect { fill: color-mix(in srgb, var(--c) 28%, transparent); stroke-dasharray: 3 2.4; }
+#fx-say { margin: 0 0 6px; }
+#tl-target { margin-bottom: 9px; }
 #pl-atlas { display: block; }
 #groundbar.busy #gb-card { opacity: .15; pointer-events: none; }
 #viewport:has(#groundbar:not([hidden])) #guide { display: none; }
-@media (max-height: 830px) {      /* closer together */
+@media (max-height: 895px) {      /* closer together */
   .gb-set { gap: 0; }
   .gb-set > span { display: none; }
   .gb-set button { width: 34px; height: 34px; }
 }
-@media (max-height: 730px) {      /* two columns */
+@media (max-height: 795px) {      /* two columns */
   .gb-set { display: grid; grid-template-columns: 36px 36px; justify-content: center; }
   #gb-tools { border-radius: 34px; padding: 8px; }
   .gb-set:first-child button { grid-column: 1 / -1; justify-self: center; }

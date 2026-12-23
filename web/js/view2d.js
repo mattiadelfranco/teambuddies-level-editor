@@ -7,6 +7,8 @@ import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
 import * as AI from './aiwalk.js';
+import * as FX from './effects.js';
+import { paint as paintKinds } from './surface.js';
 import { catalogPicture } from './catalog.js';
 import * as P from './placing.js';
 import * as LABELS from './labels.js';
@@ -77,6 +79,7 @@ export function draw() {
 
   if (v.layers.hm) drawHeightmap();
   if (v.layers.pth) drawPth();
+  if (v.layers.kinds) paintKinds(ctx, W);
   drawSections();
   drawMarkers();
   if (PA.rect) {   // the play area: what is cut away darkened
@@ -101,6 +104,11 @@ export function draw() {
     ctx.strokeStyle = AI.A.mode === 'block' ? '#ff4646' : '#2ed573';
     ctx.lineWidth = 1.5 * px;
     ctx.strokeRect(x, z, s * 4, s * 4);
+  }
+  if (store.tool === 'effect' && cursor) {
+    const g = FX.preview(...cursor);
+    ctx.fillStyle = `rgba(${g.col},.45)`; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * px;
+    ctx.fillRect(g.x, g.z, g.w, g.h); ctx.strokeRect(g.x, g.z, g.w, g.h);
   }
   // brush cursor (heights tool)
   if (store.tool === 'height' && cursor) {
@@ -265,6 +273,12 @@ function drawMarkers() {
       ctx.fillStyle = it.col + '66'; ctx.strokeStyle = on(it) ? '#fff' : it.col;
       ctx.lineWidth = (on(it) ? 3 : 1.5) * px;
       ctx.fillRect(it.x - it.w / 2, it.z - it.h / 2, it.w, it.h); ctx.strokeRect(it.x - it.w / 2, it.z - it.h / 2, it.w, it.h);
+    } else if (it.k === 'ea') {
+      const r = [it.x - it.w / 2, it.z - it.h / 2, it.w, it.h];
+      ctx.fillStyle = it.col + (on(it) ? '66' : '40'); ctx.strokeStyle = on(it) ? '#fff' : it.col; ctx.lineWidth = (on(it) ? 3 : 2) * px;
+      ctx.setLineDash([5 * px, 4 * px]);
+      ctx.fillRect(...r); ctx.strokeRect(...r);
+      ctx.setLineDash([]);
     } else if (it.k === 'tp') {
       // teleport zone: its rect, plus an arrow to the paired destination
       const w = Math.max(it.w, 4), h = Math.max(it.h, 4);
@@ -411,6 +425,9 @@ export function init2d(canvas) {
       drag = { ai: true };
       store.beginGesture();
       AI.paintAt(wx, wz, e.altKey);
+    } else if (store.tool === 'effect') {
+      drag = { effect: true };
+      FX.press(wx, wz, e.altKey);
     } else if (store.tool === 'tiles') {
       const kind = TL.press(wx / 8, wz / 8, e.altKey);
       if (kind) drag = kind === 'rect' ? { tile: [[wx / 8, wz / 8], [wx / 8, wz / 8]] } : { paint: true };
@@ -452,6 +469,7 @@ export function init2d(canvas) {
       setRect(drag.wx / 8, drag.wz / 8, wx / 8, wz / 8);
       store.emit('playarea');
     } else if (drag.ai) AI.paintAt(wx, wz, e.altKey);
+    else if (drag.effect) FX.move(wx, wz, e.altKey);
     else if (drag.tile) drag.tile[1] = [wx / 8, wz / 8];
     else if (drag.paint) TL.paintAt(wx / 8, wz / 8, e.altKey);
     else if (drag.box) drag.box = [drag.box[0], drag.box[1], inMap(wx), inMap(wz)];
@@ -466,6 +484,7 @@ export function init2d(canvas) {
     if (!d || store.view.mode !== '2d') return;
     if (d.item) STAGE.release(d.item);
     else if (d.tile) TL.release(d.tile[0], d.tile[1]);
+    else if (d.effect) FX.release();
     else if (d.paint) { TL.T.cloneDelta = null; store.endGesture(); } else if (d.ai) store.endGesture();
     else if (d.area) { PA.drawing = false; store.emit('playarea'); } else if (d.box) {
       const b = d.box;

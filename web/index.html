@@ -150,6 +150,12 @@
       <p class="lead">Pick a tool at the right of the map. With Move, or with Space held, dragging moves the map as usual.</p>
       <p class="hint">Made a wall or a cliff? <button class="link" data-go="advanced">Tell the computer players</button> they can't walk there.</p>
       <div class="box">
+        <h3>What the ground does</h3>
+        <p class="hint">Lava burns, ice is slippery, mud is slow. You can also draw areas that hurt, heal or freeze.</p>
+        <button id="fx-open" class="pill main">Show and change it</button>
+        <div id="fx-list"></div>
+      </div>
+      <div class="box">
         <h3>Make the map smaller</h3>
         <p class="hint">Draw the part to keep. What stands outside is taken away; teams and crate zones come inside.</p>
         <button id="pa-draw" class="pill">Draw the part to keep</button> <span id="pa-size" class="hint"></span>
@@ -180,7 +186,7 @@
       <p class="lead">A map works without touching any of this.</p>
       <div class="box">
         <h3>Where computer players can walk</h3>
-        <p class="hint">Only the computer's buddies and animals follow this. People can still go everywhere.</p>
+        <p class="hint">Only the computer's buddies and animals follow this. People can still go everywhere, and lava, ice or mud does nothing there.</p>
         <button id="ai-open" class="pill">Show and change it</button>
         <div id="ai-tools" hidden>
           <div class="chips">
@@ -240,6 +246,17 @@
           <label class="tick" id="br-snaprow"><input id="br-snap" type="checkbox" checked> Half-tile steps, like the game's maps</label>
           <label class="tick"><input id="ly-hm" type="checkbox"> Colour the map by height</label>
         </div>
+        <div id="gb-effect">
+          <h4>Paint it, in any shape</h4>
+          <div class="picks" id="fx-paint"></div>
+          <h4>Or draw an area</h4>
+          <div class="picks" id="fx-area"></div>
+          <p id="fx-say" role="status"></p>
+          <label class="slide" id="fx-sizerow">Size <input id="fx-size" type="range" min="0.5" max="6" step="0.5" value="2"><output id="fx-sizev">2</output></label>
+          <p class="hint" id="fx-more"></p>
+          <button class="link" id="fx-both">Paint its picture too</button>
+        </div>
+        <button id="tl-target" class="pill main">Fill the area with it</button>
         <div id="gb-tiles">
           <div class="gb-now" id="gb-stamp">
             <canvas id="pl-stamp" width="48" height="48"></canvas>
@@ -248,6 +265,8 @@
           </div>
           <canvas id="pl-atlas" width="256" height="256" title="This map's tiles"></canvas>
         </div>
+        <label class="tick" id="tl-actsrow"><input id="tl-acts" type="checkbox" checked> The ground acts like its picture</label>
+        <p class="hint" id="tl-actsay"></p>
         <label class="slide" id="tl-sizerow">Size <input id="tl-size" type="range" min="1" max="4" value="1"><output id="tl-sizev">1</output></label>
         <button id="tl-again" class="pill">Copy from another place</button>
         <div class="gb-now" id="tl-turnrow">

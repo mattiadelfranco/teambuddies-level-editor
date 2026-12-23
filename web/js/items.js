@@ -8,13 +8,15 @@ import { store, tos16, snapOdd } from './store.js';
 import { OWN_TOY, recordName, newRecord, defaultProfile, title } from './statics.js';
 import { modelName, placeNames, unitName } from './names.js';
 import { specials } from './specials.js';
-import { moveTo } from './script.js';
+import { areas, copyArea, removeArea, zoneKind } from './script_edit.js';
+import { moveTo, zoneSpot, toZone } from './script.js';
 import { COLORS, addPart, cratesNear, joinSide, parts as teamParts, wantsCrates } from './teams.js';
 
 const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
 // PLD section of each kind of marker (mappanel.js shows and hides them by it); 'in' and 'tr' are not in the PLD
-export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 14, hp: 15, wp: 16, bc: 20, sw: 20 };
-// 20 is none of the PLD's: the black crates and their switches are the rules' (specials.js)
+export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 14, hp: 15, wp: 16, bc: 20, sw: 20, ea: 100 };
+// 20 and 100 are none of the PLD's, they are in the mission script: the black crates and their switches (specials.js), and
+// 'ea', the areas that hurt, heal or freeze
 export const isRules = k => k === 'bc' || k === 'sw';
 // the markers that are one point of a list in store.ed.pts, and that list
 const LIST = { fs: 's1', hw: 's2', pu: 's12', fp: 's14', hp: 's15' };
@@ -25,6 +27,12 @@ export const wpOf = (r, j) => r * WP + j;
 // each route has its colour, the same in the lists, in the cards and on the map
 const ROUTE_COL = ['#ff6bd6', '#4fd0ff', '#ffb13d', '#b6f04a', '#b79bff', '#ff8a7a', '#3fe0b0', '#f4f4f4', '#e0c08a', '#7f9bff'];
 export const routeColor = r => ROUTE_COL[r % ROUTE_COL.length];
+
+// an area's index: its record in the script * AREA + which of its rectangles (at most 4)
+const AREA = 8;
+export const areaAt = i => [Math.floor(i / AREA), i % AREA];
+export const areaIndex = (ri, k) => ri * AREA + k;
+export const AREAS = { hurts: { name: 'Hurts', col: '#ff5a5a' }, heals: { name: 'Heals', col: '#5fe08a' }, freezes: { name: 'Freezes', col: '#8fdcff' } };
 
 const w2raw = w => Math.round((w / 8 - 32) * 2 * 256) & 0xffff;
 
@@ -42,6 +50,10 @@ export function items() {
     k: 'cz', i, x: p[0] * 8, z: p[1] * 8, place: places[i],
     lbl: 'Crate zone, ' + places[i].toLowerCase(), col: '#ff9f1a',
   }));
+  if (store.msn && store.msn.model) for (const { ri, r, k, z } of areas(store.script())) {
+    const s = zoneSpot(z), kind = zoneKind(r);
+    out.push({ k: 'ea', i: areaIndex(ri, k), x: s.x + s.w / 2, z: s.z + s.h / 2, w: s.w, h: s.h, kind, lbl: 'Area that ' + kind, col: AREAS[kind].col });
+  }
   const tunnel = tunnelNames(st.s10);
   // teleport zones (s10): rect stored in HALF-tiles -> canvas world = v*4
   st.s10.forEach((r, i) => {
@@ -199,6 +211,9 @@ export function moveItem(it, wx, wz) {
     moveTo(m, `records.${o.ri}.${it.k === 'bc' ? 'crates' : 'zones'}.${o.k}`, wx, wz);
     st.scripts[store.msn.mode] = { ...st.scripts[store.msn.mode], model: m };
     things = null;
+  } else if (it.k === 'ea') {
+    const [ri, k] = areaAt(it.i), z = store.ownScript().records[ri].zones[k], [x, y] = toZone(wx, wz, z[2], z[3]);
+    z[0] = Math.max(0, Math.min(128 - z[2], x)); z[1] = Math.max(0, Math.min(127 - z[3], y));
   }
 }
 
@@ -428,6 +443,8 @@ export function duplicateSel() {
     st.zcfg.push(st.zcfg[sel.i] ? st.zcfg[sel.i].slice() : null);
     st.zcfgTouched = true;
     store.sel = { k: 'cz', i: st.s3.length - 1 };
+  } else if (sel.k === 'ea') {
+    try { store.sel = { k: 'ea', i: areaIndex(copyArea(store.ownScript(), ...areaAt(sel.i)), 0) }; } catch (e) { store.sel = null; }      // no room
   } else if (sel.k === 's0') {
     // beside it, clear of the first one and all on the map (moveItem)
     const it = items().find(o => o.k === 's0' && o.i === sel.i), i = st.s0.length;
@@ -464,6 +481,10 @@ export function deleteSel() {
   if (sel.k === 's6') st.s6.records.splice(sel.i, 1);
   else if (sel.k === 'tr') st.extra.splice(sel.i, 1);
   else if (sel.k === 'in') st.inst.splice(sel.i, 1);
+  else if (sel.k === 'ea') {
+    try { removeArea(JSON.parse(JSON.stringify(store.script())), ...areaAt(sel.i)); } catch (e) { return e.message[0].toUpperCase() + e.message.slice(1) + '.'; }
+    removeArea(store.ownScript(), ...areaAt(sel.i));
+  }
   else if (sel.k === 'cz') {
     if (st.s3.length <= 1) return 'A map needs at least one crate zone.';
     st.s3.splice(sel.i, 1); st.zcfg.splice(sel.i, 1); st.zcfgTouched = true;

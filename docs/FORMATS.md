@@ -325,6 +325,23 @@ calibration predated the exact tile-array offset fix and is obsolete.
   each, rows from the south (the .PTH's go from the north): 1 ice, 2 snow or sand, 3 water, 4 lava, 5 mud,
   7 poison, 0 anything else. The .PTH's low half byte is the same. The animation queue follows it, at
   `tiles_start + 131072`.
+- **Ground types** (the .PTH's low half byte): what the ground does. The game reads it from the .PTH under every unit
+  (EU `800AC6C4`, `800574DC`), the picture has no part in it. Measured in battles with the European disc:
+
+  | type | ground | a unit on it |
+  |---|---|---|
+  | 0 | plain | walks 2.0 tiles in 10 ticks |
+  | 1 | ice | starts slowly, then slides |
+  | 2 | snow, sand | walks 1.4 tiles |
+  | 3 | water | walks as on plain ground; puts out a burning unit |
+  | 4 | lava | burns: dead in about 8 seconds |
+  | 5 | mud | walks 0.96 tiles |
+  | 6 | | hardly any grip; no level has it |
+  | 7 | poison | as lava |
+  | 8 | | about as plain; a few cells of PORKSCRATCHIN |
+
+  With bit 0x10 (no-go for the computer) the type counts as 0, for everybody. The computer's units do not avoid lava,
+  nor does a border of no-go cells keep them out of it: only collision lines (.CL2) do, and those stop everybody.
 - **A pad's picture** is the 2×2 tiles centred on its s0 record (the coloured
   square with its arrows) plus one animation entry of type 1 per tile, each with
   frames of its own (the game recolours the frames for the team). Nothing in the

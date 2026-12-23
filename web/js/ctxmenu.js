@@ -5,6 +5,7 @@ import * as It from './items.js';
 import { room } from './teams.js';
 import { addTeam, addZone } from './catalog.js';
 import { menu as groundMenu } from './ground.js';
+import { areaUnder } from './stage.js';
 import { duplicate, remove, selectTeam, teamOf } from './card.js';
 
 let el = null;
@@ -38,7 +39,7 @@ const tell = err => { if (err) store.say('⚠ ' + err); };
 // the items like this one: the same kind, and the same model / unit type / turret type
 function likeThis(it) {
   const st = store.ed;
-  const key = o => o.k === 'in' ? st.inst[o.i][0] : o.k === 's6' ? st.s6.records[o.i][0] : o.k === 'tr' ? st.extra[o.i][5] : 0;
+  const key = o => o.k === 'in' ? st.inst[o.i][0] : o.k === 's6' ? st.s6.records[o.i][0] : o.k === 'tr' ? st.extra[o.i][5] : o.k === 'ea' ? o.kind : 0;
   const k = key(it);
   return It.items().filter(o => o.k === it.k && key(o) === k && (o.k !== 'in' || store.view.layers.obj));
 }
@@ -46,7 +47,11 @@ function likeThis(it) {
 // x, y: the page position of the click; it: the item under it (null: empty ground); w: the ground point there
 // ([wx, wz] canvas world) for the placing entries
 export function openFor(x, y, it, w) {
-  const ground = !it && w && groundMenu(...w);
+  const ground = !it && w && groundMenu(...w), area = ground && store.tool === 'select' && areaUnder(...w);
+  if (area) {
+    store.apply(() => It.setSelection([area]), 'select');
+    ground.unshift({ label: 'Duplicate the area', run: duplicate }, { label: 'Delete the area', danger: true, run: remove }, '-');
+  }
   if (ground) { openMenu(x, y, ground); return true; }
   if (it && !It.isSelected(it)) {
     if (it.k === 's0') selectTeam(it.i); else store.apply(() => It.setSelection([it]), 'select');
