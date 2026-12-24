@@ -43,14 +43,14 @@ function drawSpecial() {
     return l;
   }));
   count();
-  const s = $('ai-size');
+  const s = $('ai-mapsize');
   s.value = String(state.size || 64);
-  $('ai-size-note').hidden = s.value === '64';
+  $('ai-mapsize-note').hidden = s.value === '64';
   s.onchange = () => {
     const was = state.size || 64;
     state.size = +s.value;
-    $('ai-size-note').hidden = s.value === '64';
-    api.ai('special', { size: state.size }).catch(e => { state.size = was; s.value = String(was); $('ai-size-note').hidden = was === 64; bad(e); });
+    $('ai-mapsize-note').hidden = s.value === '64';
+    api.ai('special', { size: state.size }).catch(e => { state.size = was; s.value = String(was); $('ai-mapsize-note').hidden = was === 64; bad(e); });
   };
 }
 
@@ -64,7 +64,7 @@ function pickWay(to) {
   $('ai-back').hidden = !way;
   $('ai-title').textContent = WAYS[way] || 'Create with AI';
   if (way) $('ai-' + way).querySelector('.ai-what-goes').append($('ai-what'));
-  $('ai-size-row').hidden = way === 'random';      // a random map is always the game's size
+  $('ai-mapsize-row').hidden = way === 'random';      // a random map is always the game's size
   $('ai-settings').hidden = true;
   if (way !== 'here') apps();
   if (state) render();
