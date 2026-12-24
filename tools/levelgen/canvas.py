@@ -5,7 +5,7 @@ import numpy as np
 
 from .level import CORNERS, Prop, steep
 from .pieces import label
-from .size import M, N
+from . import size as SZ
 
 ALL = tuple((k, f) for f in (False, True) for k in range(4))    # the 8 ways to turn a square: (quarter turns, mirrored)
 HURTS = (4, 7)                          # surfaces: lava, poison
@@ -89,15 +89,15 @@ class Canvas:
 
     def __init__(self, kit, material, height, rng):
         self.kit, self.rng = kit, rng
-        self.at = np.full((N + 1, N + 1), material, int)
-        self.height = np.full((N + 1, N + 1), height, int)
+        self.at = np.full((SZ.N + 1, SZ.N + 1), material, int)
+        self.height = np.full((SZ.N + 1, SZ.N + 1), height, int)
         look, turn = kit.fill[material]
-        self.look = np.full((N, N), look, int)
-        self.turn = np.empty((N, N, 4), np.int8)
+        self.look = np.full((SZ.N, SZ.N), look, int)
+        self.turn = np.empty((SZ.N, SZ.N, 4), np.int8)
         self.turn[:] = turn
-        self.use = np.zeros((N, N), np.int8)
-        self.surface = np.zeros((2 * N, 2 * N), np.uint8)
-        self._surfaces(np.ones((N, N), bool))
+        self.use = np.zeros((SZ.N, SZ.N), np.int8)
+        self.surface = np.zeros((2 * SZ.N, 2 * SZ.N), np.uint8)
+        self._surfaces(np.ones((SZ.N, SZ.N), bool))
         self.props, self.turrets, self.zones, self.hidden, self.powerups = [], [], [], [], []
         self.jumps, self.tunnels = [], []          # the launch pads' pictures; what throws where (extras.py)
         self.timers, self.items = [], []           # what drops at each of powerups; the toy at each of hidden, or -1
@@ -122,7 +122,7 @@ class Canvas:
         busy = np.pad(self.use != FREE, 1)
         ok &= ~(busy[:-1, :-1] | busy[1:, :-1] | busy[:-1, 1:] | busy[1:, 1:])
         p = np.pad(ok, 1, constant_values=True)
-        return ok & np.logical_and.reduce([p[1 + a:N + 2 + a, 1 + b:N + 2 + b] for a in (-1, 0, 1) for b in (-1, 0, 1)])
+        return ok & np.logical_and.reduce([p[1 + a:SZ.N + 2 + a, 1 + b:SZ.N + 2 + b] for a in (-1, 0, 1) for b in (-1, 0, 1)])
 
     def region(self, mask, band, inside="high", rise=None, smallest=9):
         """Draws a region with the band's edge around it, as much of mask as fits. Returns the corners it took."""
@@ -149,7 +149,7 @@ class Canvas:
         return got
 
     def _edge(self, got, band, inside, inner):
-        q = np.stack([got[a:a + N, b:b + N] for a, b in CORNERS], -1)
+        q = np.stack([got[a:a + SZ.N, b:b + SZ.N] for a, b in CORNERS], -1)
         n = q.sum(-1)
         look, turn = self.kit.fill[inner]
         self.look[n == 4], self.turn[n == 4] = look, turn
@@ -178,14 +178,14 @@ class Canvas:
         level, with gap tiles of plain ground around"""
         own = turned(piece.piece.tiles, op)
         h, w = own.shape
-        if r < 0 or c < 0 or r + h > N or c + w > N:
+        if r < 0 or c < 0 or r + h > SZ.N or c + w > SZ.N:
             return False
         if gap:
             own = grow(np.pad(own, gap), gap)
             r, c = r - gap, c - gap
             h, w = own.shape
             top, left = max(-r, 0), max(-c, 0)
-            own = own[top:N - r, left:N - c]
+            own = own[top:SZ.N - r, left:SZ.N - c]
             r, c = max(r, 0), max(c, 0)
             h, w = own.shape
         if (self.use[r:r + h, c:c + w][own] != FREE).any():
@@ -213,7 +213,7 @@ class Canvas:
         self.look[r:r + h, c:c + w][own] = look[own]
         self.turn[r:r + h, c:c + w][own] = turns[own]
         self.use[r:r + h, c:c + w][own] = PIECE
-        mask = np.zeros((N, N), bool)
+        mask = np.zeros((SZ.N, SZ.N), bool)
         mask[r:r + h, c:c + w] = own
         self._surfaces(mask)
         if not piece.flat:
@@ -240,7 +240,7 @@ class Canvas:
 
     # ---------------------------------------------------------------- props --
     def ground_at(self, x, z):
-        r, c = min(int(z), N - 1), min(int(x), N - 1)
+        r, c = min(int(z), SZ.N - 1), min(int(x), SZ.N - 1)
         fz, fx = z - r, x - c
         h = self.height[r:r + 2, c:c + 2]
         return int(round((h[0, 0] * (1 - fx) + h[0, 1] * fx) * (1 - fz) + (h[1, 0] * (1 - fx) + h[1, 1] * fx) * fz))

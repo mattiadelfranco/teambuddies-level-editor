@@ -26,8 +26,17 @@ import os
 import struct
 import sys
 
-T = int(os.environ.get("TB_MAP_SIZE", "64"))   # the map's side in tiles (the PC port's bigger maps: levelgen/size.py)
+T = 64                # the map's side in tiles: resize() for one of the PC port's bigger maps
 N, U, W0, INSET, OUTSET, MARGIN, MAXV = 2 * T, 256, -256 * T, 64, 384, 256, 200
+
+
+def resize(tiles):
+    """the side of the maps whose walls are built from now on; returns the side it was"""
+    global T, N, W0
+    was, T = T, int(tiles)
+    N, W0 = 2 * T, -256 * T
+    return was
+
 CLIFF = 1024     # RAM height units
 BURNS = (4, 7)   # ground types: lava, poison
 POCKET = 16      # half-cells: land this small, closed in by lava, is taken for lava

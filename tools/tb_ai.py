@@ -20,7 +20,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tb_paths import DATA, PORT_MAPS  # noqa: E402
-from levelgen.size import K, M, N  # noqa: E402
 
 BIND = os.path.join(DATA, "dat_estratto", "bind")
 SHELF = os.path.join(DATA, "ai-maps")
@@ -46,7 +45,7 @@ What a battle is: 2 or 4 teams of small soldiers. Crates fall in crate zones; a 
 stacks them and gets weapons, buddies, vehicles. The better armed team wins, so crate zones are what teams fight over.
 
 The game's own habits, measured on its 45 maps
-- SIDE x SIDE tiles. Places are [x, z]: x to the east, z to the south, the middle is [MID, MID]. A buddy is about half a tile.
+- 64 x 64 tiles. Places are [x, z]: x to the east, z to the south, the middle is [32, 32]. A buddy is about half a tile.
 - Fair: the map is the same after a half turn (symmetry 2) or a quarter turn (4). You write one half or quarter; the \
 copies are made. With symmetry 2, two bases make four teams.
 - Bases are level, near corners or sides, 20 to 46 tiles apart on foot; behind each its house and flag (put there for you).
@@ -64,7 +63,7 @@ one or two of them, and place all of them with a reason.
 PLAN = """The plan, JSON:
 name; about (your idea, a sentence); world; goal deathmatch | domination | capture | bombball; teams 2 or 4; symmetry 2 | \
 4 | 1; bases [[x, z]] (those you write times symmetry = teams; at least 8 from the sides); crates [[x, z]] (crate zones; \
-[MID, MID] is the contested one with blue crates; none in bombball); points [[x, z]] (domination's flags).
+the one in the middle of the map is the contested one with blue crates; none in bombball); points [[x, z]] (domination's flags).
 rim {"depth": 1-12, "steps": 0 | 1, "gaps": [[x, z, radius]]} closes the border with hills; leave it out for none.
 regions, drawn in order, each on what is there: {"kind", "shape", ...}
   kind: hill (cannot be climbed) | plateau (a step up, climbable) | hollow (a step down) | patch (another ground, no rise) \
@@ -110,19 +109,29 @@ should 12 tiles pass without a wall, a pond, a step, a building, a group of tree
 for empty stretches, and look closer at the middle and between the bases.
 - Crate zones: the contested one, one or two by each base, and one in every district between two teams: about {z0} to \
 {z1} in all. A team should never have to walk 30 tiles to find crates.
-- Bases can be 60 to 90 tiles apart, a long walk. Give every team a vehicle by its base and a launch pad or two that \
+- Bases can be {far0} to {far1} tiles apart, a long walk. Give every team a vehicle by its base and a launch pad or two that \
 throw towards the middle or over an obstacle, and put power-ups and turrets along the ways, so the walk is a choice of \
 routes with something on each. Up to {most} turrets and vehicles in all, still at most 4 kinds.
 - furniture, flowers and props mean the same share as on the game's maps (the numbers are per 64 x 64 tiles): keep them \
 as high as you would there, .15 to .25, .04 to .06 and 30 to 50, on top of what you place yourself."""
-if N != 64:            # a bigger map of the PC port (TB_MAP_SIZE): the same habits, and what changes with the room
-    GUIDE += BIG.format(n=N, k=K, d=round(K * 2.3), r0=round(8 * K), r1=round(16 * K), z0=round(3.5 * K), z1=round(5 * K),
-                        most=round(12 * K))
-    GUIDE = GUIDE.replace("The game's own habits, measured on its 45 maps\n- SIDE x SIDE tiles.",
-                          "The game's own habits, measured on its 45 maps of 64 x 64 tiles\n- This map: SIDE x SIDE tiles.")
-    GUIDE = GUIDE.replace("Bases are level, near corners or sides, 20 to 46 tiles apart on foot;",
-                          "Bases are level, near corners or sides (in the game 20 to 46 tiles apart on foot; here see below);")
-GUIDE, PLAN = (s.replace("SIDE", str(N)).replace("MID", str(M)) for s in (GUIDE, PLAN))
+SIZES = {64: "as the game's", 96: "large", 120: "huge"}     # what the player can ask for (the PC port's bigger maps)
+
+
+def guide(n=64):
+    """what the designer is told, for a map n tiles a side"""
+    if n == 64:
+        return GUIDE
+    k = n * n / 4096
+    g = GUIDE.replace("The game's own habits, measured on its 45 maps\n- 64 x 64 tiles. Places are [x, z]: x to the east, z to the "
+                      "south, the middle is [32, 32].",
+                      f"The game's own habits, measured on its 45 maps of 64 x 64 tiles\n- This map: {n} x {n} tiles. Places are "
+                      f"[x, z]: x to the east, z to the south, the middle is [{n // 2}, {n // 2}].")
+    g = g.replace("Bases are level, near corners or sides, 20 to 46 tiles apart on foot;",
+                  "Bases are level, near corners or sides (in the game 20 to 46 tiles apart on foot; here see below);")
+    assert g != GUIDE
+    return g + BIG.format(n=n, k=k, d=round(k * 2.3), r0=round(8 * k), r1=round(16 * k), z0=round(3.5 * k), z1=round(5 * k),
+                          most=round(12 * k), far0=round(n * .5), far1=round(n * .75))
+
 
 PLACE = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}
 PLAN_SCHEMA = {
@@ -231,6 +240,12 @@ def _json(path, value=None):
 MADE = os.path.join(SHELF, "given.json")    # a custom map's id: the code of the map it was given
 
 
+def size_wanted():
+    """the side of the maps the player asked for, in tiles: 64 until told otherwise"""
+    n = _json(SPECIAL).get("size", 64)
+    return n if n in SIZES else 64
+
+
 def wanted():
     """the player's ticks: {kind of special thing: use it or not}, until told otherwise all of them but the larger pads"""
     from levelgen.extras import ASKED, KINDS
@@ -240,7 +255,8 @@ def wanted():
 
 def want(ticks):
     """keeps the player's ticks"""
-    _json(SPECIAL, {k: bool(ticks.get(k, v)) for k, v in wanted().items()})
+    n = ticks.get("size", size_wanted())
+    _json(SPECIAL, {**{k: bool(ticks.get(k, v)) for k, v in wanted().items()}, "size": n if n in SIZES else 64})
 
 
 def slug(s):
@@ -265,7 +281,7 @@ def keep(canvas, kit, plan, notes, bad, now, author="", ident=""):
     if not bad:
         save.package(canvas, kit, os.path.join(path, "map.tbmap"), name, author or "unknown",
                      ident or f"ai.{slug(name)}", plan.get("about", ""), plan["goal"])
-    im = save.preview(canvas, kit, 32 * 64 // N // 4 * 4).convert("RGB")
+    im = save.preview(canvas, kit, 32 * 64 // plan.get("size", 64) // 4 * 4).convert("RGB")
     im.save(os.path.join(path, "large.jpg"), quality=88)
     im.resize((512, 512)).save(os.path.join(path, "small.jpg"), quality=88)
     _json(os.path.join(path, "info.json"), {"plan": plan, "bad": bad, "notes": notes, "at": time.time(), "name": name,
@@ -283,6 +299,7 @@ def _draw(plan, tries=TRIES):
     plan["name"] = str(plan.get("name") or "New map")[:40]
     plan["about"] = str(plan.get("about") or "")[:300]
     plan.pop("idea", None)
+    plan["size"] = plan.pop("_size", None) or size_wanted()     # the player's choice, not the designer's
     try:
         plan = plans.check(plan)
         if not plan.get("textures"):
@@ -377,7 +394,7 @@ def start_level(desk, world="", goal=""):
     except ValueError as x:
         raise Problem(str(x)) from None
     b = desk_builder
-    s = [GUIDE, PLAN, "", f"World: {world}" + (" (chosen for you; another is fine)" if chosen else "") + f", goal: {goal}."]
+    s = [guide(size_wanted()), PLAN, "", f"World: {world}" + (" (chosen for you; another is fine)" if chosen else "") + f", goal: {goal}."]
     for kind in plans.KINDS:
         edges = b.bands(kind, b.main[0])
         s.append(f"- {kind}: " + ("; ".join(f"edge {i}, {e.rise} {'up' if side == 'high' else 'down'}" if e.rise else f"edge {i}, level"
@@ -433,15 +450,16 @@ def _object(v, what):
 def change_level(desk, map="", changes=None):  # noqa: A002 - the AI's own word for it
     plan = dict(info(map)["plan"])
     plan.update(_object(changes, "changes"))
+    plan["_size"] = info(map)["plan"].get("size", 64)       # a map keeps its size
     return _said(*_draw(plan))
 
 
-def look_closer(desk, map="", at=(M, M), size=20):  # noqa: A002
+def look_closer(desk, map="", at=None, size=20):  # noqa: A002
     from PIL import Image, ImageDraw
-    info(map)
+    N = info(map)["plan"].get("size", 64)
     try:
         size = min(max(float(size), 8), 40)
-        x, z = (min(max(float(v), size / 2), N - size / 2) for v in at[:2])
+        x, z = (min(max(float(v), size / 2), N - size / 2) for v in (at or (N / 2, N / 2))[:2])
     except (TypeError, ValueError):
         raise Problem("at must be [x, z]") from None
     im = Image.open(os.path.join(folder(map), "large.jpg"))

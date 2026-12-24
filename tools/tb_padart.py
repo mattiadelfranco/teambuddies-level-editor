@@ -643,6 +643,12 @@ def enlarge(art, tim, pnd, make=False, pads=()):
     return changed
 
 
+def side_of(pnd):
+    """a map's side in tiles: 64, or what the PND of one of the PC port's bigger maps says"""
+    n = struct.unpack_from("<H", pnd, 8)[0] - 1 if len(pnd) >= 12 else 64
+    return n if n in range(72, 121, 8) else 64
+
+
 def place(folder):
     """The pads of a custom map that stand between tiles go to the nearest place where a pad fits: level, dry ground
     with nothing on it, 4 tiles or more from the other pads, that can be walked to from where the pad was (a small
@@ -652,7 +658,7 @@ def place(folder):
         return False
     with open(pld, "rb") as a, open(pnd, "rb") as b, open(pth, "rb") as c:
         p, d, walk = bytearray(a.read()), b.read(), c.read()[:128 * 128]
-    if struct.unpack_from("<H", d, 8)[0] != 65:      # a bigger map of the PC port: its pads are left where they are
+    if side_of(d) != 64:      # a bigger map of the PC port: its pads are left where they are
         return False
     pads = pad_tiles(p)
     if None not in pads or pad_size(p) == 3:
@@ -771,7 +777,7 @@ def settle_folder(bind, folder, entry):
         return False
     with open(pnd, "rb") as a, open(pld, "rb") as b:
         d, p = bytearray(a.read()), b.read()
-    if not settle_pads(d, p, art, bare, side=struct.unpack_from("<H", d, 8)[0] - 1):
+    if not settle_pads(d, p, art, bare, side=side_of(d)):
         return placed
     with open(pnd, "wb") as f:
         f.write(d)

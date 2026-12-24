@@ -10,7 +10,7 @@ from . import extras, objectives, shapes
 from .canvas import ALL, FREE, KEPT, PIECE, TAKEN, Canvas, grow, moved, turned, yaw  # noqa: F401
 from .kit import DEEP
 from .pieces import grounds, label
-from .size import K, M, N
+from . import size as SZ
 
 WET = {1, 3, 4, 5, 7}        # surfaces: ice, water, lava, mud, poison
 TREES = ("tree", "willow", "fungus", "cactus", "palm")
@@ -23,6 +23,7 @@ class Failed(Exception):
 
 class Builder:
     def __init__(self, kit, plan):
+        SZ.set(plan.get("size", 64))       # before anything is measured: the canvas, the shapes, the walls
         self.kit, self.plan = kit, plan
         self.rng = np.random.default_rng(plan.get("seed", 0))
         self.folds = plan.get("symmetry", 2)
@@ -72,7 +73,7 @@ class Builder:
         if s.get("shape") == "outline":
             every = [o for o in self.kit.outlines if o.mask.sum() > 60 and (s["kind"] == "hill") == (o.rise >= DEEP)]
             if not every:
-                return np.zeros((N + 1, N + 1), bool)
+                return np.zeros((SZ.N + 1, SZ.N + 1), bool)
             mask = every[int(s.get("pick", 0) * len(every)) % len(every)].mask
         else:
             mask = shapes.from_plan(s, self.rng)
@@ -83,7 +84,7 @@ class Builder:
         """one half (or quarter) of an outline, turned: so it is the same for everyone"""
         if self.folds == 1:
             return mask
-        keep = shapes.Z >= M if self.folds == 2 else (shapes.X + shapes.Z >= N) & (shapes.X >= shapes.Z)
+        keep = shapes.Z >= SZ.M if self.folds == 2 else (shapes.X + shapes.Z >= SZ.N) & (shapes.X >= shapes.Z)
         return shapes.smooth(shapes.around(mask & keep, self.folds))
 
     def draw(self, kind, mask, s=()):
@@ -104,7 +105,7 @@ class Builder:
                 if kind == "hill":
                     self.canvas.bumps(got, (-4, 0, 0, 0, 4))
                 return got
-        return np.zeros((N + 1, N + 1), bool)
+        return np.zeros((SZ.N + 1, SZ.N + 1), bool)
 
     # ------------------------------------------------------------ copies ---
     def orbit(self, x, z):
@@ -114,7 +115,7 @@ class Builder:
         """is the ground level, of one material and unused within r tiles of a place"""
         c = self.canvas
         r0, r1, c0, c1 = math.floor(z - r), math.ceil(z + r), math.floor(x - r), math.ceil(x + r)
-        if r0 < 0 or c0 < 0 or r1 > N or c1 > N:
+        if r0 < 0 or c0 < 0 or r1 > SZ.N or c1 > SZ.N:
             return False
         h, m = c.height[r0:r1 + 1, c0:c1 + 1], c.at[r0:r1 + 1, c0:c1 + 1]
         return bool((h == h[0, 0]).all() and (m == m[0, 0]).all() and (c.use[r0:r1, c0:c1] == FREE).all()
@@ -134,7 +135,7 @@ class Builder:
 
     def keep(self, x, z, r):
         c = self.canvas
-        zz, xx = np.mgrid[:N, :N] + .5
+        zz, xx = np.mgrid[:SZ.N, :SZ.N] + .5
         near = np.hypot(xx - x, zz - z) <= r
         c.use[near & (c.use == FREE)] = KEPT
 
@@ -177,7 +178,7 @@ class Builder:
         """a team's house and flag, behind its pad as seen from the middle"""
         c = self.canvas
         x, z = pad
-        back = math.atan2(z - M, x - M)
+        back = math.atan2(z - SZ.M, x - SZ.M)
         houses, flags = self.models("bse_"), self.models("base_flag")
         spots = []
         for d in np.arange(5, 11.5, .5):
@@ -223,7 +224,7 @@ class Builder:
 
     def level_tile(self, x, z):
         r, q = int(z), int(x)
-        if not (0 <= r < N and 0 <= q < N):
+        if not (0 <= r < SZ.N and 0 <= q < SZ.N):
             return False
         h = self.canvas.height[r:r + 2, q:q + 2]
         return bool((h == h[0, 0]).all() and self.canvas.use[r, q] not in (TAKEN, PIECE))
@@ -234,10 +235,10 @@ class Builder:
         c = self.canvas
         away = [(x, z, 3.4 + c.pad / 2) for x, z in c.pads] + [(x, z, 5) for x, z in c.points]
         for x, z in self.plan.get("crates", []):
-            middle = self.folds > 1 and abs(x - M) + abs(z - M) < 1
+            middle = self.folds > 1 and abs(x - SZ.M) + abs(z - SZ.M) < 1
             spot = self.near(x, z, 1, 6, away)
             if middle:
-                spot = (float(M), float(M)) if self.even(M, M, 1) and not self.wet(int(c.at[M, M])) else None
+                spot = (float(SZ.M), float(SZ.M)) if self.even(SZ.M, SZ.M, 1) and not self.wet(int(c.at[SZ.M, SZ.M])) else None
             if not spot:
                 self.notes.append(f"no room for a crate zone near {x}, {z}")
                 continue
@@ -302,7 +303,7 @@ class Builder:
                 found.append((p.area * self.rng.uniform(.4, 1), p))
         for _, p in sorted(found, key=lambda t: -t[0]):
             h, w = p.size
-            if self.place(p, M - h // 2, M - w // 2, (0, False), 1):
+            if self.place(p, SZ.M - h // 2, SZ.M - w // 2, (0, False), 1):
                 return p
         return None
 
@@ -317,13 +318,13 @@ class Builder:
         order = self.rng.choice(len(solid), min(len(solid), 36), replace=False, p=w / w.sum())
         order = sorted(order[:12], key=lambda i: -solid[i].area) + list(order[12:])     # the large ones find room first
         used, kinds = sum(p.area for p, *_ in c.placed), Counter()
-        target = cover * N * N
-        for i in list(order) * math.ceil(K):        # a bigger map: the same pieces again, elsewhere
+        target = cover * SZ.N * SZ.N
+        for i in list(order) * math.ceil(SZ.K):        # a bigger map: the same pieces again, elsewhere
             p = solid[i]
-            if used >= target or len(c.placed) > 60 * K or len(kinds) >= most:
+            if used >= target or len(c.placed) > 60 * SZ.K or len(kinds) >= most:
                 break
             look = self.look_of(p)
-            if kinds[look] >= round(2 * K):
+            if kinds[look] >= round(2 * SZ.K):
                 continue
             times = 1 + int(p.area < 40) + int(p.area < 20)
             for _ in range(times):
@@ -343,7 +344,7 @@ class Builder:
                 x, z = near[self.rng.integers(len(near))]
                 r, q = int(z + self.rng.normal(0, 3) - h / 2), int(x + self.rng.normal(0, 3) - w / 2)
             else:
-                r, q = int(self.rng.integers(0, N + 1 - h)), int(self.rng.integers(0, N + 1 - w))
+                r, q = int(self.rng.integers(0, SZ.N + 1 - h)), int(self.rng.integers(0, SZ.N + 1 - w))
             if self.place(p, r, q, op, gap):
                 return True
         return False
@@ -359,8 +360,8 @@ class Builder:
         w = np.array([p.area ** .7 for p in flat])
         picks = self.rng.choice(len(flat), min(4, len(flat)), replace=False, p=w / w.sum())   # few kinds in one level
         used = 0
-        for _ in range(round(60 * K)):
-            if used >= share * N * N:
+        for _ in range(round(60 * SZ.K)):
+            if used >= share * SZ.N * SZ.N:
                 break
             p = flat[picks[self.rng.integers(len(picks))]]
             spot = [sites[self.rng.integers(len(sites))]]           # a bed of them, side by side
@@ -400,13 +401,13 @@ class Builder:
                 self.notes.append(f"there is no object {t['object']} in this world")
                 continue
             model, (profile, low, r2) = got
-            x, z = (min(math.floor(v), N - 1) + .5 for v in t["at"])
+            x, z = (min(math.floor(v), SZ.N - 1) + .5 for v in t["at"])
             if not self.level_tile(x, z) or self.canvas.use[int(z), int(x)] not in (FREE, KEPT) or self.wet(int(self.canvas.at[int(z), int(x)])):
                 self.notes.append(f"no level, dry, free ground for {t['object']} at {t['at']}")
                 continue
             for k, p in enumerate(self.orbit(x, z)):
                 self.canvas.prop(model, *p, profile, (t.get("turn", 0) + k * 4 // self.folds) * 1024, low, r2)
-                self.canvas.use[min(int(p[1]), N - 1), min(int(p[0]), N - 1)] = KEPT
+                self.canvas.use[min(int(p[1]), SZ.N - 1), min(int(p[0]), SZ.N - 1)] = KEPT
 
     # -------------------------------------------------------------- props --
     def scatter(self, count):
@@ -418,9 +419,9 @@ class Builder:
                 continue
             w = np.array([n for _, n in kinds], float)
             n, tries = 0, 0
-            while n < count * K * share and tries < 300 * K:      # count: on a map of the game's size
+            while n < count * SZ.K * share and tries < 300 * SZ.K:      # count: on a map of the game's size
                 tries += 1
-                x, z = self.rng.uniform(1.5, N - 1.5, 2)
+                x, z = self.rng.uniform(1.5, SZ.N - 1.5, 2)
                 for _ in range(self.rng.integers(1, 4)):
                     x2, z2 = math.floor(x + self.rng.normal(0, 2)) + .5, math.floor(z + self.rng.normal(0, 2)) + .5
                     if not self.level_tile(x2, z2) or c.use[int(z2), int(x2)] != FREE or self.wet(int(c.at[int(z2), int(x2)])):
@@ -429,7 +430,7 @@ class Builder:
                     turn = int(self.rng.integers(0, 4)) * 1024
                     for k, p in enumerate(self.orbit(x2, z2)):
                         c.prop(model, *p, profile, turn + k * 4 // self.folds * 1024, low, r2)
-                        c.use[min(int(p[1]), N - 1), min(int(p[0]), N - 1)] = KEPT
+                        c.use[min(int(p[1]), SZ.N - 1), min(int(p[0]), SZ.N - 1)] = KEPT
                         n += 1
 
     # ------------------------------------------------------------ the rest --
@@ -437,16 +438,16 @@ class Builder:
         """where the computer's buddies wait: at home by their pad and house, forward by the crates and between"""
         c = self.canvas
         for x, z in c.pads:
-            back = math.atan2(z - M, x - M)
+            back = math.atan2(z - SZ.M, x - SZ.M)
             for a in (-.9, .9):
                 c.homes.append(self._stand(x + 4 * math.cos(back + a), z + 4 * math.sin(back + a)))
             for t, a in ((.35, .35), (.35, -.35)):
-                d = math.hypot(x - M, z - M)
+                d = math.hypot(x - SZ.M, z - SZ.M)
                 c.posts.append(self._stand(x - d * t * math.cos(back + a), z - d * t * math.sin(back + a)))
         for zone in c.zones[:4]:
             z, x = np.mean(zone, 0) / 2 + .25
             c.posts.append(self._stand(x + 2.5, z))
-        c.finale = [self._stand(M + 6 * math.cos(a), M + 6 * math.sin(a), 2) for a in (.4, 2, 3.5, 5.1)]
+        c.finale = [self._stand(SZ.M + 6 * math.cos(a), SZ.M + 6 * math.sin(a), 2) for a in (.4, 2, 3.5, 5.1)]
 
     def _stand(self, x, z, room=1):
         steep = self.canvas.blocked()
@@ -491,7 +492,7 @@ class Builder:
     def reached(self):
         lab, _ = label(~self.canvas.blocked())
         x, z = self.canvas.pads[0]
-        return lab == lab[int(z), int(x)] if lab[int(z), int(x)] else np.zeros((N, N), bool)
+        return lab == lab[int(z), int(x)] if lab[int(z), int(x)] else np.zeros((SZ.N, SZ.N), bool)
 
 
 def build(kit, plan):

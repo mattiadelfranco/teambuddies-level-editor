@@ -12,7 +12,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tb_mission  # noqa: E402
-from .size import M, N
+from . import size as SZ
 
 
 GOALS = ("deathmatch", "domination", "capture", "bombball")
@@ -44,12 +44,12 @@ def _script(kit, goal):
 def zone_middle(zone):
     """a zone of a script as tiles: its middle and its width"""
     x, z, w, h = zone
-    return (x + w / 2) / 2, (2 * N - 1 - z - h / 2) / 2, w / 2
+    return (x + w / 2) / 2, (2 * SZ.N - 1 - z - h / 2) / 2, w / 2
 
 
 def zone_at(x, z, tiles):
     n = int(tiles * 2)
-    return [int(2 * x - n / 2), int(2 * N - 1 - n / 2 - 2 * z), n, n]
+    return [int(2 * x - n / 2), int(2 * SZ.N - 1 - n / 2 - 2 * z), n, n]
 
 
 def pens(kit):
@@ -107,7 +107,7 @@ def place_goals(b):
     posts = b.models("football_goal")
     (model, profile, low, r2), _ = posts[0]
     for x, z in c.pads:
-        dx, dz = (np.sign(M - x), 0) if abs(M - x) >= abs(M - z) else (0, np.sign(M - z))
+        dx, dz = (np.sign(SZ.M - x), 0) if abs(SZ.M - x) >= abs(SZ.M - z) else (0, np.sign(SZ.M - z))
         for s in (-1.1, 1.1):
             c.prop(model, x + dx * .9 + dz * s, z + dz * .9 + dx * s, profile, 0, low, r2)
 
@@ -118,10 +118,10 @@ def place_points(b):
     c = b.canvas
     c.points = []
     (model, profile, low, r2), _ = b.models("base_flag")[0]
-    for x, z in b.plan.get("points", [[M, M], [M, M - 12]]):
-        middle = b.folds > 1 and abs(x - M) + abs(z - M) < 1
+    for x, z in b.plan.get("points", [[SZ.M, SZ.M], [SZ.M, SZ.M - 12]]):
+        middle = b.folds > 1 and abs(x - SZ.M) + abs(z - SZ.M) < 1
         away = [(p, q, 8) for p, q in c.pads] + [(p, q, 6) for p, q in c.points]
-        spot = ((float(M), float(M)) if b.flat(M, M, 1) else None) if middle else b.near(x, z, 2, 9, away)
+        spot = ((float(SZ.M), float(SZ.M)) if b.flat(SZ.M, SZ.M, 1) else None) if middle else b.near(x, z, 2, 9, away)
         if not spot:
             continue
         for p in [spot] if middle else b.orbit(*spot):
@@ -138,7 +138,7 @@ def route(b, points=12):
     from .build import Failed
     wall = b.canvas.blocked() | ~b.reach
     for far in (9, 11, 7, 13, 15, 17, 5):
-        ring = [(M + far * math.cos(2 * math.pi * k / points), M + far * math.sin(2 * math.pi * k / points)) for k in range(points)]
+        ring = [(SZ.M + far * math.cos(2 * math.pi * k / points), SZ.M + far * math.sin(2 * math.pi * k / points)) for k in range(points)]
         steps = [(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t) for p, q in zip(ring, ring[1:] + ring[:1]) for t in np.arange(0, 1, .1)]
         if not any(wall[int(z), int(x)] for x, z in steps):
             return ring
@@ -147,7 +147,7 @@ def route(b, points=12):
 
 def route_bytes(ring):
     """PLD s16 with one route (docs/FORMATS.md, "Waypoint record")"""
-    p = np.round((np.array(ring) - M) * 512)
+    p = np.round((np.array(ring) - SZ.M) * 512)
     ahead = np.roll(p, -1, 0) - p
     far = np.hypot(*ahead.T)
     side = np.stack([ahead[:, 1], -ahead[:, 0]], 1) / far[:, None]
@@ -162,7 +162,7 @@ def animals(kit, pens_):
     """PLD s6: each team's animal in its pen, on route 1"""
     unit = struct.unpack_from("<H", kit.level.sec[6], 4)[0]
     return struct.pack("<2H", len(pens_), len(pens_)) + b"".join(
-        struct.pack("<2H2h", unit, 256 | i, round((x - M) * 512), round((z - M) * 512)) for i, (x, z, _) in enumerate(pens_))
+        struct.pack("<2H2h", unit, 256 | i, round((x - SZ.M) * 512), round((z - SZ.M) * 512)) for i, (x, z, _) in enumerate(pens_))
 
 
 # ----------------------------------------------------------------- scripts ---
@@ -184,7 +184,7 @@ def _cond(sensor, op, value):
 def domination(points, teams):
     """a point taken shows its team's colour and gives it 1 every 5 seconds"""
     n = len(points)
-    at = [[int(2 * x), int(2 * N - 2 * z)] for x, z in points]
+    at = [[int(2 * x), int(2 * SZ.N - 2 * z)] for x, z in points]
     playing = [[t, 0] for t in range(min(teams, 4))]
     return [{"t": 11, "team": 9, "health": -1, "x": x, "z": z} for x, z in at] \
         + [_sensor(i, 4, 1, playing, zone_at(*p, 2)) for i, p in enumerate(points)] \
