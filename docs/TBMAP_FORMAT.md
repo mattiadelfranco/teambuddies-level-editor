@@ -183,6 +183,7 @@ Pictures change only what is drawn, never the game's memory.
 
 | Key / file | Meaning |
 | --- | --- |
+| `graphics` | What the map is made for: `"hd"` the HD graphics (BETA), `"sd"` or missing the original ones. A label, for lists of maps and for the level editor, which draws the ground and its tiles that way: the game plays the map with the player's own graphics, and players with either play it together. The level editor asks for it when a map is made and always writes it. |
 | `battles` | The battles BATTLE SELECT offers on the level: 1 to 4, one per `type` (`deathmatch`, `bombball`, `domination`, `capture`). `players`: the most players, 2 to 6 (default 4). `rules`: the game's map (0 to 45) whose battle of that type gives the rules (its mission script: teams, alliances, win conditions, spawns); default the base map's, else the first of the game's maps with that type. With `battles`, `modes` is not used. |
 | `starts` | Which base each team starts at. `"fixed"`: team 1 at the first pad, team 2 at the second and so on, in every battle, online too. `"shuffled"` or missing: drawn for Death Match and Domination, and for every battle online. The editor's Teams list writes it. Older builds of the port ignore it and draw. |
 | `music` | The battle music: one of the game's 8 tracks, 0 to 7 (the channels of `TEAMBUDG.XA`; Battle Hill plays 0, Space City 7). |

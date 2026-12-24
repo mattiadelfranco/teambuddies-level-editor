@@ -23,6 +23,7 @@ import { openFor } from './ctxmenu.js';
 import { spots } from './spots.js';
 import { wheel } from './view2d.js';
 import { map } from './size.js';
+import * as HDG from './hdground.js';
 
 const E3 = {
   cv: null, gl: null, pr: null, loc: null,
@@ -119,6 +120,9 @@ export function init3d(canvas) {
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   E3.gizmo = { box: mesh(boxGeo()), cone: mesh(coneGeo(10)), cyl: mesh(cylGeo(10)) };
+  HDG.setup(gl);
+  HDG.HD.onChange = () => { E3.cover = true; };
+  gl.useProgram(pr);
   input();
 }
 
@@ -319,9 +323,10 @@ function buildTerrain() {
     P[o + 3] = -dx * il; P[o + 4] = il; P[o + 5] = -dz * il;
     P[o + 6] = i / N; P[o + 7] = j / N;
   }
-  const I = new Uint16Array(N * N * 6);
+  const I = new Uint16Array(N * N * 6), hd = HDG.shows();      // the HD ground draws its own squares
   let k = 0;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    if (hd && HDG.HD.has[j * N + i]) continue;
     const a = j * V + i, b = a + 1, c = a + V, d = a + V + 1;
     I[k++] = a; I[k++] = b; I[k++] = c; I[k++] = b; I[k++] = d; I[k++] = c;
   }
@@ -329,8 +334,10 @@ function buildTerrain() {
   const vbo = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, P, gl.STATIC_DRAW);
   const ibo = gl.createBuffer();
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
-  E3.terr = { vbo, ibo, n: I.length };
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I.subarray(0, k), gl.STATIC_DRAW);
+  E3.terr = { vbo, ibo, n: k };
+  E3.hd = hd;
+  if (hd) HDG.planes();
 }
 
 // ------------------------------------------------------------- matrices ----
@@ -473,6 +480,9 @@ function render() {
   const gl = E3.gl, L = E3.loc, c = E3.cv;
   if (!gl || !store.lvl) return;
   if (E3.entry !== store.entry) load();
+  HDG.sync();
+  if (E3.cover || E3.hd !== HDG.shows()) { E3.cover = false; buildTerrain(); }
+  gl.useProgram(E3.pr);
   const w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
   if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
   gl.viewport(0, 0, c.width, c.height);
@@ -495,6 +505,11 @@ function render() {
     else { gl.uniform1i(L.uTexOn, 0); gl.uniform4f(L.uCol, 0.22, 0.28, 0.2, 1); }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, E3.terr.ibo);
     gl.drawElements(gl.TRIANGLES, E3.terr.n, gl.UNSIGNED_SHORT, 0);
+  }
+  if (HDG.shows()) {
+    HDG.draw(m);
+    gl.useProgram(E3.pr);
+    for (const a of [L.aP, L.aN, L.aU]) gl.enableVertexAttribArray(a);
   }
   const list = items3(), on = it => isSelected(it) || P.isLit(it);
   // real models for instances

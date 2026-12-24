@@ -9,6 +9,7 @@
 <header id="topbar">
   <h1 id="mapname">Team Buddies</h1>
   <select id="level" aria-label="Level"></select>
+  <span id="hd-mark" title="This map is made for the HD graphics" hidden>HD <i>BETA</i></span>
   <span id="dirty" role="status"></span>
   <span class="grow"></span>
   <div class="seg" id="viewseg" role="group" aria-label="View">
@@ -104,6 +105,8 @@
         <summary>What goes on the map <span id="ai-count"></span></summary>
         <div class="field" id="ai-mapsize-row"><label for="ai-mapsize">Map size</label><select id="ai-mapsize"><option value="64">Normal, 64 × 64 tiles (the game's own)</option><option value="96">Large, 96 × 96</option><option value="120">Huge, 120 × 120</option></select>
           <small id="ai-mapsize-note" hidden>A larger map has more places on it, not larger ones. It plays only in a version of Team Buddies Online that knows larger maps, and everybody in an online battle needs one.</small></div>
+        <div class="field"><label>Graphics</label></div>
+        <div class="look-pick" role="radiogroup" aria-label="Graphics"></div>
         <div id="ai-special" class="picks"></div>
       </details>
       <button id="ai-undo" type="button" class="link" hidden>Bring back the map before</button>
@@ -180,6 +183,8 @@
     <section id="sec-info" class="sec">
       <h2>Map info</h2>
       <p class="lead">What players see before the battle.</p>
+      <div class="box"><h3>Graphics</h3><div class="look-pick" role="radiogroup" aria-label="Graphics"></div>
+        <p class="hint">For the whole map, so that the two looks never mix. Players see it in the game with the graphics they chose there.</p></div>
       <div id="in-form"></div>
     </section>
 
@@ -225,6 +230,14 @@
     <div id="tags" aria-hidden="true"></div>
     <img id="ghost" alt="" hidden>
     <div id="tip"></div>
+    <div id="hd-wait" role="status" hidden></div>
+    <dialog id="look-ask" aria-labelledby="look-title">
+      <h2 id="look-title">How should this map look?</h2>
+      <p class="lead">You see and paint it this way in the editor. The Community page shows it beside the map.</p>
+      <div class="look-pick" role="radiogroup" aria-label="Graphics"></div>
+      <p class="hint">You can change it later in Map info.</p>
+      <button id="look-go" class="pill main">Start</button>
+    </dialog>
     <div id="showing"><span></span> <button class="link" id="show-all" aria-pressed="false">Show everything</button></div>
     <div id="placebar" role="status" hidden>
       <span id="placebar-img"></span>

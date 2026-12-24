@@ -79,6 +79,26 @@ def list_levels():
     return out
 
 
+def anim_frames(d, at):
+    """the pictures moving ground goes through (the .PND's animation queue at `at`), each once: [the cell's column and row
+    in the atlas, its palette, a tile that shows it]"""
+    if at + 2 > len(d):
+        return []
+    n = struct.unpack_from("<h", d, at)[0]
+    q = at + 2 + n * 12
+    if not 0 <= n < 2000 or q + 2 > len(d):
+        return []
+    out, seen = [], set()
+    for k in range(min(struct.unpack_from("<H", d, q)[0], (len(d) - q - 2) // 16)):
+        r = struct.unpack_from("<8H", d, q + 2 + k * 16)
+        for f in range(r[6], min(r[6] + r[4], n)):         # a frame starts like a tile's record: u, v, the turn, the palette
+            u, v, clut = struct.unpack_from("<HB4xB", d, at + 2 + f * 12)
+            if (u >> 6, v >> 6, clut) not in seen:
+                seen.add((u >> 6, v >> 6, clut))
+                out.append([u >> 6, v >> 6, clut, r[0]])
+    return out
+
+
 def parse_level(entry):
     folder, is_mod = level_folder(entry)
     pnds = glob.glob(os.path.join(folder, "*.PND"))
@@ -189,6 +209,7 @@ def parse_level(entry):
     lvl["tiles"] = _b64(d[off_tiles: off_tiles + side * side * 28])
     anim = off_tiles + side * side * 32            # engine reserves 32B/tile
     lvl["animTiles"] = []
+    lvl["animFrames"] = anim_frames(d, anim)
     lvl["animWater"] = []
     if anim + 2 <= len(d):
         n1 = struct.unpack_from("<h", d, anim)[0]

@@ -51,6 +51,7 @@ MAX_ENTRY_BYTES = 32 << 20
 MAX_TOTAL_BYTES = 64 << 20
 MAX_ENTRIES = 4096
 MAX_LEVEL_BYTES = 8 << 20
+GRAPHICS = ("sd", "hd")   # what a map is made for: the original graphics or the HD ones; a manifest without it: "sd"
 ORDER = (".TIM", "TIM.BND", "MDL.BND", ".PLD", ".PND", ".CL2", ".PTH")   # the order the game reads them in
 
 
@@ -83,6 +84,11 @@ def saved_manifest(entry):
         return json.load(open(os.path.join(MODS, str(entry).zfill(4), "tbmap.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def graphics(man):
+    """the graphics a manifest's map is made for, one of GRAPHICS"""
+    return man.get("graphics") if man.get("graphics") in GRAPHICS else "sd"
 
 
 def own_crates(entry):
@@ -284,8 +290,13 @@ def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=
     """Format 2's settings of the level from the page: "battles", "crates" and "music" as given (empty or
     None: the base map's, the key goes; not given: left as it is) into its tbmap.json, loading.png (PNG bytes; loading_clear: none) and
     music.mp3 (MP3 bytes; song_clear: none)"""
+    if "graphics" in s and s["graphics"] not in GRAPHICS:
+        raise ValueError(f"graphics: one of {', '.join(GRAPHICS)}")
     dst = edit_folder(entry)
     man = saved_manifest(entry)
+    if "graphics" in s:
+        man["graphics"] = s["graphics"]
+        man.pop("new", None)
     for key in ("battles", "crates", "pad_size", "big_crates", "pad_ground", "music", "hidden"):
         if key not in s:
             continue
@@ -341,7 +352,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         if m not in MODES:
             raise ValueError(f"unknown mode {m} (one of {', '.join(MODES)})")
     manifest = {"format": 1, "id": mod_id, "version": version or "1.0.0", "name": name, "author": author,
-                "description": description, "base": n}
+                "description": description, "base": n, "graphics": graphics(saved)}
     if modes:
         manifest["modes"] = modes
     # format 2 (the port's docs/TBMAP_FORMAT.md): battles, crates and music from the level's tbmap.json (edited by
@@ -508,12 +519,21 @@ def for_battles(folder):
     return pads
 
 
-def new(entry, name="", author="", out_dir=None):
+def _made(r, entry, look):
+    """a new map's result: the level the editor opens and, when no graphics were given, the mark that the page asks"""
+    r["entry"] = entry
+    if not look:
+        path = os.path.join(MODS, entry, "tbmap.json")
+        json.dump(dict(saved_manifest(entry), new=True), open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    return r
+
+
+def new(entry, name="", author="", out_dir=None, look=""):
     """A new custom map from one of the game's levels: a copy of it (the game's files stay as they are) under a new
     id, exported at once as a package into out_dir (the port's maps folder) so the launcher lists it. A BATTLE SELECT
     map stays itself; a story level or the tutorial becomes a Death Match map for as many players as it has bases
     (2-4) in place of Quarrelsome Quarry, without the story's units (its scripts belong to the story's missions, not
-    to the level). Returns export()'s result."""
+    to the level). look: the graphics it is made for ("": the editor asks). Returns export()'s result."""
     entry = str(entry).zfill(4)
     n = int(entry) - 512
     if n not in BATTLE_MAPS + STORY_LEVELS:
@@ -523,7 +543,7 @@ def new(entry, name="", author="", out_dir=None):
     src_name = level_files(entry)[1][3].rsplit(".", 1)[0].title()
     name = name.strip() or src_name + " custom"
     mod_id = free_id(f"{slug(author)}.{slug(name)}", out_dir)
-    man = {"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": n}
+    man = {"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": n, "graphics": look or "sd"}
     if n in BATTLE_MAPS:
         base = entry
         dst = os.path.join(MODS, base)
@@ -542,14 +562,13 @@ def new(entry, name="", author="", out_dir=None):
         man.update(base=STORY_BASE, battles=[{"type": "deathmatch", "players": max(2, pads)}], made_from=n)
     json.dump(man, open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     r = export(base, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
-    r["entry"] = base   # the level the editor opens: the base map's entry, where the map is
-    return r
+    return _made(r, base, look)   # the base map's entry, where the map is
 
 
 EMPTY_BASE = 6   # an empty map is Quarrelsome Quarry made bare: a Death Match map for 4, its 4 pads and bases kept
 
 
-def new_empty(name="", author="", out_dir=None):
+def new_empty(name="", author="", out_dir=None, look=""):
     """A new custom map to make from nothing: Quarrelsome Quarry's level with its ground flat and all of one plain
     tile, and nothing on it but its 4 pads, their bases and flags and its crate zones (the teams need them). Exported
     at once like new(); returns export()'s result."""
@@ -589,11 +608,11 @@ def new_empty(name="", author="", out_dir=None):
     author = author.strip() or "unknown"
     out_dir = out_dir or PORT_MAPS or EXPORT
     mod_id = free_id(f"{slug(author)}.{slug(name)}", out_dir)
-    json.dump({"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": EMPTY_BASE},
+    json.dump({"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": EMPTY_BASE,
+               "graphics": look or "sd"},
               open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     r = export(entry, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
-    r["entry"] = entry
-    return r
+    return _made(r, entry, look)
 
 
 def main(argv):
@@ -601,8 +620,9 @@ def main(argv):
         p = argparse.ArgumentParser(prog="tb_tbmap.py --new-empty")
         p.add_argument("--name", default="")
         p.add_argument("--author", default="")
+        p.add_argument("--graphics", choices=GRAPHICS, default="")
         a = p.parse_args(argv[2:])
-        r = new_empty(a.name, a.author)
+        r = new_empty(a.name, a.author, look=a.graphics)
         print(r["entry"])
         print("wrote", r["path"], file=sys.stderr)
         return
@@ -611,8 +631,9 @@ def main(argv):
         p.add_argument("entry")
         p.add_argument("--name", default="")
         p.add_argument("--author", default="")
+        p.add_argument("--graphics", choices=GRAPHICS, default="")
         a = p.parse_args(argv[2:])
-        r = new(a.entry, a.name, a.author)
+        r = new(a.entry, a.name, a.author, look=a.graphics)
         print(r["entry"])
         print("wrote", r["path"], file=sys.stderr)
         return

@@ -42,6 +42,8 @@ export const T = {
   cloneDelta: null,     // stamp offset while clone-painting
   onPatch: null,        // callback(tileIdx) after a tile is painted
   atlasN: 0,            // which atlas is loaded
+  look: null,           // the HD ground's pictures (hdground.js), null: the original ones show
+  lookN: 0,             // which of them
   own: [],              // cells it doesn't have yet
   clip: null,           // region clipboard {w, h, recs, hm, kinds, turns, things, from} — survives level switches; turns: quarters it was turned by
   rel: true,            // paste heights relative to the target terrain
@@ -97,6 +99,11 @@ export async function loadAtlas(entry, again) {
     if (!T.cellClut.has(cell) || n > T.cellClut.get(cell)[1])
       T.cellClut.set(cell, [clut, n]);
   }
+  // the pictures of moving ground, but the one that shows on the map: with the colours it moves in
+  for (const [cu, cv, clut] of store.lvl.animFrames || []) {
+    const cell = cv * (a.w >> 6) + cu;
+    if (!T.cellClut.has(cell)) T.cellClut.set(cell, [clut, 0]);
+  }
   // imported cells no tile references yet: "auto" = the CLUT they came with
   for (const [cell, clut] of Object.entries(a.imports))
     if (!T.cellClut.has(+cell)) T.cellClut.set(+cell, [clut, 0]);
@@ -138,20 +145,28 @@ export function renderCell(cell, clut, orient) {
   return im;
 }
 
+// the same as the map shows it: the HD picture where the look has one
+export function tileImage(cell, clut, orient) {
+  return cell < OWN_CELL && T.look && T.look.rec(record(cell, clut, orient), 0) || renderCell(cell, clut, orient);
+}
+const recImage = (tl, off) => T.look && T.look.rec(tl, off) || renderRec(tl, off);
+
 // ---- shared ground canvas ----
+export const drawn = { at: new Map(), n: 0 }; // what is drawn over the canvas' picture: tile -> [record, own]; n: counts the changes
 export function setGroundImage(img) {
+  drawn.at.clear(); drawn.n++;
   if (!T.canvas) T.canvas = document.createElement('canvas');
   T.canvas.width = T.canvas.height = MAP.n * tilePx();
   const x = T.canvas.getContext('2d');
   x.clearRect(0, 0, T.canvas.width, T.canvas.width);
   x.drawImage(img, 0, 0, T.canvas.width, T.canvas.width);
 }
-export function groundCanvas() { return T.canvas; }
+export function groundCanvas() { return T.look ? T.look.canvas : T.canvas; }
 
 // the ground canvas' pixels a tile: the atlas' 64, half of it on a bigger map (120 tiles of 64 are too wide a canvas)
 export const tilePx = () => (MAP.n > 64 ? 32 : 64);
 let small = null;
-function blit(ctx, im, x, z) {
+export function blit(ctx, im, x, z) {
   const px = tilePx();
   if (px === 64) return ctx.putImageData(im, x * 64, z * 64);
   if (!small) { small = document.createElement('canvas'); small.width = small.height = 64; }
@@ -161,7 +176,7 @@ function blit(ctx, im, x, z) {
 }
 
 // render the 28B record at byte offset `off` of `tl` -> ImageData 64x64
-function renderRec(tl, off, own) {
+export function renderRec(tl, off, own) {
   const dv = new DataView(tl.buffer, tl.byteOffset);
   const u = dv.getUint16(off, true), v = tl[off + 2];
   const d = [dv.getInt8(off + 3), dv.getInt8(off + 4),
@@ -190,6 +205,7 @@ function renderRec(tl, off, own) {
 export function drawRecAt(i, tl, off, own) {
   if (!T.canvas || !T.atlas) return;
   blit(T.canvas.getContext('2d'), renderRec(tl, off, own), i % MAP.n, i / MAP.n | 0);
+  drawn.at.set(i, [tl.slice(off, off + 28), !!own]); drawn.n++;
   if (T.onPatch) T.onPatch(i);
 }
 
@@ -226,19 +242,18 @@ function idxAt(tx, tz) {
   return (x >= 0 && x < MAP.n && z >= 0 && z < MAP.n) ? z * MAP.n + x : -1;
 }
 
+// the record of a tile as the brush puts it: neutral vertex colors, no flags
+export function record(cell, clut, orient) {
+  const r = new Uint8Array(28), dv = new DataView(r.buffer), o = ORIENTS[orient];
+  dv.setUint16(0, (cell % cellsX()) * 64 + o.u0, true);
+  r[2] = (cell / cellsX() | 0) * 64 + o.v0;
+  o.d.forEach((v, k) => dv.setInt8(3 + k, v));
+  r[7] = clut;
+  for (let k = 0; k < 4; k++) r.set([128, 128, 128, 0], 8 + k * 4);
+  return r;
+}
 function writeStamp(i) {
-  const tl = store.ed.tiles;
-  const dv = new DataView(tl.buffer, tl.byteOffset);
-  const o = ORIENTS[T.stamp.orient];
-  const cx = (T.stamp.cell % cellsX()) * 64, cy = (T.stamp.cell / cellsX() | 0) * 64;
-  dv.setUint16(i * 28, cx + o.u0, true);
-  tl[i * 28 + 2] = cy + o.v0;
-  dv.setInt8(i * 28 + 3, o.d[0]); dv.setInt8(i * 28 + 4, o.d[1]);
-  dv.setInt8(i * 28 + 5, o.d[2]); dv.setInt8(i * 28 + 6, o.d[3]);
-  tl[i * 28 + 7] = stampClut();
-  for (let k = 0; k < 4; k++)                      // neutral vertex colors
-    tl.set([128, 128, 128, 0], i * 28 + 8 + k * 4);
-  dv.setUint32(i * 28 + 24, 0, true);              // flags
+  store.ed.tiles.set(record(T.stamp.cell, stampClut(), T.stamp.orient), i * 28);
   if (T.acts) SF.likePicture(i, cellsX());
   patchCanvas(i);
 }
@@ -281,7 +296,7 @@ export function ghost(tx, tz, from, to) {
   if (T.mode === 'paste' && T.clip) {
     const c = T.clip, [x, z] = pasteAt(c, tx, tz), up = lift(c, x, z);
     if (!c.id) c.id = ++copies;
-    pictureOf(`paste ${c.id} ${T.atlasN}`, c.w, c.h, (i, j) => renderRec(c.recs, (j * c.w + i) * 28));
+    pictureOf(`paste ${c.id} ${T.atlasN} ${T.lookN}`, c.w, c.h, (i, j) => recImage(c.recs, (j * c.w + i) * 28));
     return { x, z, w: c.w, h: c.h, canvas: picture.canvas, n: picture.n, hm: c.hm, up, things: CT.pictures(thingsNow(), up) };
   }
   let g;
@@ -294,12 +309,12 @@ export function ghost(tx, tz, from, to) {
   }
   const p = T.stamp;
   if (T.mode === 'paint' || T.mode === 'fill') {
-    pictureOf(`tile ${p.cell} ${stampClut()} ${p.orient} ${g.w} ${g.h} ${T.atlasN}`, g.w, g.h, () => renderCell(p.cell, stampClut(), p.orient));
+    pictureOf(`tile ${p.cell} ${stampClut()} ${p.orient} ${g.w} ${g.h} ${T.atlasN} ${T.lookN}`, g.w, g.h, () => tileImage(p.cell, stampClut(), p.orient));
     Object.assign(g, { canvas: picture.canvas, n: picture.n });
   } else if (T.mode === 'clone' && T.cloneSrc && !T.cloneDelta) {
     const dx = Math.floor(T.cloneSrc[0]) - Math.floor(tx) + g.x, dz = Math.floor(T.cloneSrc[1]) - Math.floor(tz) + g.z;
     picture.key = '';      // the tiles there may have changed
-    pictureOf('copy brush', g.w, g.h, (i, j) => { const k = idxAt(dx + i, dz + j); return k < 0 ? null : renderRec(store.ed.tiles, k * 28); });
+    pictureOf('copy brush', g.w, g.h, (i, j) => { const k = idxAt(dx + i, dz + j); return k < 0 ? null : recImage(store.ed.tiles, k * 28); });
     Object.assign(g, { canvas: picture.canvas, n: picture.n });
   }
   return g;

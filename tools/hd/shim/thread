@@ -1,0 +1,4 @@
+// The browser's painter has one thread: hd_land.cpp's team is then empty.
+#pragma once
+#include <functional>
+namespace std { struct thread { template <class F> explicit thread(F f) { f(); } void join() {} static unsigned hardware_concurrency() { return 1; } }; }

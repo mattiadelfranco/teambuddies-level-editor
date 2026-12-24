@@ -10,6 +10,7 @@ import * as PAREA from './playarea.js';
 import * as FX from './effects.js';
 import { kinds, surface } from './surface.js';
 import { map as MAP } from './size.js';
+import { HD } from './hdground.js';
 
 const $ = id => document.getElementById(id);
 
@@ -100,7 +101,8 @@ export function render() {
   $('gb-effect').hidden = t !== 'effect';
   $('gb-name').textContent = has.label;
   $('gb-how').textContent = pick ? 'Click the tile the new one takes the place of. Green ones are free.'
-    : m === 'clone' ? TL.T.cloneSrc ? 'Now drag where to paint the copy.' : 'Click the place to copy from.' : has.how || '';
+    : m === 'clone' ? TL.T.cloneSrc ? 'Now drag where to paint the copy.' : 'Click the place to copy from.'
+    : (has.how || '') + (m === 'shade' && store.ed && HD.on ? ' It shows with the original graphics only.' : '');
   $('gb-shape').hidden = t !== 'height';
   $('br-strow').hidden = $('br-snaprow').hidden = now === 'set';
   $('br-valrow').hidden = now !== 'set';
@@ -163,8 +165,8 @@ export function drawPalette() {
   tmp.width = tmp.height = 64;
   for (let cell = 0; cell < cx * rows; cell++) {
     const clut = clutSel < 0 ? TL.autoClutFor(cell) : clutSel;
-    tmp.getContext('2d').putImageData(TL.renderCell(cell, clut, 0), 0, 0);
-    x.imageSmoothingEnabled = false;
+    tmp.getContext('2d').putImageData(TL.tileImage(cell, clut, 0), 0, 0);
+    x.imageSmoothingEnabled = !!TL.T.look;
     x.drawImage(tmp, (cell % ACROSS) * 32, (cell / ACROSS | 0) * 32, 32, 32);
   }
   // highlight the selected cell
@@ -176,11 +178,11 @@ export function drawPalette() {
 
 export function drawStamp() {
   if (!TL.T.atlas) return;
-  const im = TL.renderCell(TL.T.stamp.cell, TL.stampClut(), TL.T.stamp.orient);
+  const im = TL.tileImage(TL.T.stamp.cell, TL.stampClut(), TL.T.stamp.orient);
   const tmp = document.createElement('canvas'), x = $('pl-stamp').getContext('2d');
   tmp.width = tmp.height = 64;
   tmp.getContext('2d').putImageData(im, 0, 0);
-  x.imageSmoothingEnabled = false;
+  x.imageSmoothingEnabled = !!TL.T.look;
   x.clearRect(0, 0, 48, 48);
   x.drawImage(tmp, 0, 0, 48, 48);
   $('pl-info').textContent = `Tile ${TL.T.stamp.cell}, colour set ${TL.stampClut()}${TL.T.stamp.autoClut ? ' (automatic)' : ''}`;
@@ -284,7 +286,7 @@ export function wire() {
   store.onChange(what => {
     if (what === 'level') PAREA.PA.rect = null;
     if (what === 'level' || what === 'playarea') sync();
-    if (what === 'stamp' || what === 'atlas' || what === 'palette') drawPalette();
+    if (what === 'stamp' || what === 'atlas' || what === 'palette' || what === 'look') drawPalette();
     render();
   });
 }

@@ -33,6 +33,9 @@ never larger ones: districts of about 30 tiles, a crate zone in each, vehicles a
 list the empty stretches of a drawing. A map that is changed keeps its size; a random map is always 64. A map bigger
 than 64 x 64 plays only in a PC port that knows bigger maps (PROTO 34).
 
+"Graphics" (`"graphics"`: `"sd"` or `"hd"`) is the player's choice too: it goes into the map's manifest
+(docs/TBMAP_FORMAT.md) and changes nothing of what the AI draws. A map that is changed keeps its own.
+
 ## Where things go
 
 - The API key: `DATA/ai-key.json`, readable by the user alone. It goes to `api.anthropic.com` and nowhere else; the page
