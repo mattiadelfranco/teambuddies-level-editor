@@ -394,7 +394,8 @@ def start_level(desk, world="", goal=""):
     except ValueError as x:
         raise Problem(str(x)) from None
     b = desk_builder
-    s = [guide(size_wanted()), PLAN, "", f"World: {world}" + (" (chosen for you; another is fine)" if chosen else "") + f", goal: {goal}."]
+    side = size_wanted()
+    s = [guide(side), PLAN.replace("and 12 in all", f"and {round(12 * side * side / 4096)} in all"), "", f"World: {world}" + (" (chosen for you; another is fine)" if chosen else "") + f", goal: {goal}."]
     for kind in plans.KINDS:
         edges = b.bands(kind, b.main[0])
         s.append(f"- {kind}: " + ("; ".join(f"edge {i}, {e.rise} {'up' if side == 'high' else 'down'}" if e.rise else f"edge {i}, level"

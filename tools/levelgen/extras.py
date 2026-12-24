@@ -183,7 +183,8 @@ def jumps(b):
                     if got:
                         t["from"] = [round(x), round(z)]     # the plan says where it is
         if not got:
-            b.notes.append(f"no room for a launch pad near {start}: it needs about 8 x 8 tiles of level, empty ground")
+            b.notes.append(f"no room for a launch pad near {start}: it needs about 8 x 8 tiles of level, empty ground, and "
+                           "12 x 12 where a bed of its own ground is laid under it first: leave it a clearing")
             continue
         n = len(c.tunnels)
         if twin:

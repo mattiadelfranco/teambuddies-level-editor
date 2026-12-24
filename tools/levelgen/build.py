@@ -472,13 +472,16 @@ class Builder:
             self.landmark = self.middle()
         self.put_pieces()
         cover = plan.get("furniture", .2)
-        self.furnish(cover * .5, 50, 4)
+        if SZ.N == 64:
+            self.furnish(cover * .5, 50, 4)
         self.bases()
         if self.goal == "domination":
             objectives.place_points(self)
         if self.goal != "bombball":                    # no crates fall in the game's own Bomb Ball maps
             self.crates()
         extras.put(self)
+        if SZ.N != 64:      # a bigger map has many more pieces: what the plan places finds its room before them
+            self.furnish(cover * .5, 50, 4)
         self.put_objects()
         self.furnish(cover)
         self.flowers(plan.get("flowers", .06))
