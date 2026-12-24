@@ -14,7 +14,7 @@ import tb_statics  # noqa: E402
 from . import shapes  # noqa: E402
 from .canvas import FREE, KEPT  # noqa: E402
 from .level import Hidden, Turret, read  # noqa: E402
-from .size import M, N
+from .size import K, M, N
 
 # what the player may ask for or do without, by the plan's key and, for turrets, how they fire
 KINDS = {"manual": "turrets a buddy climbs on to fire", "auto": "turrets that fire by themselves", "vehicles": "vehicles waiting on the map",
@@ -32,7 +32,7 @@ USUAL = {"park": ("cannon", "gatling"), "farm": ("cannon",), "desert": ("homing"
 PADS_IN = {"farm": 517, "desert": 522, "woods": 526, "snow": 528}
 TOYS_TANK = "tank from the toys"      # the PC port's: the vehicle this battle's crates build
 MOST_KINDS = 4       # a battle has room for 8 kinds of vehicle and turret, and what its crates build takes the others
-MOST = 12            # placed turrets and vehicles: the game's own battles have up to 5
+MOST = round(12 * K)  # placed turrets and vehicles on a map of the game's size: its own battles have up to 5
 NEAR = 14            # tiles from an enemy's base within which a turret that fires by itself is unfair
 CARRIER = 6          # the type under a vehicle the port names in the last field: what an older one shows
 POWERS = ("speed up", "gun frenzy", "pumped up", "ammo cache", "shield", "jet pack", "rocket boots", "big slap", "base repair",

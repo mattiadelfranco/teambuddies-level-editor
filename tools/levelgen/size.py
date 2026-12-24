@@ -4,3 +4,4 @@ import os
 
 N = int(os.environ.get("TB_MAP_SIZE", "64"))
 M = N // 2          # the middle
+K = N * N / 4096    # how many of the game's maps fit in it: a bigger map has more things on it, not bigger ones

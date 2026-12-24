@@ -56,6 +56,32 @@ def play(height, surface, pads, zones):
             "reach": float(np.isfinite(maps[0]).mean() / max((~shut(height, surface)).mean(), .01))}
 
 
+def empty(canvas, most=14):
+    """the stretches of plain, level ground with nothing on them wider than `most` tiles: [(x, z, side)], the widest
+    first, of squares that do not overlap. On the game's maps a screen always shows something."""
+    h = canvas.height
+    side = canvas.look.shape[0]
+    full = (canvas.use != 0) | (np.ptp(np.stack([h[:-1, :-1], h[:-1, 1:], h[1:, :-1], h[1:, 1:]]), 0) > 0)
+    full |= (canvas.surface.reshape(side, 2, side, 2) & 15).any((1, 3))
+    for p in canvas.props:
+        full[min(int(p.z), side - 1), min(int(p.x), side - 1)] = True
+    for x, z in canvas.pads:
+        full[int(z) - 1:int(z) + 1, int(x) - 1:int(x) + 1] = True
+    out = []
+    while True:
+        best = np.zeros((side, side), int)              # the side of the largest empty square ending at each tile
+        for r in range(side):
+            for c in range(side):
+                if not full[r, c]:
+                    best[r, c] = 1 + (min(best[r - 1, c], best[r, c - 1], best[r - 1, c - 1]) if r and c else 0)
+        n = int(best.max())
+        if n <= most or len(out) >= 6:
+            return out
+        r, c = np.argwhere(best == n)[0]
+        out.append((int(c) - n / 2 + .5, int(r) - n / 2 + .5, n))
+        full[r - n + 1:r + 1, c - n + 1:c + 1] = True
+
+
 def style(look, height, material, edges, props):
     """how a level is drawn, as numbers: shares of the map, counts"""
     known = Counter(look.ravel().tolist())

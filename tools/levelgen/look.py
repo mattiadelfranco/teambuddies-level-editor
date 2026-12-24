@@ -19,7 +19,7 @@ def ruled(im, scale):
     out = Image.new("RGB", (im.width + EDGE, im.height + EDGE), (24, 24, 28))
     out.paste(im, (EDGE, EDGE))
     pen = ImageDraw.Draw(out, "RGBA")
-    for t in range(0, 65, 8):
+    for t in range(0, round(im.width / scale) + 1, 8):
         at = EDGE + min(t * scale, im.width - 1)
         pen.line([at, EDGE, at, out.height], fill=(255, 255, 255, 60))
         pen.line([EDGE, at, out.width, at], fill=(255, 255, 255, 60))
@@ -30,14 +30,15 @@ def ruled(im, scale):
 
 def heights(height, surface, pads, zones, scale):
     """where one can walk: the brighter the higher, dark red what nobody walks up, water and lava in their colours"""
-    h = height[:64, :64] - np.median(height)
+    side = height.shape[0] - 1
+    h = height[:side, :side] - np.median(height)
     v = np.clip(120 + h * 2.2, 40, 235)
     rgb = np.stack([v, v, v * .85], -1).astype(np.uint8)
     s = surface[::2, ::2] & 15
     for k, colour in WATER.items():
         rgb[s == k] = colour
     rgb[shut(height, surface)[::2, ::2]] = (90, 25, 25)
-    im = Image.fromarray(rgb).resize((64 * scale, 64 * scale), Image.NEAREST)
+    im = Image.fromarray(rgb).resize((side * scale, side * scale), Image.NEAREST)
     pen = ImageDraw.Draw(im)
     for zone in zones:
         z, x = np.min(zone, 0) * scale / 2
@@ -56,8 +57,10 @@ def both(im, plan):
 
 
 def of_canvas(canvas, kit, scale=13):
-    return both(ruled(preview(canvas, kit, 16).resize((64 * scale,) * 2, Image.LANCZOS), scale),
-                ruled(heights(canvas.height, canvas.surface, canvas.pads, canvas.zones, 7), 7))
+    side = canvas.height.shape[0] - 1                   # a bigger map: fewer dots a tile, but a larger picture
+    scale, small = (scale, 7) if side == 64 else (max(8, scale * 64 // side), max(4, 7 * 64 // side))
+    return both(ruled(preview(canvas, kit, 16).resize((side * scale,) * 2, Image.LANCZOS), scale),
+                ruled(heights(canvas.height, canvas.surface, canvas.pads, canvas.zones, small), small))
 
 
 def of_level(level, scale=9):

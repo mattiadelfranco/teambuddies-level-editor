@@ -20,6 +20,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tb_paths import DATA, PORT_MAPS  # noqa: E402
+from levelgen.size import K, M, N  # noqa: E402
 
 BIND = os.path.join(DATA, "dat_estratto", "bind")
 SHELF = os.path.join(DATA, "ai-maps")
@@ -45,7 +46,7 @@ What a battle is: 2 or 4 teams of small soldiers. Crates fall in crate zones; a 
 stacks them and gets weapons, buddies, vehicles. The better armed team wins, so crate zones are what teams fight over.
 
 The game's own habits, measured on its 45 maps
-- 64 x 64 tiles. Places are [x, z]: x to the east, z to the south, the middle is [32, 32]. A buddy is about half a tile.
+- SIDE x SIDE tiles. Places are [x, z]: x to the east, z to the south, the middle is [MID, MID]. A buddy is about half a tile.
 - Fair: the map is the same after a half turn (symmetry 2) or a quarter turn (4). You write one half or quarter; the \
 copies are made. With symmetry 2, two bases make four teams.
 - Bases are level, near corners or sides, 20 to 46 tiles apart on foot; behind each its house and flag (put there for you).
@@ -63,7 +64,7 @@ one or two of them, and place all of them with a reason.
 PLAN = """The plan, JSON:
 name; about (your idea, a sentence); world; goal deathmatch | domination | capture | bombball; teams 2 or 4; symmetry 2 | \
 4 | 1; bases [[x, z]] (those you write times symmetry = teams; at least 8 from the sides); crates [[x, z]] (crate zones; \
-[32, 32] is the contested one with blue crates; none in bombball); points [[x, z]] (domination's flags).
+[MID, MID] is the contested one with blue crates; none in bombball); points [[x, z]] (domination's flags).
 rim {"depth": 1-12, "steps": 0 | 1, "gaps": [[x, z, radius]]} closes the border with hills; leave it out for none.
 regions, drawn in order, each on what is there: {"kind", "shape", ...}
   kind: hill (cannot be climbed) | plateau (a step up, climbable) | hollow (a step down) | patch (another ground, no rise) \
@@ -94,6 +95,34 @@ one more to fight for), room around the bases (8 level tiles) and ways to raid a
 textures: the number start_level gives, when it gives one.
 landmark true: a large piece of the game's in the middle (default false here). ground 0 | 1: the world's most used or \
 second ground. seed: another number, the strewn things elsewhere."""
+
+
+BIG = """
+THIS MAP IS BIG: {n} x {n} tiles, about {k:.1f} times the ground of one of the game's maps. The measures above stay as \
+they are: a hill is still 4 to 9 tiles across, a way 4 to 8 wide, a plateau or a pond rarely more than 14. A big map has \
+MORE things, never larger ones: stretching one design over it leaves the player in an empty field.
+- Think of it as {d} districts, each about 30 tiles across and each its own small place with a name in your head (a \
+farmyard, a ford, a quarry, a walled garden): its own regions, a point of interest, something to take. Write the plan \
+district by district. The middle is a district like the others, the richest one: several small things around the \
+contested crates, not one large flat square.
+- About {r0} to {r1} regions in all, copies by the symmetry included, and pieces and objects by name in the gaps. Nowhere \
+should 12 tiles pass without a wall, a pond, a step, a building, a group of trees or a bed of flowers: check the picture \
+for empty stretches, and look closer at the middle and between the bases.
+- Crate zones: the contested one, one or two by each base, and one in every district between two teams: about {z0} to \
+{z1} in all. A team should never have to walk 30 tiles to find crates.
+- Bases can be 60 to 90 tiles apart, a long walk. Give every team a vehicle by its base and a launch pad or two that \
+throw towards the middle or over an obstacle, and put power-ups and turrets along the ways, so the walk is a choice of \
+routes with something on each. Up to {most} turrets and vehicles in all, still at most 4 kinds.
+- furniture, flowers and props mean the same share as on the game's maps (the numbers are per 64 x 64 tiles): keep them \
+as high as you would there, .15 to .25, .04 to .06 and 30 to 50, on top of what you place yourself."""
+if N != 64:            # a bigger map of the PC port (TB_MAP_SIZE): the same habits, and what changes with the room
+    GUIDE += BIG.format(n=N, k=K, d=round(K * 2.3), r0=round(8 * K), r1=round(16 * K), z0=round(3.5 * K), z1=round(5 * K),
+                        most=round(12 * K))
+    GUIDE = GUIDE.replace("The game's own habits, measured on its 45 maps\n- SIDE x SIDE tiles.",
+                          "The game's own habits, measured on its 45 maps of 64 x 64 tiles\n- This map: SIDE x SIDE tiles.")
+    GUIDE = GUIDE.replace("Bases are level, near corners or sides, 20 to 46 tiles apart on foot;",
+                          "Bases are level, near corners or sides (in the game 20 to 46 tiles apart on foot; here see below);")
+GUIDE, PLAN = (s.replace("SIDE", str(N)).replace("MID", str(M)) for s in (GUIDE, PLAN))
 
 PLACE = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}
 PLAN_SCHEMA = {
@@ -236,7 +265,7 @@ def keep(canvas, kit, plan, notes, bad, now, author="", ident=""):
     if not bad:
         save.package(canvas, kit, os.path.join(path, "map.tbmap"), name, author or "unknown",
                      ident or f"ai.{slug(name)}", plan.get("about", ""), plan["goal"])
-    im = save.preview(canvas, kit, 32).convert("RGB")
+    im = save.preview(canvas, kit, 32 * 64 // N // 4 * 4).convert("RGB")
     im.save(os.path.join(path, "large.jpg"), quality=88)
     im.resize((512, 512)).save(os.path.join(path, "small.jpg"), quality=88)
     _json(os.path.join(path, "info.json"), {"plan": plan, "bad": bad, "notes": notes, "at": time.time(), "name": name,
@@ -270,6 +299,8 @@ def _draw(plan, tries=TRIES):
     from levelgen import extras
     lacks = [k for k, on in wanted().items() if on and k in extras.able(kit, plan["goal"]) - extras.got(b.canvas)]
     measures["lacks"] = [extras.KINDS[k] for k in lacks]
+    from levelgen import check
+    measures["empty"] = check.empty(b.canvas)
     code = keep(b.canvas, kit, plan, b.notes, bad, measures["play"])
     return code, plan, bad, b.notes, look.of_canvas(b.canvas, kit), measures
 
@@ -285,6 +316,10 @@ def _said(code, plan, bad, notes, im, measures):
     s.append(f"On foot, tiles from each base to its nearest enemy: {', '.join(far)}" + (f"; to its nearest crates: {', '.join(near)}." if near else "."))
     style = measures["style"]
     s.append(f"Plain ground {style['plain']:.0%}, too steep to walk {style['blocked']:.0%}.")
+    if measures.get("empty"):
+        s.append("EMPTY STRETCHES, plain level ground with nothing on it, to be filled with something small (a wall, a pond, a "
+                 "step, a piece, trees, a turret, crates): "
+                 + "; ".join(f"{n} x {n} tiles around [{x:.0f}, {z:.0f}]" for x, z, n in measures["empty"]) + ".")
     if measures["lacks"]:
         s.append("The player would like these too, and the map has none: " + "; ".join(measures["lacks"]) + ".")
     s.append("Letters: T a turret to climb on, A one that fires by itself, V a vehicle, J a launch pad and L where it throws, P a power-up, I an item.")
@@ -401,20 +436,20 @@ def change_level(desk, map="", changes=None):  # noqa: A002 - the AI's own word 
     return _said(*_draw(plan))
 
 
-def look_closer(desk, map="", at=(32, 32), size=20):  # noqa: A002
+def look_closer(desk, map="", at=(M, M), size=20):  # noqa: A002
     from PIL import Image, ImageDraw
     info(map)
     try:
         size = min(max(float(size), 8), 40)
-        x, z = (min(max(float(v), size / 2), 64 - size / 2) for v in at[:2])
+        x, z = (min(max(float(v), size / 2), N - size / 2) for v in at[:2])
     except (TypeError, ValueError):
         raise Problem("at must be [x, z]") from None
     im = Image.open(os.path.join(folder(map), "large.jpg"))
-    k = im.width / 64
+    k = im.width / N
     x0, z0 = x - size / 2, z - size / 2
     im = im.crop((round(x0 * k), round(z0 * k), round((x0 + size) * k), round((z0 + size) * k))).resize((832, 832), Image.BICUBIC)
     pen = ImageDraw.Draw(im)
-    for t in range(0, 65, 4):
+    for t in range(0, N + 1, 4):
         for low, put in ((x0, lambda p, t=t: pen.text((p + 2, 2), str(t), fill=(255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0))),
                          (z0, lambda p, t=t: pen.text((2, p + 2), str(t), fill=(255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0)))):
             if low <= t < low + size:

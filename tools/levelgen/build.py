@@ -10,7 +10,7 @@ from . import extras, objectives, shapes
 from .canvas import ALL, FREE, KEPT, PIECE, TAKEN, Canvas, grow, moved, turned, yaw  # noqa: F401
 from .kit import DEEP
 from .pieces import grounds, label
-from .size import M, N
+from .size import K, M, N
 
 WET = {1, 3, 4, 5, 7}        # surfaces: ice, water, lava, mud, poison
 TREES = ("tree", "willow", "fungus", "cactus", "palm")
@@ -318,12 +318,12 @@ class Builder:
         order = sorted(order[:12], key=lambda i: -solid[i].area) + list(order[12:])     # the large ones find room first
         used, kinds = sum(p.area for p, *_ in c.placed), Counter()
         target = cover * N * N
-        for i in order:
+        for i in list(order) * math.ceil(K):        # a bigger map: the same pieces again, elsewhere
             p = solid[i]
-            if used >= target or len(c.placed) > 60 or len(kinds) >= most:
+            if used >= target or len(c.placed) > 60 * K or len(kinds) >= most:
                 break
             look = self.look_of(p)
-            if kinds[look] >= 2:
+            if kinds[look] >= round(2 * K):
                 continue
             times = 1 + int(p.area < 40) + int(p.area < 20)
             for _ in range(times):
@@ -359,7 +359,7 @@ class Builder:
         w = np.array([p.area ** .7 for p in flat])
         picks = self.rng.choice(len(flat), min(4, len(flat)), replace=False, p=w / w.sum())   # few kinds in one level
         used = 0
-        for _ in range(60):
+        for _ in range(round(60 * K)):
             if used >= share * N * N:
                 break
             p = flat[picks[self.rng.integers(len(picks))]]
@@ -418,9 +418,9 @@ class Builder:
                 continue
             w = np.array([n for _, n in kinds], float)
             n, tries = 0, 0
-            while n < count * share and tries < 300:
+            while n < count * K * share and tries < 300 * K:      # count: on a map of the game's size
                 tries += 1
-                x, z = self.rng.uniform(1.5, 62.5, 2)
+                x, z = self.rng.uniform(1.5, N - 1.5, 2)
                 for _ in range(self.rng.integers(1, 4)):
                     x2, z2 = math.floor(x + self.rng.normal(0, 2)) + .5, math.floor(z + self.rng.normal(0, 2)) + .5
                     if not self.level_tile(x2, z2) or c.use[int(z2), int(x2)] != FREE or self.wet(int(c.at[int(z2), int(x2)])):
