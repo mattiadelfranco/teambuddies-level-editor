@@ -652,6 +652,8 @@ def place(folder):
         return False
     with open(pld, "rb") as a, open(pnd, "rb") as b, open(pth, "rb") as c:
         p, d, walk = bytearray(a.read()), b.read(), c.read()[:128 * 128]
+    if struct.unpack_from("<H", d, 8)[0] != 65:      # a bigger map of the PC port: its pads are left where they are
+        return False
     pads = pad_tiles(p)
     if None not in pads or pad_size(p) == 3:
         return False
@@ -769,7 +771,7 @@ def settle_folder(bind, folder, entry):
         return False
     with open(pnd, "rb") as a, open(pld, "rb") as b:
         d, p = bytearray(a.read()), b.read()
-    if not settle_pads(d, p, art, bare):
+    if not settle_pads(d, p, art, bare, side=struct.unpack_from("<H", d, 8)[0] - 1):
         return placed
     with open(pnd, "wb") as f:
         f.write(d)

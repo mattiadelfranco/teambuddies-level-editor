@@ -10,6 +10,7 @@ import * as T from './teams.js';
 import { api } from './api.js';
 import { crateIcon, PRESETS } from './zonecard.js';
 import { isFlagPole, isTeamHouse, modelName, unitName } from './names.js';
+import { map } from './size.js';
 
 const $ = id => document.getElementById(id);
 
@@ -160,7 +161,7 @@ function importThing(src, name, tpl) {
           m = l.models.length - 1;
         }
         const t = tpl || [0, 0, 0, 0, ST.defaultProfile(name), 0, 0];
-        store.ed.inst.push([m, Math.round(wx), Math.round(It.heightAt(wx / 8, wz / 8) * 8), Math.round(512 - wz), t[4], t[5], t[6]]);
+        store.ed.inst.push([m, Math.round(wx), Math.round(It.heightAt(wx / 8, wz / 8) * 8), Math.round(8 * map.n - wz), t[4], t[5], t[6]]);
         store.sel = { k: 'in', i: store.ed.inst.length - 1 };
       }) });
     },

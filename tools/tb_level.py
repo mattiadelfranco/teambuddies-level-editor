@@ -92,7 +92,9 @@ def parse_level(entry):
     d = open(pnds[0], "rb").read()
     if d[:4] != b"PSM0":
         return None
-    n_names, n_inst, _, _ = struct.unpack_from("<4H", d, 4)
+    n_names, n_inst, side, _ = struct.unpack_from("<4H", d, 4)
+    side -= 1                  # tiles a side: 64 in the game, more in the PC port's bigger maps
+    lvl["size"] = side
     lvl["models"] = [d[12 + i * 32: 12 + (i + 1) * 32].split(b"\0")[0]
                      .decode("ascii", "replace") for i in range(n_names)]
     base = 12 + n_names * 32
@@ -110,7 +112,7 @@ def parse_level(entry):
     lvl["extra"] = ([list(struct.unpack_from("<10H", d, off_extra + 2 + i * 20))
                      for i in range(extra_cnt)] if extra_cnt < 100 else None)
     hm_off = off_extra + 2 + extra_cnt * 20
-    lvl["hm"] = _b64(d[hm_off: hm_off + 65 * 65 * 2])
+    lvl["hm"] = _b64(d[hm_off: hm_off + (side + 1) * (side + 1) * 2])
 
     # ---- PLD: 17 sections ----
     d = open(plds[0], "rb").read()
@@ -158,8 +160,8 @@ def parse_level(entry):
         p += 4
         idx = struct.unpack_from(f"<{n}H", d, p)
         p += n * 2 + (2 if n & 1 else 0)
-        hx = [t % 128 for t in idx]
-        hz = [t // 128 for t in idx]
+        hx = [t % (2 * side) for t in idx]
+        hz = [t // (2 * side) for t in idx]
         zones.append([(min(hx) + max(hx) + 1) / 4, (min(hz) + max(hz) + 1) / 4])
     lvl["s3"] = zones
 
@@ -183,9 +185,9 @@ def parse_level(entry):
 
     # ---- tile array (64x64 x 28B) + animated-tile indices ----
     d = open(pnds[0], "rb").read()
-    off_tiles = hm_off + 65 * 65 * 2
-    lvl["tiles"] = _b64(d[off_tiles: off_tiles + 4096 * 28])
-    anim = off_tiles + 131072            # engine reserves 32B/tile
+    off_tiles = hm_off + (side + 1) * (side + 1) * 2
+    lvl["tiles"] = _b64(d[off_tiles: off_tiles + side * side * 28])
+    anim = off_tiles + side * side * 32            # engine reserves 32B/tile
     lvl["animTiles"] = []
     lvl["animWater"] = []
     if anim + 2 <= len(d):
@@ -228,8 +230,8 @@ def parse_level(entry):
     lvl["pth"] = None
     if pths:
         pd = open(pths[0], "rb").read()
-        if len(pd) >= 16384:
-            lvl["pth"] = _b64(pd[:16384])
+        if len(pd) >= 4 * side * side:
+            lvl["pth"] = _b64(pd[:4 * side * side])
     return lvl
 
 
@@ -289,10 +291,10 @@ def atlas(entry):
 
 def _pnd_tiles_off(d):
     """Offset of the 64x64x28B tile array inside a PND."""
-    n_names, n_inst, _, _ = struct.unpack_from("<4H", d, 4)
+    n_names, n_inst, corners, _ = struct.unpack_from("<4H", d, 4)
     off_extra = 12 + n_names * 32 + n_inst * 20
     extra_cnt = struct.unpack_from("<H", d, off_extra)[0]
-    return off_extra + 2 + extra_cnt * 20 + 65 * 65 * 2
+    return off_extra + 2 + extra_cnt * 20 + corners * corners * 2
 
 
 def tileinfo(entry):

@@ -9,6 +9,7 @@
 // alliesTouched.
 import { store, tos16, CORNER } from './store.js';
 import * as It from './items.js';
+import { map } from './size.js';
 
 export const WAS = 4, SIDE = 5;
 export const COLORS = ['#4c9bff', '#ff5a5f', '#37c978', '#f2b33d', '#b98cff', '#ff8fc7'];      // the pads' own, in the game's order; 5 and 6 are the port's
@@ -209,5 +210,5 @@ const clamp = v => Math.max(8, Math.min(504, v));
 function ground(it) {
   if (it.k !== 'in') return;
   const r = store.ed.inst[it.i];
-  r[2] = Math.round(It.heightAt(r[1] / 8, (512 - r[3]) / 8) * 8);
+  r[2] = Math.round(It.heightAt(r[1] / 8, (8 * map.n - r[3]) / 8) * 8);
 }

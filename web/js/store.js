@@ -5,6 +5,7 @@ import * as TEAMS from './teams.js';
 import * as FOLLOW from './follow.js';
 import { heightAt } from './items.js';
 import { isFlagPole } from './names.js';
+import { map } from './size.js';
 
 function u8b64(a) {
   let s = '';
@@ -174,7 +175,7 @@ export const store = {
     const ed = this.ed, names = this.lvl.models, ground = (x, z) => heightAt(x / 8, z / 8) * 8;
     return {
       ground,
-      objects: ed.inst.filter(r => !isFlagPole(names[r[0]])).map(r => ({ row: r, x: r[1], z: 512 - r[3], y: r[2] })),
+      objects: ed.inst.filter(r => !isFlagPole(names[r[0]])).map(r => ({ row: r, x: r[1], z: 8 * map.n - r[3], y: r[2] })),
       zones: ed.s3.map(r => ({ row: r, x: r[0] * 8, z: r[1] * 8, y: 0 })),
     };
   },
@@ -212,6 +213,7 @@ export const store = {
     const known = this.edits[entry];
     const [lvl, teams] = await Promise.all([api.level(entry), known ? null : api.teams(entry)]);
     this.lvl = lvl;
+    map.n = lvl.size || 64;
     this.entry = entry;
     if (!known) {
       const l = this.lvl, mis = this.mission();
