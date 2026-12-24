@@ -75,8 +75,10 @@ export function draw() {
   ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
 
   const gc = TL.groundCanvas();
+  ctx.imageSmoothingEnabled = !!TL.T.look;      // the HD ground's pictures are smooth ones
   if (v.layers.ground && gc) ctx.drawImage(gc, 0, 0, MAP.w, MAP.w);
   else if (v.layers.ground) { ctx.fillStyle = '#1c2b1c'; ctx.fillRect(0, 0, MAP.w, MAP.w); }
+  ctx.imageSmoothingEnabled = false;
 
   if (v.layers.hm) drawHeightmap();
   if (v.layers.pth) drawPth();

@@ -562,3 +562,21 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 
 @media (max-width: 1180px) { #panel { width: 316px; } #topbar .round { width: 30px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+/* ---- the graphics a map is made for (look.js) ---- */
+.look-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 10px; }
+.look { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--deep); cursor: pointer; }
+.look input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.look:hover { border-color: var(--edge); }
+.look:has(:checked) { border-color: var(--y); background: #3a3218; }
+.look:has(:focus-visible) { outline: 2px solid var(--y); }
+.look small { font-size: 12.5px; line-height: 1.35; color: var(--dim); }
+.look i, #hd-mark i { font-style: normal; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--y); }
+#hd-mark { padding: 2px 9px; border: 1px solid var(--edge); border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+#hd-wait { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); z-index: 8; padding: 7px 16px; background: #2a2c34; border: 1px solid var(--edge); border-radius: 99px; box-shadow: 0 8px 28px #000a; }
+#look-ask { width: min(520px, calc(100vw - 40px)); padding: 22px 24px; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 16px; box-shadow: 0 18px 60px #000c; }
+#look-ask::backdrop { background: #0009; }
+#look-ask h2 { margin: 0 0 4px; }
+#look-ask .look { padding: 16px; }
+#look-ask .look b { font-size: 17px; }
+#look-ask .pill { float: right; }

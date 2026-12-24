@@ -101,7 +101,7 @@ function pictureOf(id) {
 function swatch(id) {
   const c = document.createElement('canvas'), x = c.getContext('2d'), { col } = SF.surface(id), cell = pictureOf(id);
   c.width = c.height = 64;
-  if (cell !== undefined) x.putImageData(TL.renderCell(cell, TL.autoClutFor(cell), 0), 0, 0);
+  if (cell !== undefined) x.putImageData(TL.tileImage(cell, TL.autoClutFor(cell), 0), 0, 0);
   else { x.fillStyle = `rgb(${col || [70, 72, 80]})`; x.fillRect(0, 0, 64, 64); }
   c.className = 'fx-pic';
   if (col) c.style.boxShadow = `0 0 0 3px rgb(${col})`;

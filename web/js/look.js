@@ -1,0 +1,61 @@
+// The graphics a map is made for: the original ones, or HD (BETA). One choice for the whole map, saved in its package at
+// once ("graphics" in docs/TBMAP_FORMAT.md): asked when a new map opens, changed in Map info and in Create with AI.
+// It is what the map is designed with; the game plays it with the player's own graphics.
+import { store } from './store.js';
+import { api } from './api.js';
+import { HD, update } from './hdground.js';
+
+const $ = id => document.getElementById(id);
+const KINDS = [
+  { id: 'sd', name: 'Original', text: 'The pictures of the PlayStation game.' },
+  { id: 'hd', name: 'HD', beta: true, text: 'The ground redrawn. A tile that has no HD picture yet keeps its original one.' },
+];
+let now = 'sd', isNew = false, entry = '';
+
+function render() {
+  document.querySelectorAll('.look-pick').forEach((box, n) => {
+    box.innerHTML = KINDS.map(k => `<label class="look"><input type="radio" name="look${n}" value="${k.id}"${k.id === now ? ' checked' : ''}>
+      <b>${k.name}${k.beta ? ' <i>BETA</i>' : ''}</b><small>${k.text}</small></label>`).join('');
+  });
+  $('hd-mark').hidden = now !== 'hd';
+}
+function show(kind) {
+  now = kind;
+  HD.on = kind === 'hd';
+  render();
+  update();
+}
+async function load() {
+  const of = entry = store.entry;
+  let s = {};
+  try { s = await api.tbmap(of); } catch (e) { /* no package: the original look */ }
+  if (of !== store.entry) return;
+  isNew = !!s.new;
+  show(s.graphics === 'hd' ? 'hd' : 'sd');
+  if (asked) ask();
+}
+async function choose(kind) {
+  const was = now;
+  show(kind);
+  try { await api.graphics(store.entry, kind); isNew = false; } catch (e) { show(was); store.say('⚠ ' + e.message); }
+}
+
+let asked = false;
+export function ask() { // a map just made: before anything else
+  asked = true;
+  if (!isNew || entry !== store.entry || $('look-ask').open) return;
+  $('look-ask').showModal();
+}
+export function wire() {
+  render();
+  document.addEventListener('change', e => { if (e.target.closest('.look-pick')) choose(e.target.value); });
+  $('look-go').onclick = () => $('look-ask').close();
+  $('look-ask').addEventListener('close', () => { if (isNew) choose(now); });
+  HD.onReady = () => store.emit('look');
+  HD.tell = (text, bad) => {
+    $('hd-wait').textContent = text;
+    $('hd-wait').hidden = !text;
+    if (bad) store.say('⚠ The HD ground can’t be drawn here. The map shows its original pictures; nothing of it has changed.');
+  };
+  store.onChange(what => { if (what === 'level') load(); });
+}

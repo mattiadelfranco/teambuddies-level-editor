@@ -66,7 +66,7 @@ class Desk(tb_ai.Desk):
         os.makedirs(BEFORE, exist_ok=True)
         tb_tbmap.export(was["entry"], os.path.join(BEFORE, f"{len(os.listdir(BEFORE)):03d}.tbmap"))
         new = os.path.join(WORK, "ai-new.tbmap")
-        man = tb_ai.package_as(code, new, was["id"], name, was["author"])
+        man = tb_ai.package_as(code, new, was["id"], name, was["author"], was["graphics"])
         self._take(new)
         os.remove(new)
         tb_ai.given(was["id"], code, self._mark())

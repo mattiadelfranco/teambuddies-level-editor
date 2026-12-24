@@ -15,6 +15,8 @@ import { clearSelection } from './items.js';
 import { duplicate, remove } from './card.js';
 import { brush, strokeActive } from './terrain.js';
 import { mapName } from './statics.js';
+import * as HDG from './hdground.js';
+import * as LOOK from './look.js';
 
 const $ = id => document.getElementById(id);
 
@@ -99,7 +101,8 @@ async function boot() {
       reloadGround(() => { PAD.update(true); V3.composeGround(); });
       V3.refreshTerrainMesh();
     }
-    if (what === 'layers') V3.composeGround();
+    HDG.update();
+    if (what === 'layers' || what === 'look') V3.composeGround();
     if (what === 'hm' || what === 'hm-restored') V3.refreshTerrainMesh();
     if (what === 'tiles' || what === 'pth') scheduleCompose();
     if (what === 'tiles-restored') { TL.repaintAll(); scheduleCompose(); }
@@ -132,6 +135,7 @@ async function boot() {
   }
   STAGE.setMode(view);
   start();
+  LOOK.ask();
 }
 
 boot().catch(e => {

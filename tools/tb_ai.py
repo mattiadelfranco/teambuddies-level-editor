@@ -246,6 +246,11 @@ def size_wanted():
     return n if n in SIZES else 64
 
 
+def graphics_wanted():
+    """the graphics of a map that is made with no map open in the editor: the player's last choice there"""
+    return "hd" if _json(SPECIAL).get("graphics") == "hd" else "sd"
+
+
 def wanted():
     """the player's ticks: {kind of special thing: use it or not}, until told otherwise all of them but the larger pads"""
     from levelgen.extras import ASKED, KINDS
@@ -256,7 +261,8 @@ def wanted():
 def want(ticks):
     """keeps the player's ticks"""
     n = ticks.get("size", size_wanted())
-    _json(SPECIAL, {**{k: bool(ticks.get(k, v)) for k, v in wanted().items()}, "size": n if n in SIZES else 64})
+    _json(SPECIAL, {**{k: bool(ticks.get(k, v)) for k, v in wanted().items()}, "size": n if n in SIZES else 64,
+                    "graphics": ticks.get("graphics", graphics_wanted())})
 
 
 def slug(s):
@@ -506,15 +512,15 @@ def save_level(desk, map="", where=""):  # noqa: A002
 COMMANDS = {f.__name__: f for f in (start_level, draw_level, change_level, look_closer, read_level, save_level)}
 
 
-def package_as(code, out, ident="", name="", author=""):
-    """the map's package under another id, name or author"""
+def package_as(code, out, ident="", name="", author="", graphics=""):
+    """the map's package under another id, name or author, for other graphics"""
     import zipfile
     src = os.path.join(folder(code), "map.tbmap")
     if not os.path.exists(src):
         raise Problem(f"the map {code} has no finished drawing")
     with zipfile.ZipFile(src) as z, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as o:
         man = json.loads(z.read("manifest.json"))
-        man.update({k: v for k, v in (("id", ident), ("name", name), ("author", author)) if v})
+        man.update({k: v for k, v in (("id", ident), ("name", name), ("author", author), ("graphics", graphics)) if v})
         o.writestr("manifest.json", json.dumps(man, indent=2, ensure_ascii=False))
         for n in z.namelist():
             if n != "manifest.json":
@@ -551,7 +557,7 @@ def new_map(code):
     os.makedirs(PORT_MAPS, exist_ok=True)
     name = info(code)["name"]
     ident = tb_tbmap.free_id("ai." + slug(name), PORT_MAPS)
-    man = package_as(code, os.path.join(PORT_MAPS, ident + ".tbmap"), ident)
+    man = package_as(code, os.path.join(PORT_MAPS, ident + ".tbmap"), ident, graphics=graphics_wanted())
     given(ident, code, package_mark(os.path.join(PORT_MAPS, ident + ".tbmap")))
     return f"Saved: \"{man['name']}\" is a new map on the launcher's Maps page, ready to play or to open with Edit."
 

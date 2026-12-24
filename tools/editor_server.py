@@ -44,7 +44,7 @@ DAT_ORIG = DAT + ".orig"
 MANIFEST = os.path.join(DATA, "dat_estratto/manifest.tsv")
 WEB = os.path.join(ROOT, "web")
 MIME = {".html": "text/html; charset=utf-8", ".css": "text/css",
-        ".js": "text/javascript", ".png": "image/png", ".svg": "image/svg+xml"}
+        ".js": "text/javascript", ".png": "image/png", ".svg": "image/svg+xml", ".wasm": "application/wasm"}
 
 
 
@@ -1496,7 +1496,22 @@ def custom_map():
         return {}
     m = tb_tbmap.saved_manifest(EDIT_LEVEL)
     return {"entry": EDIT_LEVEL, "id": m.get("id", ""), "name": m.get("name", ""), "author": m.get("author", ""),
-            "base": int(EDIT_LEVEL) - 512, "madeFrom": m.get("made_from", int(EDIT_LEVEL) - 512)}
+            "base": int(EDIT_LEVEL) - 512, "madeFrom": m.get("made_from", int(EDIT_LEVEL) - 512), "graphics": tb_tbmap.graphics(m)}
+
+
+def base_ground(entry):
+    """the ground of the game's level a level is made from, as the disc has it (64 x 64): heights, tiles, moving pictures"""
+    made = tb_tbmap.saved_manifest(entry).get("made_from")
+    folder = os.path.join(BIND, f"{512 + made:04d}" if isinstance(made, int) else entry)
+    if not os.path.isdir(folder):
+        folder = os.path.join(BIND, entry)
+    name = next(n for n in sorted(os.listdir(folder)) if n.upper().endswith(".PND"))
+    with open(os.path.join(folder, name), "rb") as f:
+        d = f.read()
+    _, _, hm, _ = _tiles_layout(d)
+    tiles = hm + 65 * 65 * 2
+    return {"hm": base64.b64encode(d[hm:hm + 65 * 65 * 2]).decode(), "tiles": base64.b64encode(d[tiles:tiles + 4096 * 28]).decode(),
+            "frames": tb_level.anim_frames(d, tiles + 4096 * 32)}
 
 
 def check_edit(body, entry):
@@ -1712,6 +1727,14 @@ class H(BaseHTTPRequestHandler):
                 return self._json(lvl)
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
+        if self.path.startswith("/api/base/"):   # the game's level this one is made from: the HD pictures are painted from it
+            entry = self.path.split("/")[-1].split("?")[0]
+            if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
+                return self._json({"err": "unknown level"}, 404)
+            try:
+                return self._json(base_ground(entry))
+            except Exception as e:
+                return self._json({"err": str(e)}, 500)
         if self.path.startswith("/api/atlas/"):
             entry = self.path.split("/")[-1].split("?")[0]
             if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
@@ -1777,14 +1800,14 @@ class H(BaseHTTPRequestHandler):
         try:
             entry = ""
             try:   # the level a request changes: one of the game's, its edit in the data folder
-                if self.path in ("/api/save", "/api/export_tbmap"):
+                if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics"):
                     entry = body["entry"] = level_entry(body.get("entry", ""))
                 elif self.path == "/api/import_cell":   # it writes to dst: that is the level checked, not "entry"
                     entry = body["dst"] = level_entry(body.get("dst", ""))
                     body["src"] = level_entry(body.get("src", ""))
             except ValueError as e:
                 return self._json({"ok": False, "err": str(e)}, 400)
-            if self.path in ("/api/save", "/api/export_tbmap", "/api/import_cell", "/api/build"):
+            if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics", "/api/import_cell", "/api/build"):
                 why = check_edit(body, entry) if self.path != "/api/build" else ""
                 if why:
                     return self._json({"ok": False, "err": why}, 409)
@@ -1847,6 +1870,12 @@ class H(BaseHTTPRequestHandler):
                 if WORK and EDIT_LEVEL:   # its id stays the one it was made with: the package is replaced, not added
                     body["id"] = custom_map().get("id", "")
                 self._json(export_to_game(body["entry"], body))
+            elif self.path == "/api/graphics":   # what the map is made for (look.js): in its package at once
+                tb_tbmap.settings(body["entry"], {"graphics": body.get("graphics")})
+                tb_ai.want({"graphics": body["graphics"]})
+                if WORK and EDIT_LEVEL:
+                    export_to_game(body["entry"])
+                self._json({"ok": True})
             elif self.path == "/api/import_cell":
                 os.makedirs(MODS, exist_ok=True)
                 self._json(tb_level.import_cell(

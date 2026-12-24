@@ -178,7 +178,7 @@ def recipes(canvas, kit, base):
 def package(canvas, kit, path, name, author, ident, description="", goal="deathmatch"):
     man = {"format": 2, "id": ident, "version": "1.0.0", "name": name, "author": author, "description": description,
            "base": base_for(kit.world, len(canvas.pads)), "battles": [{"type": goal, "players": len(canvas.pads)}],
-           "zones": zone_rows(canvas)}
+           "zones": zone_rows(canvas), "graphics": "sd"}
     if canvas.pad == 3:
         man["pad_size"], man["crates"] = 3, recipes(canvas, kit, man["base"])
     if canvas.timers:
