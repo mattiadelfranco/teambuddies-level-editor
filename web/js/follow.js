@@ -5,6 +5,7 @@
 // thing: {row: its record in store.ed.inst or .s3, x, z: canvas world (512), y: height in the same units}, those the game
 // looks at only (not the flag poles). ground(x, z): the ground's height there, same units
 import { objectSpot, ofType, toCell, toObject } from './script.js';
+import { map as MAP } from './size.js';
 
 export const NEAR = 24;      // farther than 3 tiles from its place, a rule was not made for that thing: the page says so
 
@@ -24,7 +25,7 @@ export function placeOf(things, thing, ground) {
   const [cx, cz] = toObject(thing.x, thing.z), tries = [];
   for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
     const x = cx + dx, z = cz + dz, at = objectSpot(x, z);
-    if (x >= 0 && z >= 0 && x < 128 && z < 128) tries.push([Math.hypot(at.x - thing.x, at.z - thing.z), x, z]);
+    if (x >= 0 && z >= 0 && x < MAP.h && z < MAP.h) tries.push([Math.hypot(at.x - thing.x, at.z - thing.z), x, z]);
   }
   tries.sort((a, b) => a[0] - b[0]);
   const found = tries.find(([, x, z]) => taken(things, [x, z], ground).thing.row === thing.row);
@@ -37,7 +38,7 @@ export function zonesTaken(zones, places) {
   return places.map(([x, z]) => {
     let best = null, dist = Infinity;
     for (const t of zones) {
-      const d = (t.x - x * 4) ** 2 + (t.z - (127 - z) * 4) ** 2;
+      const d = (t.x - x * 4) ** 2 + (t.z - (MAP.h - 1 - z) * 4) ** 2;
       if (d < dist && !had.has(t.row)) { dist = d; best = t; }
     }
     if (best) had.add(best.row);

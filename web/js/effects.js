@@ -9,6 +9,7 @@ import { cells } from './aiwalk.js';
 import { setTool, take } from './ground.js';
 import { field, step } from './card.js';
 import { BATTLE_NAMES, ofType } from './script.js';
+import { map as MAP } from './size.js';
 
 const $ = id => document.getElementById(id);
 const HEALTH = 80;      // a buddy's
@@ -56,9 +57,9 @@ export function release() {
 // {x, z: the middle, in canvas world, w, h: in half-tiles} of the area a drag draws, whole tiles so that a picture fits
 // it; 4 x 4 tiles around a click
 function place(d) {
-  if (!d.moved) { const at = v => Math.max(16, Math.min(496, Math.round(v / 8) * 8)); return { x: at(d.from[0]), z: at(d.from[1]), w: 8, h: 8 }; }
-  const [x0, z0, x1, z1] = [0, 1].map(k => Math.max(0, Math.floor(Math.min(d.from[k], d.to[k]) / 8) * 2)).concat([0, 1].map(k => Math.min(128, Math.ceil(Math.max(d.from[k], d.to[k]) / 8) * 2)));
-  const w = Math.max(1, Math.min(127, x1 - x0)), h = Math.max(1, Math.min(127, z1 - z0));
+  if (!d.moved) { const at = v => Math.max(16, Math.min(MAP.w - 16, Math.round(v / 8) * 8)); return { x: at(d.from[0]), z: at(d.from[1]), w: 8, h: 8 }; }
+  const [x0, z0, x1, z1] = [0, 1].map(k => Math.max(0, Math.floor(Math.min(d.from[k], d.to[k]) / 8) * 2)).concat([0, 1].map(k => Math.min(MAP.h, Math.ceil(Math.max(d.from[k], d.to[k]) / 8) * 2)));
+  const w = Math.max(1, Math.min(MAP.h - 1, x1 - x0)), h = Math.max(1, Math.min(MAP.h - 1, z1 - z0));
   return { x: (x0 + w / 2) * 4, z: (z0 + h / 2) * 4, w, h };
 }
 // what a press would do at the pointer: {x, z, w, h, col: [r, g, b]}, in canvas world
@@ -89,7 +90,7 @@ let pics = { of: null, by: {} };
 function pictureOf(id) {
   if (pics.of !== store.lvl || pics.n !== TL.T.atlasN) {
     const seen = {}, cols = TL.cellsX();
-    for (let i = 0; i < 4096; i++) {
+    for (let i = 0; i < MAP.n * MAP.n; i++) {
       const { cell } = SF.look(store.ed.tiles, i * 28, cols), k = SF.pictureKinds(cell, cols);
       if (k && k.every(v => v === k[0])) { const s = seen[k[0]] = seen[k[0]] || {}; s[cell] = (s[cell] || 0) + 1; }
     }
@@ -179,8 +180,8 @@ export function areaCard(F, i) {
   if ($('if-eat')) $('if-eat').onchange = e => set(q => { q.strength = Math.round(+e.target.value) || 0; });
   if ($('if-eah')) $('if-eah').onchange = e => set(q => { q.strength = (kind === 'heals' ? 1 : -1) * Math.max(1, Math.min(999, Math.round(+e.target.value) || 1)); });
   $('if-eaw').onchange = $('if-ead').onchange = () => set((q, a) => {      // its north-west corner stays
-    const of = id => Math.max(1, Math.min(127, Math.round(+$(id).value * 2) || 1)), h = Math.min(of('if-ead'), a[1] + a[3]);
-    a[1] += a[3] - h; a[3] = h; a[2] = Math.min(of('if-eaw'), 128 - a[0]);
+    const of = id => Math.max(1, Math.min(MAP.h - 1, Math.round(+$(id).value * 2) || 1)), h = Math.min(of('if-ead'), a[1] + a[3]);
+    a[1] += a[3] - h; a[3] = h; a[2] = Math.min(of('if-eaw'), MAP.h - a[0]);
   });
   $('if-eapic').onclick = () => {
     const o = It.items().find(q => q.k === 'ea' && q.i === i);
@@ -217,6 +218,6 @@ export function wire() {
 }
 // the right-click menu's: takes the kind of ground that is there
 export function pick(wx, wz) {
-  if (store.ed.pth) E.kind = store.ed.pth[Math.min(127, wz / 4 | 0) * 128 + Math.min(127, wx / 4 | 0)] & 15;
+  if (store.ed.pth) E.kind = store.ed.pth[Math.min(MAP.h - 1, wz / 4 | 0) * MAP.h + Math.min(MAP.h - 1, wx / 4 | 0)] & 15;
   if (!SF.SURFACES.some(s => s.id === E.kind)) E.kind = 0;
 }

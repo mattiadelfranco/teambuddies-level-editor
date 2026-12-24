@@ -48,13 +48,16 @@ MIME = {".html": "text/html; charset=utf-8", ".css": "text/css",
 
 
 
+T = 64      # tiles a side of the map being saved: the game's, or more on one of the PC port's bigger maps (apply_edits)
+
+
 def _tiles_layout(d):
     """Ritorna (off_extra, extra_cnt, off_heightmap, off_tiles) del PND."""
     n_names, n_inst, _, _ = struct.unpack_from("<4H", d, 4)
     off_extra = 12 + n_names * 32 + n_inst * 20
     extra_cnt = struct.unpack_from("<H", d, off_extra)[0]
     off_hm = off_extra + 2 + extra_cnt * 20
-    off_tiles = off_hm + 65 * 65 * 2
+    off_tiles = off_hm + (T + 1) * (T + 1) * 2
     return off_extra, extra_cnt, off_hm, off_tiles
 
 
@@ -67,15 +70,15 @@ def _repaint_pads(d, off_hm, off_tiles, moves, atlas=None):
     spostamenti sono SIMULTANEI: tutto viene letto dallo stato pre-edit, così
     due pedane che si scambiano di posto non si mangiano i tile a vicenda."""
     def rd(x, z):
-        o = off_tiles + (z * 64 + x) * 28
+        o = off_tiles + (z * T + x) * 28
         return bytes(d[o:o + 28])
 
     def wr(x, z, rec):
-        o = off_tiles + (z * 64 + x) * 28
+        o = off_tiles + (z * T + x) * 28
         d[o:o + 28] = rec
 
     moves = [m for m in moves
-             if all(0 <= x < 64 and 0 <= z < 64
+             if all(0 <= x < T and 0 <= z < T
                     for x, z in _pad_center(m[0]) + _pad_center(m[1]))]
     if not moves:
         return
@@ -105,10 +108,10 @@ def _repaint_pads(d, off_hm, off_tiles, moves, atlas=None):
         for i in range(n2):
             pp = o2 + 2 + i * 16
             idx = struct.unpack_from("<H", d, pp)[0]
-            t = (idx % 64, idx // 64)
+            t = (idx % T, idx // T)
             if t in remap:
                 nx, nz = remap[t]
-                struct.pack_into("<H", d, pp, nz * 64 + nx)
+                struct.pack_into("<H", d, pp, nz * T + nx)
     for _, nc, _, _ in snap:
         _level_ground(d, off_hm, nc)
 
@@ -134,14 +137,14 @@ def _change_pads(d, off_hm, off_tiles, was, was_size, now, size, art, atlas, kep
         if before:
             rows = base64.b64decode(before["moving"])
             moving += [r for r in (rows[i:i + 16] for i in range(0, len(rows), 16)) if struct.unpack_from("<H", r)[0] in here]
-            at = _square_at(off_hm, t % 64, t // 64, 4)
+            at = _square_at(off_hm, t % T, t // T, 4)
             if all(struct.unpack_from("<h", d, o)[0] == before["level"] for o in at):
                 for o, y in zip(at, before["heights"]):
                     struct.pack_into("<h", d, o, y)
                 again.add(before["small"])
     for t, fill in left.items():
         d[off_tiles + t * 28:off_tiles + (t + 1) * 28] = fill
-    _drop_anim_at(d, off_tiles, {(t % 64, t // 64) for t in left})
+    _drop_anim_at(d, off_tiles, {(t % T, t // T) for t in left})
     al = tb_padart.anim_desc(d, off_tiles)
     if al and moving:
         d[al[0] + 2 + al[1] * 16:al[0] + 2 + al[1] * 16] = b"".join(moving)
@@ -151,18 +154,18 @@ def _change_pads(d, off_hm, off_tiles, was, was_size, now, size, art, atlas, kep
         small = {t for t in was if t is not None} if was_size == 2 else again
         for t in new:
             kept[t] = _keep_ground(d, off_hm, off_tiles, t, small)
-    _drop_anim_at(d, off_tiles, {((t + q) % 64, (t + q) // 64) for t in new for q in tb_padart.span(size)})
+    _drop_anim_at(d, off_tiles, {((t + q) % T, (t + q) // T) for t in new for q in tb_padart.span(size)})
     for t in new:
         if size == 3 or t not in again:              # one that is back has the ground it had
-            _level_square(d, off_hm, t % 64, t // 64, size + 1)
+            _level_square(d, off_hm, t % T, t // T, size + 1)
         if size == 3:
-            kept[t]["level"] = struct.unpack_from("<h", d, _square_at(off_hm, t % 64, t // 64, 1)[0])[0]
+            kept[t]["level"] = struct.unpack_from("<h", d, _square_at(off_hm, t % T, t // T, 1)[0])[0]
     return {str(t): k for t, k in kept.items() if size == 3 and t in now}
 
 
 def _square_at(off_hm, vx, vz, n):
     """where the heights of n x n vertices are"""
-    return [(zz * 65 + xx) * 2 + off_hm for zz in range(vz, vz + n) for xx in range(vx, vx + n) if 0 <= zz < 65 and 0 <= xx < 65]
+    return [(zz * (T + 1) + xx) * 2 + off_hm for zz in range(vz, vz + n) for xx in range(vx, vx + n) if 0 <= zz < (T + 1) and 0 <= xx < (T + 1)]
 
 
 def _keep_ground(d, off_hm, off_tiles, t, small):
@@ -173,8 +176,8 @@ def _keep_ground(d, off_hm, off_tiles, t, small):
     rows = [bytes(d[al[0] + 2 + i * 16:al[0] + 18 + i * 16]) for i in range(al[1])]
     return {"tiles": base64.b64encode(b"".join(bytes(d[off_tiles + c * 28:off_tiles + c * 28 + 28]) for c in tiles)).decode(),
             "moving": base64.b64encode(b"".join(r for r in rows if struct.unpack_from("<H", r)[0] in tiles)).decode(),
-            "heights": [struct.unpack_from("<h", d, o)[0] for o in _square_at(off_hm, t % 64, t // 64, 4)],
-            "small": next((s for s in (t, t + 1, t + 64, t + 65) if s in small), None)}
+            "heights": [struct.unpack_from("<h", d, o)[0] for o in _square_at(off_hm, t % T, t // T, 4)],
+            "small": next((s for s in (t, t + 1, t + T, t + (T + 1)) if s in small), None)}
 
 
 def _level_square(d, off_hm, vx, vz, n):
@@ -200,7 +203,7 @@ def _pad_center(c):
 def _under(d, off_tiles, c, atlas):
     """Il terreno per il posto lasciato da una pedana spostata o eliminata (tb_padart.ground_under)."""
     x, z = _pad_center(c)[0]
-    return tb_padart.ground_under(d, off_tiles, z * 64 + x, atlas)
+    return tb_padart.ground_under(d, off_tiles, z * T + x, atlas)
 
 
 def _drop_anim_at(d, off_tiles, tiles):
@@ -212,7 +215,7 @@ def _drop_anim_at(d, off_tiles, tiles):
         return d
     o2, n2 = al
     keep = [bytes(d[o2 + 2 + i * 16:o2 + 18 + i * 16]) for i in range(n2)
-            if (lambda idx: (idx % 64, idx // 64))(struct.unpack_from("<H", d, o2 + 2 + i * 16)[0]) not in tiles]
+            if (lambda idx: (idx % T, idx // T))(struct.unpack_from("<H", d, o2 + 2 + i * 16)[0]) not in tiles]
     if len(keep) != n2:
         d[o2 + 2:o2 + 2 + n2 * 16] = b"".join(keep)
         struct.pack_into("<H", d, o2, len(keep))
@@ -225,12 +228,12 @@ def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
     destinazione e clona le voci animazione del centro 2x2 in coda alla
     lista desc. Ritorna il bytearray (il PND cresce)."""
     src_ctr, dst_ctr = _pad_center(src_c), _pad_center(dst_c)
-    if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in src_ctr + dst_ctr):
+    if any(not (0 <= x < T and 0 <= z < T) for x, z in src_ctr + dst_ctr):
         return d
     _drop_anim_at(d, off_tiles, set(dst_ctr) - set(src_ctr))   # what was animated there (water...) would cover the art
     for (sx, sz), (dx, dz) in zip(src_ctr, dst_ctr):
-        so = off_tiles + (sz * 64 + sx) * 28
-        do = off_tiles + (dz * 64 + dx) * 28
+        so = off_tiles + (sz * T + sx) * 28
+        do = off_tiles + (dz * T + dx) * 28
         d[do:do + 28] = d[so:so + 28]
     _level_ground(d, off_hm, dst_c)
     al = tb_padart.anim_desc(d, off_tiles)
@@ -243,11 +246,11 @@ def _clone_pad(d, off_hm, off_tiles, src_c, dst_c):
         for i in range(n2):
             pp = o2 + 2 + i * 16
             idx = struct.unpack_from("<H", d, pp)[0]
-            t = (idx % 64, idx // 64)
+            t = (idx % T, idx // T)
             if t in smap:
                 rec = bytearray(d[pp:pp + 16])
                 nx, nz = dst_ctr[smap[t]]
-                struct.pack_into("<H", rec, 0, nz * 64 + nx)
+                struct.pack_into("<H", rec, 0, nz * T + nx)
                 clones.append(rec)
         if clones:
             # ogni pedana deve avere le SUE run di frame animati: il ricolore
@@ -278,11 +281,11 @@ def _erase_pad(d, off_tiles, c, atlas=None):
     """Pedana ELIMINATA: tappo di terreno locale sull'arte centro 2x2 (l'anello
     resta: è già il terreno del posto) e rimozione delle sue voci animazione. Ritorna il bytearray (il PND si accorcia)."""
     b = _pad_center(c)
-    if any(not (0 <= x < 64 and 0 <= z < 64) for x, z in b):
+    if any(not (0 <= x < T and 0 <= z < T) for x, z in b):
         return d
     filler = _under(d, off_tiles, c, atlas)
     for x, z in b:
-        o = off_tiles + (z * 64 + x) * 28
+        o = off_tiles + (z * T + x) * 28
         d[o:o + 28] = filler
     al = tb_padart.anim_desc(d, off_tiles)
     if al:
@@ -292,7 +295,7 @@ def _erase_pad(d, off_tiles, c, atlas=None):
         for i in range(n2):
             pp = o2 + 2 + i * 16
             idx = struct.unpack_from("<H", d, pp)[0]
-            if (idx % 64, idx // 64) not in bset:
+            if (idx % T, idx // T) not in bset:
                 keep.append(bytes(d[pp:pp + 16]))
         if len(keep) != n2:
             d[o2 + 2:o2 + 2 + n2 * 16] = b"".join(keep)
@@ -302,7 +305,7 @@ def _erase_pad(d, off_tiles, c, atlas=None):
 
 def _parse_s3(d, offs):
     """Zone di lancio casse (sezione 3): [u32 n_zone][per zona: u32 n +
-    n x u16 indici mezzi-tile griglia 128 (idx = hz*128 + hx, NON specchiata)
+    n x u16 indici mezzi-tile griglia 2T (idx = hz*2T + hx, NON specchiata)
     + pad 2B se n dispari]. Ritorna (zone, off_sezione, off_fine)."""
     o = offs[3] + 8
     cnt = struct.unpack_from("<I", d, o)[0]
@@ -320,19 +323,19 @@ def _turned_zone(src, src_c, c):
     """the half-tiles of a zone centred at src_c, c[3] quarter turns on, with their centre at c[0], c[1]"""
     out = []
     for t in src:
-        u, v = 2 * (t % 128) + 1 - 4 * src_c[0], 2 * (t // 128) + 1 - 4 * src_c[1]   # quarters of a tile from the centre
+        u, v = 2 * (t % (2 * T)) + 1 - 4 * src_c[0], 2 * (t // (2 * T)) + 1 - 4 * src_c[1]   # quarters of a tile from the centre
         for _ in range(int(c[3]) % 4):
             u, v = v, -u
         hx, hz = int((4 * c[0] + u - 1) // 2), int((4 * c[1] + v - 1) // 2)
-        if 0 <= hx < 128 and 0 <= hz < 128:
-            out.append(hz * 128 + hx)
+        if 0 <= hx < (2 * T) and 0 <= hz < (2 * T):
+            out.append(hz * (2 * T) + hx)
     return sorted(out)
 
 
 def _zone_center(idx):
     """Centro zona in tile (interi nei vanilla): blocco 4x4 mezzi-tile."""
-    hx = [t % 128 for t in idx]
-    hz = [t // 128 for t in idx]
+    hx = [t % (2 * T) for t in idx]
+    hz = [t // (2 * T) for t in idx]
     return ((min(hx) + max(hx) + 1) / 4, (min(hz) + max(hz) + 1) / 4)
 
 
@@ -664,6 +667,20 @@ def save_scripts(entry, made):
 
 
 def apply_edits(entry, edits):
+    """_apply_edits() for a map of whatever size it is: the size is the PND's, of the edit when there is one"""
+    global T
+    name = level_entry(entry)
+    for folder in (os.path.join(MODS, name), os.path.join(BIND, name)):
+        pnd = os.path.isdir(folder) and next((os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(".PND")), None)
+        if pnd:
+            with open(pnd, "rb") as f:
+                T = tb_padart.side_of(f.read(12))
+            break
+    with tb_padart.sized(T), tb_walls.sized(T):
+        return _apply_edits(entry, edits)
+
+
+def _apply_edits(entry, edits):
     """Applica il JSON di modifiche al livello e scrive mods/<entry>.
     BASELINE = il mod esistente se c'è (preserva mappe swappate di slot e le
     modifiche future a terreno/tile), altrimenti copia del vanilla. Il client
@@ -737,16 +754,16 @@ def apply_edits(entry, edits):
                 # forma degenere: blocco standard 4x4 mezzi-tile sul centro
                 hx0 = max(0, min(124, int(round(c[0] * 2 - 2))))
                 hz0 = max(0, min(124, int(round(c[1] * 2 - 2))))
-                nz = [(hz0 + b) * 128 + hx0 + a for b in range(4) for a in range(4)]
+                nz = [(hz0 + b) * (2 * T) + hx0 + a for b in range(4) for a in range(4)]
             else:
                 dx = int(round((c[0] - src_c[0]) * 2))
                 dz = int(round((c[1] - src_c[1]) * 2))
                 nz = []
                 for t in src:
-                    hx, hz = t % 128 + dx, t // 128 + dz
-                    if not (0 <= hx < 128 and 0 <= hz < 128):
+                    hx, hz = t % (2 * T) + dx, t // (2 * T) + dz
+                    if not (0 <= hx < (2 * T) and 0 <= hz < (2 * T)):
                         raise ValueError(f"s3: zona {i + 1} fuori mappa")
-                    nz.append(hz * 128 + hx)
+                    nz.append(hz * (2 * T) + hx)
             new_zones.append(nz)
         payload = bytearray(struct.pack("<I", len(new_zones)))
         for z in new_zones:
@@ -801,9 +818,9 @@ def apply_edits(entry, edits):
         for i, r in enumerate(recs):
             if not 0 <= int(r[0]) < max(len(recs), 1):
                 raise ValueError(f"s10: zona {i} punta a dest={r[0]} inesistente")
-            if not (0 <= r[2] <= 128 and 0 <= r[3] <= 128
-                    and 0 <= r[4] <= 128 and 0 <= r[5] <= 128):
-                raise ValueError(f"s10: zona {i} fuori mappa (mezzi-tile 0-128)")
+            if not (0 <= r[2] <= (2 * T) and 0 <= r[3] <= (2 * T)
+                    and 0 <= r[4] <= (2 * T) and 0 <= r[5] <= (2 * T)):
+                raise ValueError(f"s10: zona {i} fuori mappa (mezzi-tile 0-{2 * T})")
         payload = bytearray(struct.pack("<I", len(recs)))
         for r in recs:
             payload += struct.pack("<2H4h", int(r[0]) & 0xffff, int(r[1]) & 0xffff,
@@ -881,11 +898,11 @@ def apply_edits(entry, edits):
     # spostate lavora sul terreno scolpito. MAX/MINHEIGHTS le ricalcola il
     # motore al load (FUN_800aa4b0). Zone map, CL2 and PLD block 7 follow the new heights: _rebuild_walls.
     _, _, off_hm0, _ = _tiles_layout(d)
-    hm_before = bytes(d[off_hm0:off_hm0 + 65 * 65 * 2])   # for the walls (_rebuild_walls) after the save
+    hm_before = bytes(d[off_hm0:off_hm0 + (T + 1) * (T + 1) * 2])   # for the walls (_rebuild_walls) after the save
     if "hm" in edits:
         hm = base64.b64decode(edits["hm"])
-        if len(hm) != 65 * 65 * 2:
-            raise ValueError(f"hm: dimensione {len(hm)} != {65 * 65 * 2}")
+        if len(hm) != (T + 1) * (T + 1) * 2:
+            raise ValueError(f"hm: dimensione {len(hm)} != {(T + 1) * (T + 1) * 2}")
         _, _, off_hm, _ = _tiles_layout(d)
         if bytes(d[off_hm:off_hm + len(hm)]) != hm:
             d[off_hm:off_hm + len(hm)] = hm
@@ -896,12 +913,12 @@ def apply_edits(entry, edits):
     # animarsi col frame di un'altra texture. Applicato PRIMA delle pedane.
     if "tiles" in edits:
         tl = base64.b64decode(edits["tiles"])
-        if len(tl) != 4096 * 28:
-            raise ValueError(f"tiles: dimensione {len(tl)} != {4096 * 28}")
+        if len(tl) != (T * T) * 28:
+            raise ValueError(f"tiles: dimensione {len(tl)} != {(T * T) * 28}")
         _, _, _, off_tiles = _tiles_layout(d)
         old = bytes(d[off_tiles:off_tiles + len(tl)])
         if old != tl:
-            changed = {i for i in range(4096)
+            changed = {i for i in range((T * T))
                        if old[i * 28:(i + 1) * 28] != tl[i * 28:(i + 1) * 28]}
             d[off_tiles:off_tiles + len(tl)] = tl
             al = tb_padart.anim_desc(d, off_tiles)
@@ -923,20 +940,20 @@ def apply_edits(entry, edits):
     # fissa -> in place, skip se identica. bit 16 = cella bloccata per l'AI.
     if "pth" in edits:
         grid = base64.b64decode(edits["pth"])
-        if len(grid) != 128 * 128:
-            raise ValueError(f"pth: dimensione {len(grid)} != {128 * 128}")
+        if len(grid) != (2 * T) * (2 * T):
+            raise ValueError(f"pth: dimensione {len(grid)} != {(2 * T) * (2 * T)}")
         pth_path = next((os.path.join(dst, f) for f in os.listdir(dst)
                          if f.endswith(".PTH")), None)
         if pth_path:
             pd = bytearray(open(pth_path, "rb").read())
-            if len(pd) >= 16384 and bytes(pd[:16384]) != grid:
+            if len(pd) >= (4 * T * T) and bytes(pd[:(4 * T * T)]) != grid:
                 # what the ground does (the low half byte) is in the PND too, its rows from the south: kept the same
-                off = _tiles_layout(d)[3] + 4096 * 28
-                for k in range(16384):
+                off = _tiles_layout(d)[3] + (T * T) * 28
+                for k in range((4 * T * T)):
                     if (pd[k] ^ grid[k]) & 15:
-                        at = off + (127 - k // 128) * 128 + k % 128
+                        at = off + ((2 * T - 1) - k // (2 * T)) * (2 * T) + k % (2 * T)
                         d[at] = d[at] & 0xF0 | grid[k] & 15
-                pd[:16384] = grid
+                pd[:(4 * T * T)] = grid
                 open(pth_path, "wb").write(pd)
 
     # istanze, lista completa [[modello, x, alt, z, e, r1, r2], ...]: sostituisce
@@ -972,7 +989,8 @@ def apply_edits(entry, edits):
     # leaves the local ground, a new one gets a copy with its own animated arrows. What the edit itself changed on the
     # ground wins: a picture painted over is not carried around, one already at the new place (play area moved to the
     # middle: the ground went along) stays. Then settle(): no pad without its picture, no picture without its pad.
-    art, bare = tb_padart.source(BIND, dst, entry)
+    with tb_padart.sized(64):      # the picture is read from a level of the game
+        art, bare = tb_padart.source(BIND, dst, entry)
     pld_now = open(pld_path, "rb").read()
     was, now = tb_padart.pad_tiles(pld_before), tb_padart.pad_tiles(pld_now)
     was_size, size = tb_padart.pad_size(pld_before), tb_padart.pad_size(pld_now)
@@ -996,7 +1014,7 @@ def apply_edits(entry, edits):
 
         def ocenter(i):
             ox, oz = struct.unpack_from("<2H", orig, oo + 4 + i * 8)
-            return (32 + st(ox) / 2, 32 + st(oz) / 2)
+            return (T / 2 + st(ox) / 2, T / 2 + st(oz) / 2)
 
         def painted(t):   # a level whose pads' picture is not known: as if it were there
             return not (art and art.pads) or (t is not None and art.painted(d, t, off_tiles))
@@ -1005,7 +1023,7 @@ def apply_edits(entry, edits):
         moves = []
         for i, r in enumerate(recs[:ocnt]):
             old_c = ocenter(i)
-            new_c = (32 + r[0] / 2, 32 + r[1] / 2)
+            new_c = (T / 2 + r[0] / 2, T / 2 + r[1] / 2)
             if abs(old_c[0] - new_c[0]) > 0.01 or abs(old_c[1] - new_c[1]) > 0.01:
                 if painted(was[i]):
                     moves.append((old_c, new_c))
@@ -1018,30 +1036,30 @@ def apply_edits(entry, edits):
         for i in gone:
             d = _erase_pad(d, off_tiles, ocenter(i), atlas)
         for r in recs[ocnt:]:
-            new_c = (32 + r[0] / 2, 32 + r[1] / 2)
+            new_c = (T / 2 + r[0] / 2, T / 2 + r[1] / 2)
             if src is None:
                 _level_ground(d, off_hm, new_c)
             else:
-                d = _clone_pad(d, off_hm, off_tiles, (32 + recs[src][0] / 2, 32 + recs[src][1] / 2), new_c)
+                d = _clone_pad(d, off_hm, off_tiles, (T / 2 + recs[src][0] / 2, T / 2 + recs[src][1] / 2), new_c)
     if art:
-        tb_padart.settle_pads(d, pld_now, art, bare, was)
+        tb_padart.settle_pads(d, pld_now, art, bare, was, side=T)
     # NB zone di lancio casse (s3): SOLO DATI, su richiesta dell'utente niente modifiche
     # al PND (né anello dipinto né spianamento) — l'anello vanilla è decorazione
     # e resta dov'è; la zona funziona ovunque la si metta.
     open(pnd_path, "wb").write(d)
     _, _, off_hm1, _ = _tiles_layout(d)
-    walls = _rebuild_walls(dst, hm_before, bytes(d[off_hm1:off_hm1 + 65 * 65 * 2]), pth_before,
+    walls = _rebuild_walls(dst, hm_before, bytes(d[off_hm1:off_hm1 + (T + 1) * (T + 1) * 2]), pth_before,
                            _ground_of(tb_padart.home(BIND, dst, entry)))
     return {"ok": True, "walls": walls}
 
 
 def _ground_of(folder):
-    """the 128 x 128 half-cells of the level's zone map (.PTH), or nothing"""
+    """the half-cells (twice the tiles a side) of the level's zone map (.PTH), or nothing"""
     path = os.path.isdir(folder) and next((os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(".PTH")), None)
     if not path:
         return b""
     with open(path, "rb") as f:
-        return f.read(16384)
+        return f.read((4 * T * T))
 
 
 def _rebuild_walls(dst, hm_before, hm_after, pth_before, pth_disc):
@@ -1050,6 +1068,8 @@ def _rebuild_walls(dst, hm_before, hm_after, pth_before, pth_disc):
     stop at the new cliffs and walk where old ones were. Painted lava and poison get lines too, which the computer's
     units walk round. Neither: the files are left as they are.
     pth_before, pth_disc: the zone map before this save, and the one of the level on the disc."""
+    if len(pth_disc) != len(pth_before):      # one of the PC port's bigger maps: no level of the disc is its size
+        pth_disc = b""
     pth_path = next((os.path.join(dst, f) for f in os.listdir(dst) if f.endswith(".PTH")), None)
     cl2_path = next((os.path.join(dst, f) for f in os.listdir(dst) if f.endswith(".CL2")), None)
     pld_path = next((os.path.join(dst, f) for f in os.listdir(dst) if f.endswith(".PLD")), None)
@@ -1062,19 +1082,19 @@ def _rebuild_walls(dst, hm_before, hm_after, pth_before, pth_disc):
     o7, end7 = offs[7] + 8, offs[8] + 8
     cl2, b7, had = was_cl2, bytes(pld[o7:end7]), tb_walls.burning_lines(pth_before, pth_disc)
     if hm_before != hm_after:
-        old = struct.unpack("<%dh" % (65 * 65), hm_before)
-        new = struct.unpack("<%dh" % (65 * 65), hm_after)
-        zm = tb_walls.zone_map(bytes(pth[:16384]), old, new)
+        old = struct.unpack("<%dh" % ((T + 1) * (T + 1)), hm_before)
+        new = struct.unpack("<%dh" % ((T + 1) * (T + 1)), hm_after)
+        zm = tb_walls.zone_map(bytes(pth[:(4 * T * T)]), old, new)
         o0 = offs[0] + 8
         n0 = struct.unpack_from("<I", pld, o0)[0]
         s16 = lambda v: v - 65536 if v >= 32768 else v
-        seeds = [((s16(x) + 16384) // 256, (s16(z) + 16384) // 256)
+        seeds = [((s16(x) + 256 * T) // 256, (s16(z) + 256 * T) // 256)
                  for x, z in (struct.unpack_from("<2H", pld, o0 + 4 + 8 * i) for i in range(min(n0, 16)))]
         cl2, b7, _free = tb_walls.walls_build(zm, seeds, tb_walls.heights_ram(new))
         had = ((), ())
-        pth[:16384] = zm
+        pth[:(4 * T * T)] = zm
         open(pth_path, "wb").write(pth)
-    zm = bytes(pth[:16384])
+    zm = bytes(pth[:(4 * T * T)])
     lines = tb_walls.burning_lines(zm, pth_disc)
     if lines[0] or had[0]:
         cl2, b7 = tb_walls.with_lines(cl2, b7, lines, had)

@@ -104,9 +104,9 @@ def outlines(d):
     return out
 
 
-def half_tiles(d):
+def half_tiles(d, side=64):
     """s13, where the special parachuted crate can fall: [[tile x, tile z], ...] (empty in every level of the game)"""
-    return [[(v % 128 + 0.5) / 2, (v // 128 + 0.5) / 2]
+    return [[(v % (2 * side) + 0.5) / 2, (v // (2 * side) + 0.5) / 2]
             for v in (struct.unpack("<H", r)[0] for r in _records(section(d, 13), 2))]
 
 

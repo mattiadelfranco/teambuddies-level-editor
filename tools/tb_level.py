@@ -181,7 +181,7 @@ def parse_level(entry):
         lvl[f"s{i}"] = tb_pld.points(d, i)
     lvl["s16"] = tb_pld.routes(d)
     lvl["outlines"] = tb_pld.outlines(d)
-    lvl["parachute"] = tb_pld.half_tiles(d)
+    lvl["parachute"] = tb_pld.half_tiles(d, side)
 
     # ---- tile array (64x64 x 28B) + animated-tile indices ----
     d = open(pnds[0], "rb").read()

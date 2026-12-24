@@ -23,11 +23,27 @@ walk round it (docs/FORMATS.md, "How the computer finds its way"), so the player
 """
 import glob
 import os
+import contextlib
 import struct
+import threading
 import sys
 
 T = 64                # the map's side in tiles: resize() for one of the PC port's bigger maps
 N, U, W0, INSET, OUTSET, MARGIN, MAXV = 2 * T, 256, -256 * T, 64, 384, 256, 200
+
+
+LOCK = threading.RLock()      # held by whoever builds walls for a size of its own
+
+
+@contextlib.contextmanager
+def sized(tiles):
+    """while the walls of a map of this many tiles a side are built"""
+    with LOCK:
+        was = resize(tiles)
+        try:
+            yield
+        finally:
+            resize(was)
 
 
 def resize(tiles):
@@ -434,12 +450,12 @@ def heights_ram(hm):
 def zone_map(old_zm, old_hm, hm):
     """the zone map after a terrain edit: cells whose corners changed get no-go from their slope, the rest as they were"""
     zm = bytearray(old_zm[:N * N])
-    for j in range(64):
-        for i in range(64):
+    for j in range(T):
+        for i in range(T):
             ks = ((j, i), (j, i + 1), (j + 1, i), (j + 1, i + 1))
-            if all(old_hm[a * 65 + b] == hm[a * 65 + b] for a, b in ks):
+            if all(old_hm[a * (T + 1) + b] == hm[a * (T + 1) + b] for a, b in ks):
                 continue
-            hs = [-64 * hm[a * 65 + b] for a, b in ks]
+            hs = [-64 * hm[a * (T + 1) + b] for a, b in ks]
             steep = max(hs) - min(hs) >= CLIFF
             for a in range(2):
                 for b in range(2):

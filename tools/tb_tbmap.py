@@ -108,7 +108,7 @@ def pad_ground(entry):
     """what was under each pad of 3 x 3 crates before it was one, by its first tile (editor_server._keep_ground)"""
     kept = saved_manifest(entry).get("pad_ground")
     keys = {"tiles", "moving", "heights", "small", "level"}
-    return {t: k for t, k in kept.items() if t.isdigit() and int(t) < 4096 and isinstance(k, dict) and keys <= set(k)
+    return {t: k for t, k in kept.items() if t.isdigit() and int(t) < 120 * 120 and isinstance(k, dict) and keys <= set(k)
             and len(k["tiles"]) == 336 and len(k["heights"]) == 16} if isinstance(kept, dict) else {}
 
 

@@ -3,6 +3,7 @@
 // A stroke works on a float shadow buffer and commits to store.ed.hm on end
 // (snapped to steps of 4 when enabled), so slow drags don't lose fractions.
 import { store, tos16 } from './store.js';
+import { map as MAP } from './size.js';
 
 export const brush = {
   mode: 'raise',      // raise | lower | flatten | smooth | set
@@ -27,28 +28,28 @@ export function beginStroke(tx, tz, invert) {
   shadow = new Float64Array(hm);
   touched = new Set();
   // flatten locks its target at the stroke start point
-  const i = Math.max(0, Math.min(64, Math.round(tx)));
-  const j = Math.max(0, Math.min(64, Math.round(tz)));
-  flattenTarget = hm[j * 65 + i];
+  const i = Math.max(0, Math.min(MAP.n, Math.round(tx)));
+  const j = Math.max(0, Math.min(MAP.n, Math.round(tz)));
+  flattenTarget = hm[j * MAP.c + i];
   moveStroke(tx, tz, invert);
 }
 
 export function moveStroke(tx, tz, invert) {
   if (!shadow) return;
   const r = brush.radius, s = brush.strength;
-  const i0 = Math.max(0, Math.ceil(tx - r)), i1 = Math.min(64, Math.floor(tx + r));
-  const j0 = Math.max(0, Math.ceil(tz - r)), j1 = Math.min(64, Math.floor(tz + r));
+  const i0 = Math.max(0, Math.ceil(tx - r)), i1 = Math.min(MAP.n, Math.floor(tx + r));
+  const j0 = Math.max(0, Math.ceil(tz - r)), j1 = Math.min(MAP.n, Math.floor(tz + r));
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
     const f = falloff(Math.hypot(i - tx, j - tz), r);
     if (!f) continue;
-    const k = j * 65 + i;
+    const k = j * MAP.c + i;
     if (brush.mode === 'raise') shadow[k] += (invert ? -1 : 1) * s * f * 0.5;
     else if (brush.mode === 'lower') shadow[k] -= (invert ? -1 : 1) * s * f * 0.5;
     else if (brush.mode === 'flatten')
       shadow[k] += (flattenTarget - shadow[k]) * Math.min(1, f * s * 0.1);
     else if (brush.mode === 'smooth') {
-      const n = (shadow[k - (i > 0 ? 1 : 0)] + shadow[k + (i < 64 ? 1 : 0)]
-               + shadow[k - (j > 0 ? 65 : 0)] + shadow[k + (j < 64 ? 65 : 0)]) / 4;
+      const n = (shadow[k - (i > 0 ? 1 : 0)] + shadow[k + (i < MAP.n ? 1 : 0)]
+               + shadow[k - (j > 0 ? MAP.c : 0)] + shadow[k + (j < MAP.n ? MAP.c : 0)]) / 4;
       shadow[k] += (n - shadow[k]) * Math.min(1, f * s * 0.1);
     } else if (brush.mode === 'set') shadow[k] = brush.value;
     touched.add(k);
@@ -79,15 +80,15 @@ export function strokeActive() { return !!shadow; }
 function padWarnings(set) {
   const st = store.ed, hits = [];
   st.s0.forEach((p, n) => {
-    const half = st.padSize / 2, cx = 32 + Math.floor(tos16(p[0]) / 512) + half, cz = 32 + Math.floor(tos16(p[1]) / 512) + half;
+    const half = st.padSize / 2, cx = MAP.m + Math.floor(tos16(p[0]) / 512) + half, cz = MAP.m + Math.floor(tos16(p[1]) / 512) + half;
     for (const k of set) {
-      const i = k % 65, j = (k / 65) | 0;
+      const i = k % MAP.c, j = (k / MAP.c) | 0;
       if (Math.abs(i - cx) <= half + 1 && Math.abs(j - cz) <= half + 1) { hits.push('Team ' + (n + 1)); break; }
     }
   });
   st.s3.forEach((p, n) => {
     for (const k of set) {
-      const i = k % 65, j = (k / 65) | 0;
+      const i = k % MAP.c, j = (k / MAP.c) | 0;
       if (Math.abs(i - p[0]) <= 4.5 && Math.abs(j - p[1]) <= 4.5) { hits.push('a crate zone'); break; }
     }
   });

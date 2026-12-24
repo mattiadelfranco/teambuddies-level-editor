@@ -107,8 +107,9 @@ def ways(height, surface, pads):
     round the lava turn the computer's units away"""
     walk = (np.repeat(np.repeat(steep(height), 2, 0), 2, 1) * BLOCKED | surface & 15).astype(np.uint8)
     seeds = [(int(x * 2), int(z * 2)) for x, z in pads]
-    cl2, outlines, _ = tb_walls.walls_build(walk.tobytes(), seeds, tb_walls.heights_ram(height.ravel().tolist()))
-    return (walk, *tb_walls.with_lines(cl2, outlines, tb_walls.burning_lines(walk.tobytes())))
+    with tb_walls.sized(SZ.N):
+        cl2, outlines, _ = tb_walls.walls_build(walk.tobytes(), seeds, tb_walls.heights_ram(height.ravel().tolist()))
+        return (walk, *tb_walls.with_lines(cl2, outlines, tb_walls.burning_lines(walk.tobytes())))
 
 
 def files(canvas, kit):

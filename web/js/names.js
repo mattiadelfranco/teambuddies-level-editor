@@ -1,5 +1,6 @@
 // Plain names for what the page shows: the disc calls things INF_TREE_LEMON2, the page "Lemon tree, medium". No page
 // and no store here, so node can test it (tools/tests/names.test.mjs).
+import { map as MAP } from './size.js';
 
 const MODELS = {
   BSE_DESERT: 'Team house, desert', BSE_FIELDS: 'Team house, fields', BSE_MOUNTAIN: 'Team house, mountain',
@@ -61,9 +62,9 @@ export function turretName(raw) {
 // the units' names carry notes for modders ("(objective)")
 export const unitName = raw => (raw || 'Unit').replace(/\s*\((team )?objective\)$/i, '').replace(/ CP$/, '');
 
-// where something is, as the game shows the map: x to the right, z up (tiles, 0-64)
+// where something is, as the game shows the map: x to the right, z up (tiles, 0-64 on one of the game's maps)
 export function placeName(x, z) {
-  const row = z > 42.7 ? 'Top' : z < 21.3 ? 'Bottom' : '', col = x < 21.3 ? 'left' : x > 42.7 ? 'right' : '';
+  const row = z > MAP.n * 2 / 3 ? 'Top' : z < MAP.n / 3 ? 'Bottom' : '', col = x < MAP.n / 3 ? 'left' : x > MAP.n * 2 / 3 ? 'right' : '';
   if (!row && !col) return 'Middle';
   return row && col ? row + ' ' + col : row || col.charAt(0).toUpperCase() + col.slice(1);
 }

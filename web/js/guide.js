@@ -10,6 +10,7 @@ import { select, look } from './stage.js';
 import { selectTeam } from './card.js';
 import { save } from './mapinfo.js';
 import { cfg } from './api.js';
+import { map as MAP } from './size.js';
 
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -28,7 +29,7 @@ export function problems() {
     if (!p.flag) say(false, `Team ${i + 1} has no flag.`, 'Add a flag', act(() => T.addPart(i, 'flag')));
     if (T.wantsCrates() && !T.cratesNear(p)) say(false, `No crates fall near Team ${i + 1}.`, 'Add a crate zone', act(() => T.addPart(i, 'crates')));
     if (It.padWaterWarning(p.pad.x, p.pad.z)) say(true, `Team ${i + 1} stands on water.`, 'Show it', see);
-    if (SF.kinds((p.pad.z / 8 | 0) * 64 + (p.pad.x / 8 | 0)).some(SF.burns)) say(true, `Team ${i + 1} starts on ground that burns.`, 'Show it', see);
+    if (SF.kinds((p.pad.z / 8 | 0) * MAP.n + (p.pad.x / 8 | 0)).some(SF.burns)) say(true, `Team ${i + 1} starts on ground that burns.`, 'Show it', see);
   });
   if (ed.s0.length > n) say(false, `Only the first ${n} teams play: this map has room for no more.`, 'Show the teams', () => go('teams'));
   if (n > 2 && t.allies === 'sides' && ed.s0[0][T.SIDE] === ed.s0[1][T.SIDE]) say(true, 'Teams 1 and 2 are on the same side: with two players the battle would be over at once.', 'Change the sides', () => go('teams'));

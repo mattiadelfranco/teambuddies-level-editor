@@ -2,6 +2,7 @@
 // map: where they are, what sets each off and when it can again. They live in the mission script (docs/FORMATS.md,
 // "Mission script"), so another battle of the map can have others. No page here, so node can test it.
 import { cellSpot, isAction, ofType, zoneSpot } from './script.js';
+import { map as MAP } from './size.js';
 
 const CLOCK = 5, REACHES = 0;
 
@@ -45,6 +46,6 @@ export function specials(m) {
 }
 // does a ground animation (tiles) cover part of this square?
 function over(o, g) {
-  const x = g.x * 8, z = (64 - g.h - g.z) * 8;
+  const x = g.x * 8, z = (MAP.n - g.h - g.z) * 8;
   return x < o.x + o.w / 2 && o.x - o.w / 2 < x + g.w * 8 && z < o.z + o.h / 2 && o.z - o.h / 2 < z + g.h * 8;
 }

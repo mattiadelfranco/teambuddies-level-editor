@@ -4,6 +4,7 @@
 // A sentence is HTML; what can be changed is an <input>/<select data-p="path in the model" data-f="format">, what is on
 // the map a <span class="ms-spot" data-spot='[shapes]'> (lit up in the 2D view) and, where a click on the map can move
 // it, data-move="path".
+import { map as MAP } from './size.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -25,13 +26,13 @@ export const ofType = (m, t) => m.records.map((r, ri) => ({ r, ri })).filter(x =
 
 // ---- places: half-tiles of the script -> the 2D view's world (512 = 64 tiles). An object's z is mirrored like the
 // PND's; the others are half-tile cells, so their mirror starts at 127 (ENG 800ee510, GAME 800ede64) ----
-export const objectSpot = (x, z) => ({ x: x * 4, z: 512 - z * 4 });
-export const cellSpot = (x, z) => ({ x: x * 4, z: (127 - z) * 4 });
-export const zoneSpot = ([x, z, w, h]) => ({ x: x * 4, z: (127 - h - z) * 4, w: w * 4, h: h * 4 });
-export const toObject = (wx, wz) => [clamp(wx / 4), clamp(128 - wz / 4)];
-export const toCell = (wx, wz) => [clamp(wx / 4), clamp(127 - wz / 4)];
-export const toZone = (wx, wz, w, h) => [clamp(wx / 4 - w / 2), clamp(127 - h / 2 - wz / 4)];     // by its middle
-const clamp = v => Math.max(0, Math.min(127, Math.round(v)));
+export const objectSpot = (x, z) => ({ x: x * 4, z: MAP.w - z * 4 });
+export const cellSpot = (x, z) => ({ x: x * 4, z: (MAP.h - 1 - z) * 4 });
+export const zoneSpot = ([x, z, w, h]) => ({ x: x * 4, z: (MAP.h - 1 - h - z) * 4, w: w * 4, h: h * 4 });
+export const toObject = (wx, wz) => [clamp(wx / 4), clamp(MAP.h - wz / 4)];
+export const toCell = (wx, wz) => [clamp(wx / 4), clamp(MAP.h - 1 - wz / 4)];
+export const toZone = (wx, wz, w, h) => [clamp(wx / 4 - w / 2), clamp(MAP.h - 1 - h / 2 - wz / 4)];     // by its middle
+const clamp = v => Math.max(0, Math.min(MAP.h - 1, Math.round(v)));
 
 // ---- times: the script has milliseconds, the page minutes:seconds. A clock that is to meet the time limit is tested
 // one millisecond before it, as the disc's scripts do (at the limit the battle is already over) ----
@@ -301,7 +302,7 @@ export function describe(m, ctx) {
   const placeOf = (key, item) => (key === 'crates' ? item.slice(0, 2) : item.slice(2, 4));
   function ground(a) {
     const g = ofType(m, 10)[a];
-    return g ? spot('the ground here', [{ x: g.r.x * 8, z: (64 - g.r.h - g.r.z) * 8, w: g.r.w * 8, h: g.r.h * 8 }]) : 'the ground';
+    return g ? spot('the ground here', [{ x: g.r.x * 8, z: (MAP.n - g.r.h - g.r.z) * 8, w: g.r.w * 8, h: g.r.h * 8 }]) : 'the ground';
   }
 
   function ending({ r, ri }) {

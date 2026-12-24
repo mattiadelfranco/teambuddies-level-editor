@@ -9,6 +9,7 @@ import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
 import * as FX from './effects.js';
 import { kinds, surface } from './surface.js';
+import { map as MAP } from './size.js';
 
 const $ = id => document.getElementById(id);
 
@@ -74,9 +75,9 @@ export function menu(wx, wz) {
   if (out.length) out.push('-');
   if (TL.T.clip) out.push({ label: 'Paste here', run: () => { take('paste'); TL.pasteRegion(wx / 8, wz / 8); } });
   out.push({ label: 'Paint with this tile', run: () => { TL.readTile(wx / 8, wz / 8); take('paint'); } });
-  if (store.ed.pth) out.push({ label: `Change what it does (${surface(kinds((wz / 8 | 0) * 64 + (wx / 8 | 0))[0]).name.toLowerCase()})`, run: () => { FX.pick(wx, wz); take('effect'); } });
+  if (store.ed.pth) out.push({ label: `Change what it does (${surface(kinds((wz / 8 | 0) * MAP.n + (wx / 8 | 0))[0]).name.toLowerCase()})`, run: () => { FX.pick(wx, wz); take('effect'); } });
   out.push({ label: 'Use this height elsewhere', run: () => {
-    brush.value = store.hm[Math.round(wz / 8) * 65 + Math.round(wx / 8)];
+    brush.value = store.hm[Math.round(wz / 8) * MAP.c + Math.round(wx / 8)];
     $('br-value').value = brush.value;
     take('set');
   } }, '-');

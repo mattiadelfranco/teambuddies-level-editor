@@ -15,6 +15,7 @@ import { timeText } from './script.js';
 import { crateIcon } from './zonecard.js';
 import { areaCard, glyph } from './effects.js';
 import { isFlagPole, isTeamHouse, placeName, unitName } from './names.js';
+import { map as MAP } from './size.js';
 
 const $ = id => document.getElementById(id);
 export const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -235,7 +236,7 @@ function tunnelCard(F, i) {
   if ($('if-tpdest')) $('if-tpdest').onchange = e => store.apply(s => { s.ed.s10[i][0] = +e.target.value; });
   const size = () => store.apply(s => {
     const q = s.ed.s10[i], of = id => Math.max(1, Math.min(32, +$(id).value || 1));
-    q[4] = Math.min(128, q[2] + of('if-tpw')); q[5] = Math.min(128, q[3] + of('if-tph'));
+    q[4] = Math.min(MAP.h, q[2] + of('if-tpw')); q[5] = Math.min(MAP.h, q[3] + of('if-tph'));
   });
   $('if-tpw').onchange = $('if-tph').onchange = size;
 }

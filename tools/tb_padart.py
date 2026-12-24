@@ -15,6 +15,7 @@ A custom map can have pads of 3 x 3 crates (the PC port's manifest: "pad_size": 
 3 x 3 tiles, made from the level's own (PadArt.sized()); what size a level's pads are is told by where their records
 stand on the tile grid (pad_size()), so record and picture can't disagree about it.
 """
+import contextlib
 import copy
 import glob
 import json
@@ -281,12 +282,12 @@ def settle_pads(d, pld, art, bare_ok=(), was=(), side=64):
     side of this PND, when it is not the 64 of the level the picture is from"""
     global SIDE
     if side != 64:
-        SIDE, art = side, copy.copy(art)
+        before, SIDE, art = SIDE, side, copy.copy(art)
         art.span, art.big = span(art.size), None
         try:
             return settle_pads(d, pld, art, bare_ok, was)
         finally:
-            SIDE = 64
+            SIDE = before
     pads, size = pad_tiles(pld), pad_size(pld)
     still = any(p["anim"] is None for p in art.pads.values())     # in the woods it looks like the ground
     other = not still and settle(d, [], art.sized(5 - size), keep={t + q for t in pads if t is not None for q in span(size)})
@@ -641,6 +642,17 @@ def enlarge(art, tim, pnd, make=False, pads=()):
     big.looks = [{p["recs"][k][:7] for p in big.pads.values()} for k in range(9)]
     art.big = big
     return changed
+
+
+@contextlib.contextmanager
+def sized(side):
+    """while a PND of this many tiles a side is worked on"""
+    global SIDE
+    before, SIDE = SIDE, side
+    try:
+        yield
+    finally:
+        SIDE = before
 
 
 def side_of(pnd):
