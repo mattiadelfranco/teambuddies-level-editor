@@ -14,6 +14,7 @@ import tb_statics  # noqa: E402
 from . import shapes  # noqa: E402
 from .canvas import FREE, KEPT  # noqa: E402
 from .level import Hidden, Turret, read  # noqa: E402
+from .size import M, N
 
 # what the player may ask for or do without, by the plan's key and, for turrets, how they fire
 KINDS = {"manual": "turrets a buddy climbs on to fire", "auto": "turrets that fire by themselves", "vehicles": "vehicles waiting on the map",
@@ -66,7 +67,7 @@ def facing(dx, dz):
 def _middle_first(t, x, z):
     if "turn" in t:
         return t["turn"] * 1024
-    dx, dz = 32 - x, 32 - z
+    dx, dz = M - x, M - z
     return facing(dx, dz) if math.hypot(dx, dz) > 12 else facing(-dx, -dz)       # in the middle: outwards
 
 
@@ -90,8 +91,8 @@ def _put(b, record, x, z, angle, stand):
             edges = b.bands("plateau", int(c.at[int(z), int(x)]))      # the edge the game uses most
             if edges:
                 b.draw("plateau", shapes.around(shapes.octagon(x, z, 2), b.folds), {"edge": max(range(len(edges)), key=lambda i: edges[i][2])})
-    spot = min(((math.hypot(q + .5 - x, r + .5 - z), q + .5, r + .5) for r in range(max(int(z) - 3, 1), min(int(z) + 4, 63))
-                for q in range(max(int(x) - 3, 1), min(int(x) + 4, 63))
+    spot = min(((math.hypot(q + .5 - x, r + .5 - z), q + .5, r + .5) for r in range(max(int(z) - 3, 1), min(int(z) + 4, N - 1))
+                for q in range(max(int(x) - 3, 1), min(int(x) + 4, N - 1))
                 if b.level_tile(q + .5, r + .5) and not b.wet(int(c.at[r, q]))), default=None)
     if x == round(x) and z == round(z) and b.even(x, z, 1) and not b.wet(int(c.at[int(z), int(x)])):
         spot = 0, x, z
@@ -249,9 +250,9 @@ def powerups(b):
         busy = [(p, q, 2.5) for p, q in c.pads] + [(v.x, v.z, 2) for v in c.turrets] + [
             ((s[:, 1].mean() + .5) / 2, (s[:, 0].mean() + .5) / 2, 3) for s in map(np.array, c.zones)]
         spot = min(((math.hypot(q + .5 - x, r + .5 - z) + 5 * any(math.hypot(q + .5 - p, r + .5 - v) < d for p, v, d in busy), q + .5, r + .5)
-                    for r in range(64) for q in range(64) if abs(q + .5 - x) < 4 and abs(r + .5 - z) < 4 and b.level_tile(q + .5, r + .5) and not b.wet(int(c.at[r, q]))), default=None)
-        if abs(x - 32) + abs(z - 32) < 1 and b.even(32, 32, 1):
-            spot = 0, 32.0, 32.0
+                    for r in range(N) for q in range(N) if abs(q + .5 - x) < 4 and abs(r + .5 - z) < 4 and b.level_tile(q + .5, r + .5) and not b.wet(int(c.at[r, q]))), default=None)
+        if abs(x - M) + abs(z - M) < 1 and b.even(M, M, 1):
+            spot = 0, float(M), float(M)
         if not spot:
             b.notes.append(f"no level, dry ground for a power-up at {t['at']}")
             continue
@@ -335,14 +336,14 @@ def random_ones(rng, kit, plan, want):
 
     def ring(low, high, lean=0.0):
         r = float(rng.uniform(low, high))
-        return [round(32 + r * math.cos(turn + lean)), round(32 + r * math.sin(turn + lean))]
+        return [round(M + r * math.cos(turn + lean)), round(M + r * math.sin(turn + lean))]
     out = {"pads": 3} if "bigpads" in want else {}
     if "manual" in want:
         out["turrets"] = [{"turret": str(rng.choice(mine)), "at": ring(8, 15)}]
     if "auto" in want:
         guards = []
         for x, z in start:                                   # beside the way out, 7 to 9 tiles from the base
-            a = math.atan2(32 - z, 32 - x) + float(rng.choice([-.7, .7]))
+            a = math.atan2(M - z, M - x) + float(rng.choice([-.7, .7]))
             r = float(rng.uniform(7, 9))
             guards.append({"turret": str(rng.choice(mine)), "auto": True, "at": [round(x + r * math.cos(a)), round(z + r * math.sin(a))]})
         out["turrets"] = out.get("turrets", []) + guards
@@ -350,7 +351,7 @@ def random_ones(rng, kit, plan, want):
         out["vehicles"] = [{"vehicle": TOYS_TANK, "at": ring(10, 18, 1.0)}]
     if "jumps" in want:
         x, z = start[0]
-        a = math.atan2(32 - z, 32 - x)
+        a = math.atan2(M - z, M - x)
         side = float(rng.choice([-.9, .9]))
         out["jumps"] = [{"from": [round(x + 8 * math.cos(a + side)), round(z + 8 * math.sin(a + side))], "to": ring(6, 10, 1.6)}]
     if "powerups" in want:

@@ -27,11 +27,16 @@ QUAD = (0, 1, 64, 65)         # the 2x2 tiles of a pad's picture, from its first
 NINE = tuple(z * 64 + x for z in range(3) for x in range(3))   # and those of a pad of 3 x 3 crates
 CORNER = {2: 256, 3: 384}     # a pad's record on its first tile, by its size: the corner of the crates' square
 ANIM = 131072                 # the animation tables start here after the tiles (the engine keeps 32 B a tile)
+SIDE = 64                     # tiles a side of the PND being changed: another only for the PC port's bigger maps
+
+
+def _anim(off_tiles):
+    return off_tiles + ANIM * SIDE * SIDE // 4096
 
 
 def anim_desc(d, off_tiles):
     """(offset of the animation entries' count, count), or None when the tables can't be read"""
-    anim = off_tiles + ANIM
+    anim = _anim(off_tiles)
     if anim + 2 > len(d):
         return None
     n1 = struct.unpack_from("<h", d, anim)[0]
@@ -48,11 +53,13 @@ def tiles_offset(d):
     """where a PND's 64x64 tiles start"""
     n_names, n_inst = struct.unpack_from("<2H", d, 4)
     off_extra = 12 + n_names * 32 + n_inst * 20
-    return off_extra + 2 + struct.unpack_from("<H", d, off_extra)[0] * 20 + 65 * 65 * 2
+    return off_extra + 2 + struct.unpack_from("<H", d, off_extra)[0] * 20 + (SIDE + 1) * (SIDE + 1) * 2
 
 
 def span(size):
     """the tiles of a pad's picture, from its first one"""
+    if SIDE != 64:
+        return tuple(z * SIDE + x for z in range(size) for x in range(size))
     return NINE if size == 3 else QUAD
 
 
@@ -74,8 +81,8 @@ def pad_tiles(pld):
     size = pad_size(pld)
     out = []
     for x, z in _records(pld):
-        on_grid = x % 512 == z % 512 == CORNER[size] and all(-16384 < v < 16384 - 512 * (size - 1) for v in (x, z))
-        out.append((z + 16384) // 512 * 64 + (x + 16384) // 512 if on_grid else None)
+        on_grid = x % 512 == z % 512 == CORNER[size] and all(-256 * SIDE < v < 256 * SIDE - 512 * (size - 1) for v in (x, z))
+        out.append((z + 256 * SIDE) // 512 * SIDE + (x + 256 * SIDE) // 512 if on_grid else None)
     return out
 
 
@@ -146,10 +153,10 @@ class PadArt:
 
 def _ground(d, off, t):
     """the most common tile around the 4x4 block at whose centre the 2x2 from t is: the local ground"""
-    x0, z0 = t % 64 - 1, t // 64 - 1
-    around = [bytes(d[off + (z * 64 + x) * REC:off + (z * 64 + x + 1) * REC])
+    x0, z0 = t % SIDE - 1, t // SIDE - 1
+    around = [bytes(d[off + (z * SIDE + x) * REC:off + (z * SIDE + x + 1) * REC])
               for z in range(z0 - 1, z0 + 5) for x in range(x0 - 1, x0 + 5)
-              if not (x0 <= x < x0 + 4 and z0 <= z < z0 + 4) and 0 <= x < 64 and 0 <= z < 64]
+              if not (x0 <= x < x0 + 4 and z0 <= z < z0 + 4) and 0 <= x < SIDE and 0 <= z < SIDE]
     return Counter(around).most_common(1)[0][0]
 
 
@@ -233,9 +240,9 @@ def settle(d, pads, art, bare_ok=(), was=(), keep=()):
     before = bytes(d)
     # a picture with no pad (left by a copy, or by a pad taken away)
     gone = set()
-    for t in range(0 if art.grass else (65 - art.size) * 64):
+    for t in range(0 if art.grass else (SIDE + 1 - art.size) * SIDE):
         cells = {t + q for q in art.span}
-        if t % 64 <= 64 - art.size and not cells & (own | gone) and art.painted(d, t, off):
+        if t % SIDE <= SIDE - art.size and not cells & (own | gone) and art.painted(d, t, off):
             fill = _ground(d, off, t)
             cells -= set(keep)
             for c in cells:
@@ -269,8 +276,17 @@ def settle(d, pads, art, bare_ok=(), was=(), keep=()):
     return bytes(d) != before
 
 
-def settle_pads(d, pld, art, bare_ok=(), was=()):
-    """settle() for the pads of a PLD, of whatever size they are: a picture of the other size goes"""
+def settle_pads(d, pld, art, bare_ok=(), was=(), side=64):
+    """settle() for the pads of a PLD, of whatever size they are: a picture of the other size goes. side: the tiles a
+    side of this PND, when it is not the 64 of the level the picture is from"""
+    global SIDE
+    if side != 64:
+        SIDE, art = side, copy.copy(art)
+        art.span, art.big = span(art.size), None
+        try:
+            return settle_pads(d, pld, art, bare_ok, was)
+        finally:
+            SIDE = 64
     pads, size = pad_tiles(pld), pad_size(pld)
     still = any(p["anim"] is None for p in art.pads.values())     # in the woods it looks like the ground
     other = not still and settle(d, [], art.sized(5 - size), keep={t + q for t in pads if t is not None for q in span(size)})
@@ -296,7 +312,7 @@ def _add_entries(d, off, t, src):
     al = anim_desc(d, off)
     if not al:
         return
-    anim = off + ANIM
+    anim = _anim(off)
     used = {struct.unpack_from("<I", r, 12)[0] for r in _entries(d, off).values()}
     for q, row, frames in zip(span(3 if len(src["anim"]) == 9 else 2), src["anim"], src["frames"]):
         o2, n2 = anim_desc(d, off)
@@ -322,7 +338,7 @@ def _left_over(d, off, n1, frames):
     for r in _entries(d, off).values():
         start = struct.unpack_from("<I", r, 12)[0]
         taken.update(range(start, start + struct.unpack_from("<H", r, 8)[0]))
-    table, n = bytes(d[off + ANIM + 2:off + ANIM + 2 + n1 * 12]), len(frames) // 12
+    table, n = bytes(d[_anim(off) + 2:_anim(off) + 2 + n1 * 12]), len(frames) // 12
     return next((s for s in range(n1 - n + 1) if table.startswith(frames, s * 12) and taken.isdisjoint(range(s, s + n))), None)
 
 

@@ -7,6 +7,7 @@ import numpy as np
 from . import extras
 from .canvas import TAKEN, shut
 from .level import CORNERS, steep
+from .size import M, N
 
 SLOW = {3: 1.6, 5: 1.6, 1: 1.2}      # surfaces that cost a walker more: water, mud, ice
 
@@ -15,11 +16,11 @@ def walks(height, surface, start):
     """tiles walked from a place to every tile (inf: cannot be reached)"""
     wall = shut(height, surface)[::2, ::2]
     s = surface[::2, ::2] & 15
-    cost = np.ones((64, 64))
+    cost = np.ones((N, N))
     for k, v in SLOW.items():
         cost[s == k] = v
     wall, cost = wall.tolist(), cost.tolist()
-    far = [[float("inf")] * 64 for _ in range(64)]
+    far = [[float("inf")] * N for _ in range(N)]
     x, z = int(start[0]), int(start[1])
     far[z][x] = 0
     todo = [(0, z, x)]
@@ -29,7 +30,7 @@ def walks(height, surface, start):
             continue
         for a, b, n in ((0, 1, 1), (1, 0, 1), (0, -1, 1), (-1, 0, 1), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)):
             y, q = r + a, c + b
-            if 0 <= y < 64 and 0 <= q < 64 and not wall[y][q] and (n == 1 or not (wall[r][q] or wall[y][c])):
+            if 0 <= y < N and 0 <= q < N and not wall[y][q] and (n == 1 or not (wall[r][q] or wall[y][c])):
                 e = d + n * cost[y][q]
                 if e < far[y][q]:
                     far[y][q] = e
@@ -47,7 +48,7 @@ def play(height, surface, pads, zones):
     zs = middles(zones)
 
     def to(m, p):
-        return m[min(int(p[1]), 63), min(int(p[0]), 63)]
+        return m[min(int(p[1]), N - 1), min(int(p[0]), N - 1)]
     enemy = [min([to(m, q) for j, q in enumerate(pads) if j != i] or [0]) for i, m in enumerate(maps)]
     near = [min([to(m, z) for z in zs] or [0]) for m in maps]
     every = [sum(sorted(to(m, z) for z in zs)[:4]) for m in maps]
@@ -58,13 +59,14 @@ def play(height, surface, pads, zones):
 def style(look, height, material, edges, props):
     """how a level is drawn, as numbers: shares of the map, counts"""
     known = Counter(look.ravel().tolist())
-    h = np.stack([height[a:a + 64, b:b + 64] for a, b in CORNERS])
+    side = look.shape[0]                 # the game's levels are 64 tiles a side, the one being made N
+    h = np.stack([height[a:a + side, b:b + side] for a, b in CORNERS])
     same = (h == h[0]).all(0)
-    fill = sum(n for k, n in known.items() if k in material) / 4096
-    edge = sum(n for k, n in known.items() if k in edges) / 4096
+    fill = sum(n for k, n in known.items() if k in material) / (side * side)
+    edge = sum(n for k, n in known.items() if k in edges) / (side * side)
     return {"plain": fill, "edges": edge, "pictures": 1 - fill - edge, "blocked": float(steep(height).mean()),
             "level": float(same.mean()), "looks": len(known) / 60, "high": float((height > np.median(height) + 12).mean()),
-            "low": float((height < np.median(height) - 2).mean()), "props": len(props) / 40}
+            "low": float((height < np.median(height) - 2).mean()), "props": len(props) / 40 * 4096 / (side * side)}
 
 
 def of_level(level, ground):
@@ -94,7 +96,7 @@ def problems(canvas, now):
     if spread(now["enemy"]) > .3 or spread(now["all crates"]) > .3:
         out.append("some teams start nearer to the crates or to an enemy")
     walk = walks(canvas.height, canvas.surface, canvas.pads[0])
-    if not all(np.isfinite(walk[min(int(p[1]), 63), min(int(p[0]), 63)]) for p in [*canvas.points, *canvas.pens]):
+    if not all(np.isfinite(walk[min(int(p[1]), N - 1), min(int(p[0]), N - 1)]) for p in [*canvas.points, *canvas.pens]):
         out.append("a flag or a pen cannot be reached")
     for x, z in canvas.pads:
         h = canvas.height[int(z) - 1:int(z) + canvas.pad, int(x) - 1:int(x) + canvas.pad]
@@ -103,7 +105,7 @@ def problems(canvas, now):
     if now["reach"] < .6:
         out.append("much of the map cannot be reached")
     for _, flags, x0, z0, x1, z1 in canvas.tunnels:
-        if not np.isfinite(walk[min(int((z0 + z1) / 2), 63), min(int((x0 + x1) / 2), 63)]):
+        if not np.isfinite(walk[min(int((z0 + z1) / 2), N - 1), min(int((x0 + x1) / 2), N - 1)]):
             out.append("a launch pad cannot be reached, or throws where there is no way back")
     return out + extras.problems(canvas) + broken(canvas)
 
@@ -112,8 +114,8 @@ def broken(canvas):
     """tiles whose picture does not continue their neighbour's"""
     g, kit = canvas, canvas.kit
     n = 0
-    for r in range(64):
-        for c in range(64):
+    for r in range(N):
+        for c in range(N):
             k = int(g.look[r, c])
             if g.use[r, c] != TAKEN:
                 continue

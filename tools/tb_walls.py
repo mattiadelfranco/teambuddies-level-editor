@@ -26,7 +26,8 @@ import os
 import struct
 import sys
 
-N, U, W0, INSET, OUTSET, MARGIN, MAXV = 128, 256, -16384, 64, 384, 256, 200
+T = int(os.environ.get("TB_MAP_SIZE", "64"))   # the map's side in tiles (the PC port's bigger maps: levelgen/size.py)
+N, U, W0, INSET, OUTSET, MARGIN, MAXV = 2 * T, 256, -256 * T, 64, 384, 256, 200
 CLIFF = 1024     # RAM height units
 BURNS = (4, 7)   # ground types: lava, poison
 POCKET = 16      # half-cells: land this small, closed in by lava, is taken for lava
@@ -185,9 +186,9 @@ def offset(pts, ns, closed, d):
 
 
 def terrain64(hv, x, z):
-    D, TOP = 512000, 63999 * 512
-    fx = min(max((x + 16384) * 1000, 0), TOP)
-    fz = min(max((z + 16384) * 1000, 0), TOP)
+    D, TOP = 512000, (T * 1000 - 1) * 512
+    fx = min(max((x - W0) * 1000, 0), TOP)
+    fz = min(max((z - W0) * 1000, 0), TOP)
     i, j, u, v = fx // D, fz // D, fx % D, fz % D
     h = (hv[j][i] * (D - u) + hv[j][i + 1] * u) * (D - v) + (hv[j + 1][i] * (D - u) + hv[j + 1][i + 1] * u) * v
     return round_div(h, D * D * 64)
@@ -239,11 +240,11 @@ def _lines(lats, hv):
             for a in range(len(verts) - 1):
                 x0, x1 = sorted((verts[a][0], verts[a + 1][0]))
                 z0, z1 = sorted((verts[a][2], verts[a + 1][2]))
-                for r in range(8):
-                    for c in range(8):
+                for r in range(T // 8):
+                    for c in range(T // 8):
                         sx, sz = c * 4096 + W0, r * 4096 + W0
                         if x1 >= sx - MARGIN and x0 < sx + 4096 + MARGIN and z1 >= sz - MARGIN and z0 < sz + 4096 + MARGIN:
-                            lists.setdefault(r * 8 + c, []).append((a, a + 1, ptof(a) | ptof(a + 1) << 8))
+                            lists.setdefault(r * (T // 8) + c, []).append((a, a + 1, ptof(a) | ptof(a + 1) << 8))
             shape = bytearray(struct.pack("<HBB", len(verts), len(lists), oi))
             for v in verts:
                 shape += struct.pack("<4h", v[0], v[1], v[2], 0)
@@ -418,7 +419,7 @@ def with_lines(cl2, b7, lines, old=((), ())):
 
 def heights_ram(hm):
     """PND heights (65 x 65 s16, up) -> RAM heights (y down: -64 x)"""
-    return [[-64 * hm[j * 65 + i] for i in range(65)] for j in range(65)]
+    return [[-64 * hm[j * (T + 1) + i] for i in range(T + 1)] for j in range(T + 1)]
 
 
 def zone_map(old_zm, old_hm, hm):

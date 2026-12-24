@@ -4,6 +4,7 @@ from .design import IDEAS
 from .extras import POWERS, TURRETS
 from .kit import WORLDS
 from .objectives import GOALS
+from .size import M, N
 
 KINDS = ("hill", "plateau", "hollow", "patch", "water")
 SHAPES = ("round", "square", "blob", "ring", "way", "polygon", "outline")
@@ -22,7 +23,7 @@ def _place(p, what, more=0):
     if not isinstance(p, (list, tuple)) or len(p) != 2 + more:
         raise ValueError(f"plan: {what} must be [x, z{', radius' * more}], not {p!r}")
     for v in p:
-        _number(v, 0, 64, what)
+        _number(v, 0, N, what)
 
 
 def _places(plan, key, least=0):
