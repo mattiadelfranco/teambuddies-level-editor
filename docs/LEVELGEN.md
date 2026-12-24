@@ -38,7 +38,9 @@ see [AI.md](AI.md).
 
 A plan is JSON, short enough for a person to write, or for an AI assistant given this page and a sentence such as
 "a frozen moat around a keep, four teams". What an AI gets to know is in `tools/tb_ai.py`. Places are `[x, z]` in tiles: x to the east, z to the south, 0 to 64, the
-middle is `[32, 32]`.
+middle is `[32, 32]`. With `"size"` (a multiple of 8 from 64 to 120, tiles a side) the map is bigger and places go from 0 to
+that: the pieces, the flowers, the props and the most turrets and vehicles are counted by the ground, so a bigger map has
+more of them, of the same measures. Random designs are always 64.
 
 ```json
 {"name": "Frozen Keep", "world": "snow", "goal": "deathmatch", "teams": 4, "symmetry": 2, "seed": 21,
@@ -103,6 +105,7 @@ two nearer each team; hills not wider than about 9 tiles; ways at least 4 tiles 
 ## Limits
 
 - 2 or 4 teams from the designer. Tried in the PC port, not online.
+- Bigger maps: tried at 120 in Death Match with pads of 2 x 2 crates; the other battles and 3 x 3 pads are not.
 - No tunnels, teleports or story missions.
 - Lava burns who walks in. The way to every base and crate zone goes round it, and the computer's units walk round it too
   (docs/FORMATS.md, "Lines round painted lava").
