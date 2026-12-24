@@ -17,6 +17,7 @@ from tb_paths import DATA  # noqa: E402
 from . import objectives  # noqa: E402
 from .extras import TURRETS  # noqa: E402
 from .level import BLOCKED, draw, one, read, steep, uv_bytes  # noqa: E402
+from . import size as SZ
 
 AUTO = {b for _, b in TURRETS.values()}
 PLAIN = bytes.fromhex("80808000") * 4      # the four corners' colours, the same on every tile of every level
@@ -24,19 +25,19 @@ PLAIN = bytes.fromhex("80808000") * 4      # the four corners' colours, the same
 
 def _w(tile):
     """a place in tiles as the .PLD has it: 512 to a tile, from the middle"""
-    return max(-32768, min(32767, round((tile - 32) * 512)))
+    return max(-32768, min(32767, round((tile - SZ.M) * 512)))
 
 
 def pnd(canvas, kit):
     lv = kit.level
-    out = bytearray(lv.pnd[:4] + struct.pack("<2H", len(lv.models), len(canvas.props)) + lv.pnd[8:12])
+    out = bytearray(lv.pnd[:4] + struct.pack("<2H", len(lv.models), len(canvas.props)) + (lv.pnd[8:12] if SZ.N == 64 else struct.pack("<2H", SZ.N + 1, SZ.N + 1)))
     out += lv.pnd[12:12 + len(lv.models) * 32]
     number = {}
     for i, m in enumerate(lv.models):
         number.setdefault(m, i)
     for p in canvas.props:
         r1 = p.yaw - (1 << 32) if p.yaw >= 1 << 31 else p.yaw
-        out += struct.pack("<I4h2i", number[p.model], round(p.x * 8), round(p.alt), round((64 - p.z) * 8), p.profile, r1, p.r2)
+        out += struct.pack("<I4h2i", number[p.model], round(p.x * 8), round(p.alt), round((SZ.N - p.z) * 8), p.profile, r1, p.r2)
     out += struct.pack("<H", len(canvas.turrets))
     for t in canvas.turrets:
         out += struct.pack("<10H", *_turret(t))
@@ -44,8 +45,8 @@ def pnd(canvas, kit):
     out += h.astype("<i2").tobytes()
     turned_split = abs(h[:-1, :-1] - h[1:, 1:]) > abs(h[:-1, 1:] - h[1:, :-1])
     frames, start, moves = [], {}, []
-    for r in range(64):
-        for c in range(64):
+    for r in range(SZ.N):
+        for c in range(SZ.N):
             look, turn = int(canvas.look[r, c]), tuple(int(v) for v in canvas.turn[r, c])
             out += _picture(look, turn) + PLAIN + struct.pack("<I", 3 if turned_split[r, c] else 0)
             if look in kit.motion:
@@ -53,7 +54,7 @@ def pnd(canvas, kit):
                 if (look, turn) not in start:
                     start[look, turn] = len(frames)
                     frames += [_picture(k, tuple(rel[t] for t in turn)) + bytes.fromhex("80808000") for k, rel in steps]
-                moves.append(struct.pack("<8H", r * 64 + c, kind, 0, ticks, len(steps), 0, start[look, turn], 0))
+                moves.append(struct.pack("<8H", r * SZ.N + c, kind, 0, ticks, len(steps), 0, start[look, turn], 0))
     out += canvas.surface[::-1].tobytes()
     out += struct.pack("<h", len(frames)) + b"".join(frames) + struct.pack("<H", len(moves)) + b"".join(moves)
     return out + lv.tail
@@ -65,7 +66,7 @@ def _picture(look, turn):
 
 def _turret(t):
     raw = list(t.raw)
-    raw[2], raw[3], raw[4], raw[7] = round(t.x * 8), round(t.alt) & 0xffff, round((64 - t.z) * 8), t.yaw
+    raw[2], raw[3], raw[4], raw[7] = round(t.x * 8), round(t.alt) & 0xffff, round((SZ.N - t.z) * 8), t.yaw
     return raw
 
 
@@ -83,7 +84,7 @@ def pld(canvas, kit, outlines):
     s[1], s[2] = points(canvas.finale), points(canvas.hidden)
     s[3] = struct.pack("<I", len(canvas.zones))
     for zone in canvas.zones:
-        cells = sorted(r * 128 + c for r, c in zone)
+        cells = sorted(r * 2 * SZ.N + c for r, c in zone)
         s[3] += struct.pack(f"<I{len(cells)}H", len(cells), *cells) + b"\0\0" * (len(cells) & 1)
     s[4] = s[13] = s[16] = struct.pack("<I", 0)
     s[10] = struct.pack("<I", len(canvas.tunnels)) + b"".join(
@@ -106,8 +107,9 @@ def ways(height, surface, pads):
     round the lava turn the computer's units away"""
     walk = (np.repeat(np.repeat(steep(height), 2, 0), 2, 1) * BLOCKED | surface & 15).astype(np.uint8)
     seeds = [(int(x * 2), int(z * 2)) for x, z in pads]
-    cl2, outlines, _ = tb_walls.walls_build(walk.tobytes(), seeds, tb_walls.heights_ram(height.ravel().tolist()))
-    return (walk, *tb_walls.with_lines(cl2, outlines, tb_walls.burning_lines(walk.tobytes())))
+    with tb_walls.sized(SZ.N):
+        cl2, outlines, _ = tb_walls.walls_build(walk.tobytes(), seeds, tb_walls.heights_ram(height.ravel().tolist()))
+        return (walk, *tb_walls.with_lines(cl2, outlines, tb_walls.burning_lines(walk.tobytes())))
 
 
 def files(canvas, kit):
@@ -119,7 +121,7 @@ def files(canvas, kit):
     art, atlas = tb_padart.PadArt(lv.pnd, lv.pld), bytearray(read(one(lv.folder, ".TIM")))
     if canvas.pad == 3:
         tb_padart.enlarge(art, atlas, ground, True)
-    tb_padart.settle_pads(ground, place, art)
+    tb_padart.settle_pads(ground, place, art, side=SZ.N)
     path = one(lv.folder, ".PTH")
     n = lv.name
     return {n + ".TIM": bytes(atlas), "TIM.BND": read(os.path.join(lv.folder, "TIM.BND")),
@@ -137,7 +139,7 @@ def zone_rows(canvas):
     rows = []
     for zone in canvas.zones:
         z, x = np.mean(zone, 0) / 2 + .25
-        rows.append(list(MIDDLE_ZONE if abs(x - 32) + abs(z - 32) < 6 else HOME_ZONE))
+        rows.append(list(MIDDLE_ZONE if abs(x - SZ.M) + abs(z - SZ.M) < 6 else HOME_ZONE))
     if rows and MIDDLE_ZONE not in rows:                    # none in the middle: every zone has some
         rows = [HOME_ZONE[:3] + [1500, -30, -30, 90, 1500, 5, 1] for _ in rows]
     return rows
@@ -202,8 +204,8 @@ def preview(canvas, kit, scale=16):
     (letters: T turret, A one that fires by itself, V vehicle, J launch pad and L where it throws, P power-up, I item)"""
     from PIL import Image, ImageDraw, ImageFont
     d = pnd(canvas, kit)
-    at = 12 + len(kit.level.models) * 32 + len(canvas.props) * 20 + 2 + 20 * len(canvas.turrets) + 65 * 65 * 2
-    tiles = np.frombuffer(d, np.uint8, 4096 * 28, at).reshape(64, 64, 28)
+    at = 12 + len(kit.level.models) * 32 + len(canvas.props) * 20 + 2 + 20 * len(canvas.turrets) + (SZ.N + 1) * (SZ.N + 1) * 2
+    tiles = np.frombuffer(d, np.uint8, SZ.N * SZ.N * 28, at).reshape(SZ.N, SZ.N, 28)
     im = Image.fromarray(draw(tiles, kit.level.cluts, kit.level.px, canvas.height, scale))
     pen = ImageDraw.Draw(im)
 

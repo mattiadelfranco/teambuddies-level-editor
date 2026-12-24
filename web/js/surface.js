@@ -4,6 +4,7 @@
 import { store } from './store.js';
 import { b64u8 } from './api.js';
 import { BLOCKED } from './aiwalk.js';
+import { map as MAP } from './size.js';
 
 // col: on the map while the Effect tool is in hand; say: measured in the game (EU disc)
 export const SURFACES = [
@@ -22,7 +23,7 @@ export const burns = id => id === 4 || id === 7;
 // ---- changing it ----
 const STEEP = 16;      // tb_walls.py CLIFF, in the height map's units
 function steep(i) {
-  const x = (i & 127) >> 1, z = i >> 8, hm = store.ed.hm, h = [0, 1, 65, 66].map(k => hm[z * 65 + x + k]);
+  const x = (i % MAP.h) >> 1, z = (i / MAP.h | 0) >> 1, hm = store.ed.hm, h = [0, 1, MAP.c, MAP.c + 1].map(k => hm[z * MAP.c + x + k]);
   return Math.max(...h) - Math.min(...h) >= STEEP;
 }
 let changed = false;
@@ -45,7 +46,7 @@ export function done() {
 // what a byte of the grid does: nothing where the computer players are kept out
 const does = v => (v & BLOCKED ? 0 : v & 15);
 // the four half-tiles of a tile, by quarter: 0 north-west, 1 north-east, 2 south-west, 3 south-east
-export const cellOf = (tile, q) => ((tile >> 6) * 2 + (q >> 1)) * 128 + (tile & 63) * 2 + (q & 1);
+export const cellOf = (tile, q) => ((tile / MAP.n | 0) * 2 + (q >> 1)) * MAP.h + (tile % MAP.n) * 2 + (q & 1);
 export const kinds = tile => [0, 1, 2, 3].map(q => (store.ed.pth ? store.ed.pth[cellOf(tile, q)] & 15 : 0));
 
 // ---- what a picture goes with ----
@@ -60,7 +61,7 @@ export function look(tl, off, cols) {
 // cell of the atlas -> what is under each corner of it, by what most of the level's tiles have there
 export function learn(tiles, pth, cols) {
   const votes = new Map();
-  for (let i = 0; i < 4096; i++) {
+  for (let i = 0; i < MAP.n * MAP.n; i++) {
     const p = look(tiles, i * 28, cols);
     if (!votes.has(p.cell)) votes.set(p.cell, [{}, {}, {}, {}]);
     p.corner.forEach((c, q) => { const v = votes.get(p.cell)[c], k = pth[cellOf(i, q)] & 15; v[k] = (v[k] || 0) + 1; });
@@ -89,12 +90,12 @@ export function likePicture(i, cols) {
 // ---- on the map ----
 // each kind in its colour with a line around it, on a canvas `size` wide; the views draw it while the tool is in hand
 export function paint(x, size) {
-  const g = store.ed && store.ed.pth, c = size / 128, w = c / 4;
+  const g = store.ed && store.ed.pth, c = size / MAP.h, w = c / 4;
   if (!g) return;
-  for (const alpha of [0.4, 1]) for (let i = 0; i < 16384; i++) {
+  for (const alpha of [0.4, 1]) for (let i = 0; i < MAP.h * MAP.h; i++) {
     const id = does(g[i]);
     if (!id) continue;
-    const px = i & 127, pz = i >> 7, at = (dx, dz) => (px + dx < 0 || px + dx > 127 || pz + dz < 0 || pz + dz > 127 ? id : does(g[i + dz * 128 + dx]));
+    const px = i % MAP.h, pz = i / MAP.h | 0, at = (dx, dz) => (px + dx < 0 || px + dx >= MAP.h || pz + dz < 0 || pz + dz >= MAP.h ? id : does(g[i + dz * MAP.h + dx]));
     x.fillStyle = `rgba(${surface(id).col},${alpha})`;
     if (alpha < 1) { x.fillRect(px * c, pz * c, c, c); continue; }
     if (at(-1, 0) !== id) x.fillRect(px * c, pz * c, w, c);

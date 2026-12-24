@@ -14,12 +14,13 @@
 import { store, tos16 } from './store.js';
 import { b64u8 } from './api.js';
 import * as TL from './tiles.js';
+import { map as MAP } from './size.js';
 
 let applied = [];      // canvas cells currently owned by the overlay
 let sig = null;
 let entry = null;
 
-const ct = raw => 32 + tos16(raw) / 512;          // s0 raw -> tile center x.5
+const ct = raw => MAP.m + tos16(raw) / 512;          // s0 raw -> tile center x.5
 function blockOf(cx, cz) {
   const x = Math.round(cx - 0.5) - 1, z = Math.round(cz - 0.5) - 1;
   const b = [];
@@ -35,10 +36,10 @@ function centerOf(cx, cz) {
 // Simpler than the moves below, as the save does it: what was a pad becomes the ground the server says fits there,
 // and every pad gets its picture. The larger one's cells may not be in the atlas before the first save (art.cells), nor
 // the smaller one's after it (art.small).
-const NINE = [0, 1, 2, 64, 65, 66, 128, 129, 130];
+const NINE = () => [0, 1, 2, MAP.n, MAP.n + 1, MAP.n + 2, 2 * MAP.n, 2 * MAP.n + 1, 2 * MAP.n + 2];
 const firstTile = p => (Math.floor(ct(p[1])) << 6) + Math.floor(ct(p[0]));
 function sized(base, cur, was, size) {
-  const span = n => (n === 3 ? NINE : QUAD), draw = [];
+  const span = n => (n === 3 ? NINE() : QUAD()), draw = [];
   const at = cur.map(firstTile), stay = t => was === size && at.includes(t);
   for (const p of base) {
     const t = firstTile(p), under = (store.lvl.padUnder || {})[t];
@@ -52,19 +53,19 @@ function sized(base, cur, was, size) {
   return draw;
 }
 
-const inb = b => b.every(([x, z]) => x >= 0 && x < 64 && z >= 0 && z < 64);
+const inb = b => b.every(([x, z]) => x >= 0 && x < MAP.n && z >= 0 && z < MAP.n);
 
 // most common record of the block's ring (the local ground around the pad
 // art): for a square with no pad, as the server's settle()
 function ringFillerOff(tl, cx, cz) {
-  const ctr = new Set(blockOf(cx, cz).map(([x, z]) => z * 64 + x));
+  const ctr = new Set(blockOf(cx, cz).map(([x, z]) => z * MAP.n + x));
   const seen = new Map();
   const [x0, z0] = blockOf(cx, cz)[0];
   const ring = [];
   for (let j = -1; j < 5; j++) for (let k = -1; k < 5; k++) ring.push([x0 + k, z0 + j]);
   for (const [x, z] of ring) {
-    const i = z * 64 + x;
-    if (ctr.has(i) || x < 0 || x >= 64 || z < 0 || z >= 64) continue;
+    const i = z * MAP.n + x;
+    if (ctr.has(i) || x < 0 || x >= MAP.n || z < 0 || z >= MAP.n) continue;
     let key = '';
     for (let k = 0; k < 28; k++) key += String.fromCharCode(tl[i * 28 + k]);
     const e = seen.get(key);
@@ -75,7 +76,7 @@ function ringFillerOff(tl, cx, cz) {
   return best.i * 28;
 }
 
-const QUAD = [0, 1, 64, 65];                      // the square's tiles, from its first one
+const QUAD = () => [0, 1, MAP.n, MAP.n + 1];                     // the square's tiles, from its first one
 let art = null, artOf = null;                     // the level's padArt decoded, and the level data it is from
 function padArt() {
   if (artOf === store.lvl) return art;
@@ -86,16 +87,16 @@ function padArt() {
   const recs = new Map(Object.entries(a.recs).map(([i, b]) => [+i, b64u8(b)]));
   if (a.cells) TL.setOwnCells(a.cells);
   art = { recs, small: a.small && new Map(Object.entries(a.small).map(([i, b]) => [+i, b64u8(b)])), own: !!a.cells, big: new Map(Object.entries(a.big || {}).map(([i, b]) => [+i, b64u8(b)])), first: recs.values().next().value, bare: new Set(a.bare),
-          looks: QUAD.map((_, k) => [...recs.values()].map(r => r.subarray(k * 28, k * 28 + 7))) };
+          looks: QUAD().map((_, k) => [...recs.values()].map(r => r.subarray(k * 28, k * 28 + 7))) };
   return art;
 }
 // first tile of a pad's square; -1: off the tile grid or the map
 function squareOf([cx, cz]) {
   const x = cx - 0.5, z = cz - 0.5;
-  return Number.isInteger(x) && Number.isInteger(z) && x >= 0 && z >= 0 && x < 63 && z < 63 ? z * 64 + x : -1;
+  return Number.isInteger(x) && Number.isInteger(z) && x >= 0 && z >= 0 && x < MAP.n - 1 && z < MAP.n - 1 ? z * MAP.n + x : -1;
 }
 const looksLike = (tl, i, k) => art.looks[k].some(l => { for (let b = 0; b < 7; b++) if (tl[i * 28 + b] !== l[b]) return false; return true; });
-const painted = (tl, t) => t >= 0 && QUAD.every((q, k) => looksLike(tl, t + q, k));
+const painted = (tl, t) => t >= 0 && QUAD().every((q, k) => looksLike(tl, t + q, k));
 
 // squares to draw as local ground ([tile, square]) and pads whose square is missing ([pad, square])
 function loose(tl, base, cur, acts) {
@@ -103,20 +104,20 @@ function loose(tl, base, cur, acts) {
   if (!padArt()) return { fills, pads };
   const now = cur.map(p => squareOf([ct(p[0]), ct(p[1])]));
   const own = new Set(), moved = new Set();       // tiles of the pads' squares; tiles the moves above draw
-  for (const t of now) if (t >= 0) for (const q of QUAD) own.add(t + q);
-  for (const a of acts) for (const c of [a.oc, a.nc]) if (c) for (const [x, z] of centerOf(...c)) moved.add(z * 64 + x);
+  for (const t of now) if (t >= 0) for (const q of QUAD()) own.add(t + q);
+  for (const a of acts) for (const c of [a.oc, a.nc]) if (c) for (const [x, z] of centerOf(...c)) moved.add(z * MAP.n + x);
   const free = i => !own.has(i) && !moved.has(i);
-  for (let t = 0; t < 63 * 64; t++)
-    if (t % 64 < 63 && looksLike(tl, t, 0) && painted(tl, t) && QUAD.every(q => free(t + q)))
-      for (const q of QUAD) fills.push([t + q, t]);
+  for (let t = 0; t < (MAP.n - 1) * MAP.n; t++)
+    if (t % MAP.n < MAP.n - 1 && looksLike(tl, t, 0) && painted(tl, t) && QUAD().every(q => free(t + q)))
+      for (const q of QUAD()) fills.push([t + q, t]);
   for (const p of base) {                         // what is left of a square painted over, its pad gone from there
     const t = squareOf([ct(p[0]), ct(p[1])]);
-    if (t >= 0) QUAD.forEach((q, k) => { if (free(t + q) && looksLike(tl, t + q, k)) fills.push([t + q, t]); });
+    if (t >= 0) QUAD().forEach((q, k) => { if (free(t + q) && looksLike(tl, t + q, k)) fills.push([t + q, t]); });
   }
   const drawn = new Set(acts.filter(a => a.nc).map(a => a.i));
   now.forEach((t, i) => {
     if (t < 0 || drawn.has(i) || art.bare.has(t)) return;
-    if (!painted(tl, t) || QUAD.some(q => moved.has(t + q))) pads.push([i, t]);
+    if (!painted(tl, t) || QUAD().some(q => moved.has(t + q))) pads.push([i, t]);
   });
   return { fills, pads };
 }
@@ -129,18 +130,18 @@ export function groundUnderPads() {
   if (store.lvl.padSize === 3) {                  // the larger picture: where the save put it, as sized() does
     for (const p of store.lvl.s0) {
       const t = firstTile(p), under = (store.lvl.padUnder || {})[t], rec = under && b64u8(under);
-      if (rec) NINE.forEach((q, k) => { const off = rec.length > 28 ? k * 28 : 0; out.set(t + q, rec.slice(off, off + 28)); });
+      if (rec) NINE().forEach((q, k) => { const off = rec.length > 28 ? k * 28 : 0; out.set(t + q, rec.slice(off, off + 28)); });
     }
     return out;
   }
   const put = (t, q) => {
-    const under = (store.lvl.padUnder || {})[t], off = under ? 0 : ringFillerOff(tl, t % 64 + 0.5, (t >> 6) + 0.5);
+    const under = (store.lvl.padUnder || {})[t], off = under ? 0 : ringFillerOff(tl, t % MAP.n + 0.5, (t / MAP.n | 0) + 0.5);
     out.set(t + q, under ? b64u8(under) : tl.slice(off, off + 28));
   };
-  for (let t = 0; t < 63 * 64; t++) if (t % 64 < 63 && painted(tl, t)) for (const q of QUAD) put(t, q);
+  for (let t = 0; t < (MAP.n - 1) * MAP.n; t++) if (t % MAP.n < MAP.n - 1 && painted(tl, t)) for (const q of QUAD()) put(t, q);
   for (const p of store.lvl.s0) {                 // one painted over in part
     const t = squareOf([ct(p[0]), ct(p[1])]);
-    if (t >= 0) QUAD.forEach((q, k) => { if (looksLike(tl, t + q, k)) put(t, q); });
+    if (t >= 0) QUAD().forEach((q, k) => { if (looksLike(tl, t + q, k)) put(t, q); });
   }
   return out;
 }
@@ -199,8 +200,8 @@ export function update(force) {
     const under = (store.lvl.padUnder || {})[squareOf(a.oc)];
     const rec = under ? b64u8(under) : tl, off = under ? 0 : ringFillerOff(tl, ...a.oc);
     for (const [x, z] of centerOf(...a.oc)) {
-      TL.drawRecAt(z * 64 + x, rec, off);
-      applied.push(z * 64 + x);
+      TL.drawRecAt(z * MAP.n + x, rec, off);
+      applied.push(z * MAP.n + x);
     }
   }
   for (const a of acts) {                        // then the pad art
@@ -208,18 +209,18 @@ export function update(force) {
     const src = centerOf(...(a.sc || a.oc));
     const dst = centerOf(...a.nc);
     for (let k = 0; k < src.length; k++) {
-      const i = dst[k][1] * 64 + dst[k][0];
-      TL.drawRecAt(i, tl, (src[k][1] * 64 + src[k][0]) * 28);
+      const i = dst[k][1] * MAP.n + dst[k][0];
+      TL.drawRecAt(i, tl, (src[k][1] * MAP.n + src[k][0]) * 28);
       applied.push(i);
     }
   }
   for (const [i, t] of fills) {
-    TL.drawRecAt(i, tl, ringFillerOff(tl, t % 64 + 0.5, (t >> 6) + 0.5));
+    TL.drawRecAt(i, tl, ringFillerOff(tl, t % MAP.n + 0.5, (t / MAP.n | 0) + 0.5));
     applied.push(i);
   }
   for (const [i, t] of pads) {
     const recs = art.recs.get(i) || art.first;
-    QUAD.forEach((q, k) => { TL.drawRecAt(t + q, recs, k * 28); applied.push(t + q); });
+    QUAD().forEach((q, k) => { TL.drawRecAt(t + q, recs, k * 28); applied.push(t + q); });
   }
   return true;
 }

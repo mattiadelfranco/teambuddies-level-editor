@@ -2,6 +2,7 @@
 // another by its place among the records of its own type (docs/FORMATS.md, "Mission script"), so new ones go at the
 // end and taking one out renumbers what names the later ones. No page here: ui.js asks for the places on the map.
 import { counted, ofType, isAction, toObject, toCell, toZone, wanted } from './script.js';
+import { map as MAP } from './size.js';
 
 const EMPTY_RULE = () => ({
   t: 1, mode: -1, ownerPoints: 0, otherPoints: 0, unread: [0, 0], zones: [], unitsRandom: [], unitsAt: [], conds: [],
@@ -254,7 +255,7 @@ export function removeArea(m, ri, k) {
 // a copy of one rectangle, a zone of its own beside the first; the new record's place
 export function copyArea(m, ri, k) {
   const r = clone(m.records[ri]), z = r.zones[k];
-  r.zones = [[z[0] + z[2] * 2 <= 128 ? z[0] + z[2] : Math.max(0, z[0] - z[2]), ...z.slice(1)]];
+  r.zones = [[z[0] + z[2] * 2 <= MAP.h ? z[0] + z[2] : Math.max(0, z[0] - z[2]), ...z.slice(1)]];
   r.enabled = -1;      // no rule switches the copy on or off
   add(m, r);
   return m.records.length - 1;

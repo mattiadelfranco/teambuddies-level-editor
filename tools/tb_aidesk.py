@@ -113,7 +113,7 @@ class Desk(tb_ai.Desk):
             self.page_dirty = args.get("dirty") == "1"
             n = args.get("since", "0")
             return {"session": self.srv.SESSION, "key": tb_aichat.about_key(), "before": len(os.listdir(BEFORE)) if BEFORE and os.path.isdir(BEFORE) else 0,
-                    "special": tb_ai.wanted(), "can": bool(WORK and self.srv.EDIT_LEVEL), **self.chat.since(int(n) if n.isdigit() else 0)}
+                    "special": tb_ai.wanted(), "size": tb_ai.size_wanted(), "can": bool(WORK and self.srv.EDIT_LEVEL), **self.chat.since(int(n) if n.isdigit() else 0)}
         if what == "open":
             with self.srv.WORK_LOCK:
                 return {"map": self.open_map()}

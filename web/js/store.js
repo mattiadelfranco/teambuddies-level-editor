@@ -5,6 +5,7 @@ import * as TEAMS from './teams.js';
 import * as FOLLOW from './follow.js';
 import { heightAt } from './items.js';
 import { isFlagPole } from './names.js';
+import { map } from './size.js';
 
 function u8b64(a) {
   let s = '';
@@ -18,7 +19,7 @@ export const tos16 = v => (v >= 32768 ? v - 65536 : v);
 export const CORNER = { 2: 256, 3: 384 };
 export const snapPad = (r, size) => {
   const t = Math.round((tos16(r) - CORNER[size]) / 512);
-  return Math.max(-32, Math.min(32 - size, t)) * 512 + CORNER[size] & 0xffff;
+  return Math.max(-map.m, Math.min(map.m - size, t)) * 512 + CORNER[size] & 0xffff;
 };
 
 // what the page says when a change to the map leaves a rule without its object
@@ -174,7 +175,7 @@ export const store = {
     const ed = this.ed, names = this.lvl.models, ground = (x, z) => heightAt(x / 8, z / 8) * 8;
     return {
       ground,
-      objects: ed.inst.filter(r => !isFlagPole(names[r[0]])).map(r => ({ row: r, x: r[1], z: 512 - r[3], y: r[2] })),
+      objects: ed.inst.filter(r => !isFlagPole(names[r[0]])).map(r => ({ row: r, x: r[1], z: 8 * map.n - r[3], y: r[2] })),
       zones: ed.s3.map(r => ({ row: r, x: r[0] * 8, z: r[1] * 8, y: 0 })),
     };
   },
@@ -212,6 +213,9 @@ export const store = {
     const known = this.edits[entry];
     const [lvl, teams] = await Promise.all([api.level(entry), known ? null : api.teams(entry)]);
     this.lvl = lvl;
+    const side = map.n;
+    map.n = lvl.size || 64;
+    if (side !== map.n) this.view.cx = this.view.cz = map.w / 2;      // from above: the middle of the map
     this.entry = entry;
     if (!known) {
       const l = this.lvl, mis = this.mission();

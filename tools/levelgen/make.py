@@ -1,7 +1,7 @@
 """From a wish to a level: design, build, check, keep the best."""
 import numpy as np
 
-from . import build, check, design, extras, objectives
+from . import build, check, design, extras, objectives, size
 from .kit import WORLDS, Kit
 
 
@@ -28,6 +28,7 @@ def goals(kit):
 
 def make(kit, seed=0, teams=4, tries=24, what="", name="", goal="deathmatch", special=()):
     """the best of several designs: (builder, score, measures). special: which of extras.KINDS to put on the map"""
+    size.set(64)            # the designs of design.py are the size of the game's maps
     want, best, why = goals(kit), None, []
     special = set(special) & extras.able(kit, goal)
     for i in range(tries * 5):

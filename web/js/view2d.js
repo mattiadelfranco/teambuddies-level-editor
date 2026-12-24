@@ -19,8 +19,9 @@ import { PA, setRect } from './playarea.js';
 import { openFor } from './ctxmenu.js';
 import { lines } from './mappanel.js';
 import { spots } from './spots.js';
+import { map as MAP } from './size.js';
 
-const W = 512;
+// the world is 8 units a tile: MAP.w across (512 on one of the game's maps)
 
 let cv, ctx, ground = null, groundEntry = null;
 let drag = null;        // the button held: {pan} the map, {place}, {area}, {box}, {tile}, {paint}, {ai} or {item: stage.js}
@@ -36,7 +37,7 @@ export function modelColor(n) {
 
 // world(512) -> canvas px matrix honoring the view options
 function matrix() {
-  const v = store.view, s = Math.min(cv.width, cv.height) * 0.94 / W * v.zoom;
+  const v = store.view, s = Math.min(cv.width, cv.height) * 0.94 / MAP.w * v.zoom;
   const r = v.rot * Math.PI / 180, co = Math.cos(r) * s, si = Math.sin(r) * s;
   const mx = v.mirrorX ? -1 : 1, my = v.mirrorY ? -1 : 1;
   const a = co * mx, b = si * mx, c = -si * my, d = co * my;
@@ -74,19 +75,19 @@ export function draw() {
   ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
 
   const gc = TL.groundCanvas();
-  if (v.layers.ground && gc) ctx.drawImage(gc, 0, 0, W, W);
-  else if (v.layers.ground) { ctx.fillStyle = '#1c2b1c'; ctx.fillRect(0, 0, W, W); }
+  if (v.layers.ground && gc) ctx.drawImage(gc, 0, 0, MAP.w, MAP.w);
+  else if (v.layers.ground) { ctx.fillStyle = '#1c2b1c'; ctx.fillRect(0, 0, MAP.w, MAP.w); }
 
   if (v.layers.hm) drawHeightmap();
   if (v.layers.pth) drawPth();
-  if (v.layers.kinds) paintKinds(ctx, W);
+  if (v.layers.kinds) paintKinds(ctx, MAP.w);
   drawSections();
   drawMarkers();
   if (PA.rect) {   // the play area: what is cut away darkened
     const [x0, z0, x1, z1] = PA.rect.map(v => v * 8);
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillRect(0, 0, W, z0); ctx.fillRect(0, z1, W, W - z1);
-    ctx.fillRect(0, z0, x0, z1 - z0); ctx.fillRect(x1, z0, W - x1, z1 - z0);
+    ctx.fillRect(0, 0, MAP.w, z0); ctx.fillRect(0, z1, MAP.w, MAP.w - z1);
+    ctx.fillRect(0, z0, x0, z1 - z0); ctx.fillRect(x1, z0, MAP.w - x1, z1 - z0);
     ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2 * px;
     ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
   }
@@ -124,7 +125,7 @@ export function draw() {
   if (store.tool === 'tiles') {
     ctx.fillStyle = 'rgba(80,200,255,0.35)';
     for (const i of store.lvl.animTiles)
-      ctx.fillRect((i % 64) * 8 + 2.5, (i >> 6) * 8 + 2.5, 3, 3);
+      ctx.fillRect((i % MAP.n) * 8 + 2.5, (i / MAP.n | 0) * 8 + 2.5, 3, 3);
     const lw = 1.5 * px, at = drag && drag.tile ? drag.tile[1] : cursor && cursor.map(v => v / 8);
     if (at && !(drag && drag.paint)) {
       const g = TL.ghost(...at, ...(drag && drag.tile || [])), r = [g.x * 8, g.z * 8, g.w * 8, g.h * 8];
@@ -192,11 +193,11 @@ function drawHeightmap() {
   const hm = store.hm;
   let mn = 32767, mx = -32768;
   for (const q of hm) { if (q < mn) mn = q; if (q > mx) mx = q; }
-  const cell = W / 64;
-  for (let r = 0; r < 64; r++) for (let c = 0; c < 64; c++) {
-    const q = (hm[r * 65 + c] + hm[r * 65 + c + 1] + hm[(r + 1) * 65 + c] + hm[(r + 1) * 65 + c + 1]) / 4;
+  const cell = MAP.w / MAP.n;
+  for (let r = 0; r < MAP.n; r++) for (let c = 0; c < MAP.n; c++) {
+    const q = (hm[r * MAP.c + c] + hm[r * MAP.c + c + 1] + hm[(r + 1) * MAP.c + c] + hm[(r + 1) * MAP.c + c + 1]) / 4;
     let col = heightColor((q - mn) / Math.max(1, mx - mn));
-    const shade = 1 + (hm[r * 65 + c] - hm[r * 65 + Math.max(0, c - 1)]) * 0.03;
+    const shade = 1 + (hm[r * MAP.c + c] - hm[r * MAP.c + Math.max(0, c - 1)]) * 0.03;
     col = col.map(x => Math.max(0, Math.min(255, Math.round(x * shade))));
     ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${store.view.layers.ground ? 0.65 : 1})`;
     ctx.fillRect(c * cell, r * cell, cell + 0.5, cell + 0.5);
@@ -206,9 +207,9 @@ function drawHeightmap() {
 function drawPth() {
   const g = (store.ed && store.ed.pth) || (store.lvl.pth && b64u8(store.lvl.pth));
   if (!g) return;
-  const cell = W / 128;
-  for (let r = 0; r < 128; r++) for (let c = 0; c < 128; c++) {
-    const v = g[r * 128 + c];
+  const cell = MAP.w / MAP.h;
+  for (let r = 0; r < MAP.h; r++) for (let c = 0; c < MAP.h; c++) {
+    const v = g[r * MAP.h + c];
     if (!v) continue;
     // red = blocked for the AI (bit 16); yellow = vanilla AI hints (2/3/5…)
     ctx.fillStyle = v & AI.BLOCKED ? 'rgba(255,70,70,.55)' : 'rgba(255,210,60,.5)';
@@ -372,9 +373,9 @@ export function reloadGround(onReady) { groundEntry = null; loadGround(onReady);
 
 // ---- moving over the map ----
 const keep = v => {      // no farther than the map's edge at the middle of the page
-  const free = W / 2 * (1 - 1 / v.zoom) + (v.zoom > 1 ? 40 : 0);
-  v.cx = Math.max(W / 2 - free, Math.min(W / 2 + free, v.cx));
-  v.cz = Math.max(W / 2 - free, Math.min(W / 2 + free, v.cz));
+  const free = MAP.w / 2 * (1 - 1 / v.zoom) + (v.zoom > 1 ? 40 : 0);
+  v.cx = Math.max(MAP.w / 2 - free, Math.min(MAP.w / 2 + free, v.cx));
+  v.cz = Math.max(MAP.w / 2 - free, Math.min(MAP.w / 2 + free, v.cz));
 };
 export function zoomBy(f, at) {      // at: the place of the canvas (px) that stays where it is
   const v = store.view, p = at || [cv.width / 2, cv.height / 2], a = invApply(matrix(), ...p);
@@ -385,7 +386,7 @@ export function zoomBy(f, at) {      // at: the place of the canvas (px) that st
   draw();
 }
 export function turnBy(deg) { store.apply(s => { s.view.rot = (s.view.rot + deg + 360) % 360; }, 'view'); }
-export function whole() { store.apply(s => { Object.assign(s.view, { zoom: 1, cx: W / 2, cz: W / 2, rot: 0 }); }, 'view'); }
+export function whole() { store.apply(s => { Object.assign(s.view, { zoom: 1, cx: MAP.w / 2, cz: MAP.w / 2, rot: 0 }); }, 'view'); }
 export function look(x, z) {
   const p = screen(matrix())(x, z), v = store.view;
   if (p[0] < 60 || p[1] < 60 || p[0] > cv.clientWidth - 60 || p[1] > cv.clientHeight - 60) { v.cx = x; v.cz = z; keep(v); }
@@ -404,7 +405,7 @@ export function init2d(canvas) {
   new ResizeObserver(draw).observe(cv);
   const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const under = (e, w) => LABELS.hit(...local(e)) || STAGE.switchAt(...w) || pick(...w);
-  const inMap = v => Math.max(0, Math.min(W, v));
+  const inMap = v => Math.max(0, Math.min(MAP.w, v));
 
   cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('wheel', e => {

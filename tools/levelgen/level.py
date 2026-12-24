@@ -151,13 +151,14 @@ def steep(height):
 
 
 def draw(tiles, cluts, px, height=None, scale=16):
-    """the ground from above, lit from the north-west when height is given: [64 * scale, 64 * scale, 3] uint8"""
+    """the ground from above, lit from the north-west when height is given: [side * scale, side * scale, 3] uint8, side the tiles' own (64 in the game's levels)"""
     from PIL import Image
-    out = np.zeros((64 * scale, 64 * scale, 3), np.uint8)
+    side = tiles.shape[0]
+    out = np.zeros((side * scale, side * scale, 3), np.uint8)
     seen = {}
     q = (np.arange(scale) + .5) / scale
-    for r in range(64):
-        for c in range(64):
+    for r in range(side):
+        for c in range(side):
             k = tiles[r, c, :8].tobytes()
             if k not in seen:
                 u, v = struct.unpack_from("<HB", k)
@@ -177,7 +178,7 @@ def draw(tiles, cluts, px, height=None, scale=16):
                         seen[k] = big[np.clip((y * 64).astype(int), 0, 63), np.clip((x * 64).astype(int), 0, 63)]
             out[r * scale:(r + 1) * scale, c * scale:(c + 1) * scale] = seen[k]
     if height is not None:
-        h = np.asarray(Image.fromarray(height.astype(np.float32)).resize((64 * scale, 64 * scale), Image.BILINEAR))
+        h = np.asarray(Image.fromarray(height.astype(np.float32)).resize((side * scale, side * scale), Image.BILINEAR))
         gz, gx = np.gradient(h, 1 / scale)
         lit = np.clip(1 - (gx + gz) * .022, .5, 1.5)[..., None]
         out = np.clip(out * lit, 0, 255).astype(np.uint8)

@@ -9,6 +9,7 @@
 // alliesTouched.
 import { store, tos16, CORNER } from './store.js';
 import * as It from './items.js';
+import { map } from './size.js';
 
 export const WAS = 4, SIDE = 5;
 export const COLORS = ['#4c9bff', '#ff5a5f', '#37c978', '#f2b33d', '#b98cff', '#ff8fc7'];      // the pads' own, in the game's order; 5 and 6 are the port's
@@ -121,15 +122,15 @@ export function setPadSize(size) {
   const ed = store.ed, was = ed.padSize;
   if (size === was) return;
   const to = raw => {
-    const first = Math.floor(32 + tos16(raw) / 512), middle = first + was / 2;
-    const now = size === 3 ? (middle <= 32 ? first : first - 1) : (middle <= 32.5 ? first : first + 1);
-    return (Math.max(0, Math.min(64 - size, now)) - 32) * 512 + CORNER[size] & 0xffff;
+    const first = Math.floor(map.m + tos16(raw) / 512), middle = first + was / 2;
+    const now = size === 3 ? (middle <= map.m ? first : first - 1) : (middle <= map.m + .5 ? first : first + 1);
+    return (Math.max(0, Math.min(map.n - size, now)) - map.m) * 512 + CORNER[size] & 0xffff;
   };
-  const tile = p => (32 + Math.floor(tos16(p[1]) / 512)) * 64 + 32 + Math.floor(tos16(p[0]) / 512);
-  const raw = t => (t - 32) * 512 + CORNER[2] & 0xffff;
+  const tile = p => (map.m + Math.floor(tos16(p[1]) / 512)) * map.n + map.m + Math.floor(tos16(p[0]) / 512);
+  const raw = t => (t - map.m) * 512 + CORNER[2] & 0xffff;
   for (const p of ed.s0) {
     const old = p.slice(0, 2), saved = (store.lvl.smallPads || {})[tile(p)];
-    const back = size === 2 && (ed.smallPads[tile(p)] || (saved != null && [raw(saved % 64), raw(saved >> 6)]));
+    const back = size === 2 && (ed.smallPads[tile(p)] || (saved != null && [raw(saved % map.n), raw(saved / map.n | 0)]));
     [p[0], p[1]] = back || old.map(to);              // one that was not moved goes back exactly
     if (size === 3) ed.smallPads[tile(p)] = old;
   }
@@ -176,8 +177,8 @@ export function addPart(i, what) {
   const st = store.ed, pad = parts()[i].pad;
   if (what === 'crates') {
     if (!It.addZone()) return 'This map has no crate zone to copy the shape of.';
-    const z = { k: 'cz', i: st.s3.length - 1 }, d = Math.hypot(256 - pad.x, 256 - pad.z) || 1;
-    It.moveItem(z, pad.x + (256 - pad.x) / d * 64, pad.z + (256 - pad.z) / d * 64);   // 8 tiles towards the middle
+    const z = { k: 'cz', i: st.s3.length - 1 }, d = Math.hypot(map.w / 2 - pad.x, map.w / 2 - pad.z) || 1;
+    It.moveItem(z, pad.x + (map.w / 2 - pad.x) / d * 64, pad.z + (map.w / 2 - pad.z) / d * 64);   // 8 tiles towards the middle
     store.group = [];
     store.sel = z;
     return null;
@@ -205,9 +206,9 @@ export function joinSide() {
   st.s0[st.s0.length - 1][SIDE] = size.indexOf(Math.min(...size));
 }
 
-const clamp = v => Math.max(8, Math.min(504, v));
+const clamp = v => Math.max(8, Math.min(map.w - 8, v));
 function ground(it) {
   if (it.k !== 'in') return;
   const r = store.ed.inst[it.i];
-  r[2] = Math.round(It.heightAt(r[1] / 8, (512 - r[3]) / 8) * 8);
+  r[2] = Math.round(It.heightAt(r[1] / 8, (8 * map.n - r[3]) / 8) * 8);
 }

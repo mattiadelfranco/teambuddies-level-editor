@@ -1,4 +1,4 @@
-// Play area: make a map smaller. The engine's grid is always 64 x 64 tiles (a smaller one is engine work), so the
+// Play area: make a map smaller. The engine's grid stays as it is, 64 x 64 tiles on the game's maps (a smaller one is engine work), so the
 // part you keep stays where it is (or is moved to the middle) and everything around it is cut away: the ground there
 // drops into a pit (or rises into a wall), the objects, units, crate zones and teleports out there go, and the pads (with
 // their bases and flags) out there come inside. The save makes the walls and the AI's no-go cells again from the new heights (tb_walls.py), so
@@ -6,6 +6,7 @@
 import { store } from './store.js';
 import { items, moveItem, deleteSelection } from './items.js';
 import * as TL from './tiles.js';
+import { map as MAP } from './size.js';
 
 export const PA = {
   rect: null,        // [x0, z0, x1, z1] in tiles, the corners inclusive of x0/z0, exclusive of x1/z1
@@ -15,8 +16,8 @@ export const PA = {
 };
 
 export function setRect(ax, az, bx, bz) {
-  const x0 = Math.max(0, Math.min(63, Math.floor(Math.min(ax, bx)))), z0 = Math.max(0, Math.min(63, Math.floor(Math.min(az, bz))));
-  const x1 = Math.max(x0 + 1, Math.min(64, Math.ceil(Math.max(ax, bx)))), z1 = Math.max(z0 + 1, Math.min(64, Math.ceil(Math.max(az, bz))));
+  const x0 = Math.max(0, Math.min(MAP.n - 1, Math.floor(Math.min(ax, bx)))), z0 = Math.max(0, Math.min(MAP.n - 1, Math.floor(Math.min(az, bz))));
+  const x1 = Math.max(x0 + 1, Math.min(MAP.n, Math.ceil(Math.max(ax, bx)))), z1 = Math.max(z0 + 1, Math.min(MAP.n, Math.ceil(Math.max(az, bz))));
   PA.rect = [x0, z0, x1, z1];
 }
 
@@ -33,21 +34,21 @@ export function apply() {
   store.apply(() => {
     // 1. to the middle: tiles, heights and what stands on them, shifted together
     if (PA.centre) {
-      const dx = Math.round(32 - (r[0] + r[2]) / 2), dz = Math.round(32 - (r[1] + r[3]) / 2);
+      const dx = Math.round(MAP.m - (r[0] + r[2]) / 2), dz = Math.round(MAP.m - (r[1] + r[3]) / 2);
       if (dx || dz) {
         const w = r[2] - r[0], h = r[3] - r[1];
         const recs = new Uint8Array(w * h * 28), hs = new Int16Array((w + 1) * (h + 1));
         for (let z = 0; z < h; z++) for (let x = 0; x < w; x++)
-          recs.set(tl.subarray(((r[1] + z) * 64 + r[0] + x) * 28, ((r[1] + z) * 64 + r[0] + x) * 28 + 28), (z * w + x) * 28);
-        for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++) hs[z * (w + 1) + x] = hm[(r[1] + z) * 65 + r[0] + x];
+          recs.set(tl.subarray(((r[1] + z) * MAP.n + r[0] + x) * 28, ((r[1] + z) * MAP.n + r[0] + x) * 28 + 28), (z * w + x) * 28);
+        for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++) hs[z * (w + 1) + x] = hm[(r[1] + z) * MAP.c + r[0] + x];
         const moveNow = items().filter(it => inside(r, it.x / 8, it.z / 8));
         const nr = [r[0] + dx, r[1] + dz, r[2] + dx, r[3] + dz];
         for (let z = 0; z < h; z++) for (let x = 0; x < w; x++)
-          tl.set(recs.subarray((z * w + x) * 28, (z * w + x) * 28 + 28), ((nr[1] + z) * 64 + nr[0] + x) * 28);
-        for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++) hm[(nr[1] + z) * 65 + nr[0] + x] = hs[z * (w + 1) + x];
+          tl.set(recs.subarray((z * w + x) * 28, (z * w + x) * 28 + 28), ((nr[1] + z) * MAP.n + nr[0] + x) * 28);
+        for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++) hm[(nr[1] + z) * MAP.c + nr[0] + x] = hs[z * (w + 1) + x];
         if (ed.pth) {      // what the ground does goes with it (surface.js)
           const was = ed.pth.slice();
-          for (let z = 0; z < h * 2; z++) ed.pth.set(was.subarray((r[1] * 2 + z) * 128 + r[0] * 2, (r[1] * 2 + z) * 128 + r[2] * 2), (nr[1] * 2 + z) * 128 + nr[0] * 2);
+          for (let z = 0; z < h * 2; z++) ed.pth.set(was.subarray((r[1] * 2 + z) * MAP.h + r[0] * 2, (r[1] * 2 + z) * MAP.h + r[2] * 2), (nr[1] * 2 + z) * MAP.h + nr[0] * 2);
           ed.pthTouched = true;
         }
         for (const it of moveNow) moveItem(it, it.x + dx * 8, it.z + dz * 8);
@@ -58,13 +59,13 @@ export function apply() {
     // 2. the ground around it: a pit below the lowest point kept, or a wall above the highest
     let lo = 32767, hi = -32768;
     for (let z = r[1]; z <= r[3]; z++) for (let x = r[0]; x <= r[2]; x++) {
-      const v = hm[z * 65 + x];
+      const v = hm[z * MAP.c + x];
       if (v < lo) lo = v;
       if (v > hi) hi = v;
     }
     const out = PA.border === 'wall' ? Math.min(32767, hi + 120) : Math.max(-32768, lo - 120);
-    for (let z = 0; z <= 64; z++) for (let x = 0; x <= 64; x++)
-      if (!(x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3])) hm[z * 65 + x] = out;
+    for (let z = 0; z <= MAP.n; z++) for (let x = 0; x <= MAP.n; x++)
+      if (!(x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3])) hm[z * MAP.c + x] = out;
     ed.hmTouched = true;
     // 3. what is out there: the pads, crate zones and finale spots come inside (a level needs them), the rest goes
     const drop = [];

@@ -2,7 +2,7 @@
 //
 // Canvas world space = 512 units (8 per tile), same frame as the ground PNG
 // (row = z, col = x). From the engine (FUN_800a7fbc + FUN_800a79f4):
-//   instances AND extra list: canvas (x, 512 - z)   [z mirrored, x not]
+//   instances AND extra list: canvas (x, 8 * map.n - z)   [z mirrored, x not]
 //   s0 / s6 raw values:       world units -> canvas (raw_x/... via tile*8)
 import { store, tos16, CORNER, snapPad } from './store.js';
 import { OWN_TOY, recordName, newRecord, defaultProfile, title } from './statics.js';
@@ -11,8 +11,9 @@ import { specials } from './specials.js';
 import { areas, copyArea, removeArea, zoneKind } from './script_edit.js';
 import { moveTo, zoneSpot, toZone } from './script.js';
 import { COLORS, addPart, cratesNear, joinSide, parts as teamParts, wantsCrates } from './teams.js';
+import { map } from './size.js';
 
-const t2w = raw => (32 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
+const t2w = raw => (map.n / 2 + tos16(raw) / 512) * 8;          // s0/s6 raw -> canvas
 // PLD section of each kind of marker (mappanel.js shows and hides them by it); 'in' and 'tr' are not in the PLD
 export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 14, hp: 15, wp: 16, bc: 20, sw: 20, ea: 100 };
 // 20 and 100 are none of the PLD's, they are in the mission script: the black crates and their switches (specials.js), and
@@ -34,7 +35,7 @@ export const areaAt = i => [Math.floor(i / AREA), i % AREA];
 export const areaIndex = (ri, k) => ri * AREA + k;
 export const AREAS = { hurts: { name: 'Hurts', col: '#ff5a5a' }, heals: { name: 'Heals', col: '#5fe08a' }, freezes: { name: 'Freezes', col: '#8fdcff' } };
 
-const w2raw = w => Math.round((w / 8 - 32) * 2 * 256) & 0xffff;
+const w2raw = w => Math.round((w / 8 - map.n / 2) * 2 * 256) & 0xffff;
 
 const toCentre = () => CORNER[store.ed.padSize] / 64;   // from a pad's record to its middle
 export const padHalf = () => store.ed.padSize / 4;       // half its square of crates, in tiles
@@ -75,7 +76,7 @@ export function items() {
     col: '#f9ca24',
   }));
   if (st.extra) st.extra.forEach((r, i) => out.push({
-    k: 'tr', i, x: r[2], z: 512 - r[4], rot: r[7],
+    k: 'tr', i, x: r[2], z: 8 * map.n - r[4], rot: r[7],
     lbl: recordName(r), col: '#00d2d3',
   }));
   for (const k of Object.keys(LIST)) st.pts[LIST[k]].forEach((p, i) => out.push({
@@ -90,7 +91,7 @@ export function items() {
   own.crates.forEach((o, i) => out.push({ k: 'bc', i, x: o.x, z: o.z, col: '#4a4d57',
     lbl: `Black crate${own.crates.length > 1 ? ' ' + (i + 1) : ''}: ${hiddenWeapon(o.kind) || 'nothing in it'}` }));
   st.inst.forEach((r, i) => out.push({
-    k: 'in', i, x: r[1], z: 512 - r[3], alt: r[2], rot: r[5], m: r[0],
+    k: 'in', i, x: r[1], z: 8 * map.n - r[3], alt: r[2], rot: r[5], m: r[0],
     raw: l.models[r[0]] || '', lbl: modelName(l.models[r[0]]), col: '#a29bfe', small: true,
   }));
   return out;
@@ -179,13 +180,13 @@ function pointLabel(k, i) {
 export function moveItem(it, wx, wz) {
   const st = store.ed;
   if (it.k === 's0') {   // the marker is the pad's centre, the record its corner (items)
-    wx = Math.max(16, Math.min(496, wx));   // its painted square and the ground around it stay on the map (else the art is left out)
-    wz = Math.max(16, Math.min(496, wz));
+    wx = Math.max(16, Math.min(map.w - 16, wx));   // its painted square and the ground around it stay on the map (else the art is left out)
+    wz = Math.max(16, Math.min(map.w - 16, wz));
     st.s0[it.i][0] = snapPad(w2raw(wx - toCentre()), st.padSize);
     st.s0[it.i][1] = snapPad(w2raw(wz - toCentre()), st.padSize);
   } else if (it.k === 'cz') {
-    st.s3[it.i][0] = Math.max(4, Math.min(59, Math.round(wx / 8)));
-    st.s3[it.i][1] = Math.max(4, Math.min(59, Math.round(wz / 8)));
+    st.s3[it.i][0] = Math.max(4, Math.min(map.n - 5, Math.round(wx / 8)));
+    st.s3[it.i][1] = Math.max(4, Math.min(map.n - 5, Math.round(wz / 8)));
   } else if (it.k === 's6') {
     st.s6.records[it.i][3] = w2raw(wx);
     st.s6.records[it.i][4] = w2raw(wz);
@@ -197,16 +198,16 @@ export function moveItem(it, wx, wz) {
     st.pts.s16[r].pts[j] = [w2raw(wx), w2raw(wz)];
   } else if (it.k === 'tr') {
     st.extra[it.i][2] = Math.round(wx) & 0xffff;
-    st.extra[it.i][4] = Math.round(512 - wz) & 0xffff;
+    st.extra[it.i][4] = Math.round(8 * map.n - wz) & 0xffff;
   } else if (it.k === 'in') {
     st.inst[it.i][1] = Math.round(wx);
-    st.inst[it.i][3] = Math.round(512 - wz);
+    st.inst[it.i][3] = Math.round(8 * map.n - wz);
   } else if (it.k === 'tp') {
     const r = st.s10[it.i];
     const w = r[4] - r[2], h = r[5] - r[3];
     const cx = Math.round(wx / 4), cz = Math.round(wz / 4);   // half-tiles
-    r[2] = Math.max(0, Math.min(128 - w, cx - (w >> 1)));
-    r[3] = Math.max(0, Math.min(128 - h, cz - (h >> 1)));
+    r[2] = Math.max(0, Math.min(2 * map.n - w, cx - (w >> 1)));
+    r[3] = Math.max(0, Math.min(2 * map.n - h, cz - (h >> 1)));
     r[4] = r[2] + w; r[5] = r[3] + h;
   } else if (isRules(it.k)) {      // a place of the script; a switch painted on the ground stays where its picture is
     const own = ruleThings(), o = (it.k === 'bc' ? own.crates : own.switches)[it.i];
@@ -217,7 +218,7 @@ export function moveItem(it, wx, wz) {
     things = null;
   } else if (it.k === 'ea') {
     const [ri, k] = areaAt(it.i), z = store.ownScript().records[ri].zones[k], [x, y] = toZone(wx, wz, z[2], z[3]);
-    z[0] = Math.max(0, Math.min(128 - z[2], x)); z[1] = Math.max(0, Math.min(127 - z[3], y));
+    z[0] = Math.max(0, Math.min(2 * map.n - z[2], x)); z[1] = Math.max(0, Math.min(2 * map.n - 1 - z[3], y));
   }
 }
 
@@ -229,7 +230,7 @@ export function owner(it) {
   const bases = [];
   st.inst.forEach((r, i) => {
     if ((l.models[r[0]] || '').toUpperCase().startsWith('BSE'))
-      bases.push({ i, x: r[1] / 8, z: (512 - r[3]) / 8 });
+      bases.push({ i, x: r[1] / 8, z: (8 * map.n - r[3]) / 8 });
   });
   if (!bases.length) return null;
   const taken = new Set(), claimed = [];
@@ -262,7 +263,7 @@ export function padWaterWarning(wx, wz) {
   const n = store.ed.padSize, cx = Math.round(wx / 8 - n / 2), cz = Math.round(wz / 8 - n / 2);
   const hits = [];
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const t = (cz + j) * 64 + (cx + i);
+    const t = (cz + j) * map.n + (cx + i);
     if (l.animWater.includes(t)) hits.push([cx + i, cz + j]);
   }
   return hits.length
@@ -273,10 +274,11 @@ export function padWaterWarning(wx, wz) {
 export function heightAt(tx, tz) {
   const hm = store.hm;
   if (!hm) return 0;
-  const x = Math.max(0, Math.min(63.999, tx)), z = Math.max(0, Math.min(63.999, tz));
+  const x = Math.max(0, Math.min(map.n - .001, tx)), z = Math.max(0, Math.min(map.n - .001, tz));
   const i = x | 0, j = z | 0, fx = x - i, fz = z - j;
-  return (hm[j * 65 + i] * (1 - fx) * (1 - fz) + hm[j * 65 + i + 1] * fx * (1 - fz)
-        + hm[(j + 1) * 65 + i] * (1 - fx) * fz + hm[(j + 1) * 65 + i + 1] * fx * fz) / 8;
+  const V = map.n + 1;
+  return (hm[j * V + i] * (1 - fx) * (1 - fz) + hm[j * V + i + 1] * fx * (1 - fz)
+        + hm[(j + 1) * V + i] * (1 - fx) * fz + hm[(j + 1) * V + i + 1] * fx * fz) / 8;
 }
 
 // ---- mutations used by the Catalog (call via store.apply) ----
@@ -343,10 +345,10 @@ export function addObject(modelIdx, wx, wz) {
   const st = store.ed;
   const tpl = st.inst.find(r => r[0] === modelIdx);
   const r = tpl ? tpl.slice() : [modelIdx, 0, 0, 0, defaultProfile(store.lvl.models[modelIdx]), 0, 0];
-  r[1] = wx !== undefined ? Math.round(wx) : 256;
-  r[3] = wz !== undefined ? Math.round(512 - wz) : 256;
+  r[1] = wx !== undefined ? Math.round(wx) : 4 * map.n;
+  r[3] = wz !== undefined ? Math.round(8 * map.n - wz) : 4 * map.n;
   // snap the altitude to the terrain (vanilla objects sit exactly on it)
-  r[2] = Math.round(heightAt(r[1] / 8, (512 - r[3]) / 8) * 8);
+  r[2] = Math.round(heightAt(r[1] / 8, (8 * map.n - r[3]) / 8) * 8);
   st.inst.push(r);
   store.sel = { k: 'in', i: st.inst.length - 1 };
   return !!tpl;
@@ -354,8 +356,8 @@ export function addObject(modelIdx, wx, wz) {
 
 export function addExtra(type, team = 0, wx, wz) {
   const st = store.ed;
-  st.extra.push(newRecord(type, wx !== undefined ? Math.round(wx) & 0xffff : 256,
-    wz !== undefined ? Math.round(512 - wz) & 0xffff : 256, team));
+  st.extra.push(newRecord(type, wx !== undefined ? Math.round(wx) & 0xffff : 4 * map.n,
+    wz !== undefined ? Math.round(8 * map.n - wz) & 0xffff : 4 * map.n, team));
   store.sel = { k: 'tr', i: st.extra.length - 1 };
 }
 
@@ -367,13 +369,13 @@ export function addTeam() {
   const bi = st.inst.findIndex(r => (l.models[r[0]] || '').toUpperCase().startsWith('BSE'));
   if (bi >= 0) {
     const b = st.inst[bi].slice();
-    b[1] = Math.round(8 * (px + 4)); b[3] = Math.round(512 - 8 * pz);
+    b[1] = Math.round(8 * (px + 4)); b[3] = Math.round(8 * map.n - 8 * pz);
     st.inst.push(b); parts.push('base');
   }
   const fi = st.inst.findIndex(r => (l.models[r[0]] || '') === 'base_flag');
   if (fi >= 0) {
     const f = st.inst[fi].slice();
-    f[1] = Math.round(8 * (px + 2)); f[3] = Math.round(512 - 8 * (pz + 2));
+    f[1] = Math.round(8 * (px + 2)); f[3] = Math.round(8 * map.n - 8 * (pz + 2));
     st.inst.push(f); parts.push('flag');
   }
   store.sel = { k: 's0', i: st.s0.length - 1 };
@@ -383,7 +385,7 @@ export function addTeam() {
 export function addZone() {
   const st = store.ed;
   if (!st.s3.length) return false;
-  st.s3.push([32, 32]);
+  st.s3.push([map.n / 2, map.n / 2]);
   st.zcfg.push(st.zcfg[0] ? st.zcfg[0].slice() : null);
   st.zcfgTouched = true;
   store.sel = { k: 'cz', i: st.s3.length - 1 };
@@ -408,7 +410,7 @@ export function addDefenses(type) {
     if (!bb || done.has(bb.i)) continue;
     done.add(bb.i);
     for (const [dx, dz] of [[28, -28], [-28, 28]]) {
-      st.extra.push(newRecord(type, Math.round(bb.x + dx) & 0xffff, Math.round(512 - (bb.z + dz)) & 0xffff, s.i + 1));
+      st.extra.push(newRecord(type, Math.round(bb.x + dx) & 0xffff, Math.round(8 * map.n - (bb.z + dz)) & 0xffff, s.i + 1));
       n++;
     }
   }
@@ -418,10 +420,10 @@ export function addDefenses(type) {
 // new teleport PAIR: entrance + paired exit, both 1x1 half-tile, linked
 export function addTeleportPair(wx, wz) {
   const st = store.ed, n = st.s10.length;
-  const hx = Math.max(0, Math.min(126, Math.round(wx / 4)));
-  const hz = Math.max(0, Math.min(126, Math.round(wz / 4)));
+  const hx = Math.max(0, Math.min(2 * map.n - 2, Math.round(wx / 4)));
+  const hz = Math.max(0, Math.min(2 * map.n - 2, Math.round(wz / 4)));
   st.s10.push([n + 1, 0x103, hx, hz, hx + 1, hz + 1]);              // entrance
-  st.s10.push([n, 0x003, Math.min(126, hx + 8), hz, Math.min(127, hx + 9), hz + 1]); // exit
+  st.s10.push([n, 0x003, Math.min(2 * map.n - 2, hx + 8), hz, Math.min(2 * map.n - 1, hx + 9), hz + 1]); // exit
   store.sel = { k: 'tp', i: n };
   return n;
 }
@@ -453,7 +455,7 @@ export function duplicateSel() {
     // beside it, clear of the first one and all on the map (moveItem)
     const it = items().find(o => o.k === 's0' && o.i === sel.i), i = st.s0.length;
     st.s0.push(st.s0[sel.i].slice());
-    moveItem({ k: 's0', i }, it.x + (it.x + 32 <= 496 ? 32 : -32), it.z);
+    moveItem({ k: 's0', i }, it.x + (it.x + 32 <= map.w - 16 ? 32 : -32), it.z);
     store.sel = { k: 's0', i };
   } else if (LIST[sel.k]) {
     const list = st.pts[LIST[sel.k]];
@@ -566,7 +568,7 @@ export function selectionStart() {
 
 export function moveSelectionBy(start, dx, dz) {
   for (const s of start)
-    moveItem(s.it, Math.max(0, Math.min(512, s.x + dx)), Math.max(0, Math.min(512, s.z + dz)));
+    moveItem(s.it, Math.max(0, Math.min(8 * map.n, s.x + dx)), Math.max(0, Math.min(8 * map.n, s.z + dz)));
 }
 
 // Duplicate / Delete on everything selected (the Inspector's buttons, Ctrl+D, Delete)
@@ -624,7 +626,7 @@ export function addTeamAt(wx, wz) {
   for (let i = nInst; i < st.inst.length; i++) made.push({ k: 'in', i });
   for (const s of made) {
     const it = items().find(o => o.k === s.k && o.i === s.i);
-    moveItem(it, Math.max(8, Math.min(504, it.x + dx)), Math.max(8, Math.min(504, it.z + dz)));
+    moveItem(it, Math.max(8, Math.min(map.w - 8, it.x + dx)), Math.max(8, Math.min(map.w - 8, it.z + dz)));
   }
   joinSide();
   if (wantsCrates() && !cratesNear(teamParts()[pad.i]) && !addPart(pad.i, 'crates')) {

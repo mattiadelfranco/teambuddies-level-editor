@@ -38,7 +38,8 @@ def load_tim(path):
 
 def load_tiles(pnd_path):
     d = open(pnd_path, "rb").read()
-    n_names, n_inst, _, _ = struct.unpack_from("<4H", d, 4)
+    n_names, n_inst, corners, _ = struct.unpack_from("<4H", d, 4)
+    side = corners - 1          # tiles a side: 64, or more in the PC port's bigger maps
 
     def rec_ok(p):
         if p + 28 > len(d):
@@ -65,13 +66,13 @@ def load_tiles(pnd_path):
     extra_cnt, = struct.unpack_from("<H", d, off_extra)
     o = None
     if extra_cnt < 2000:
-        cand = off_extra + 2 + extra_cnt * 20 + 65 * 65 * 2
+        cand = off_extra + 2 + extra_cnt * 20 + corners * corners * 2
         if sum(1 for k in range(20) if rec_ok(cand + k * 28)) >= 16:
             o = cand
     if o is None:
         # fallback: run di record validi + coda animazioni sana a +131072
         def anim_ok(p):
-            a = p + 131072
+            a = p + side * side * 32
             if a + 2 > len(d):
                 return False
             n1, = struct.unpack_from("<h", d, a)
@@ -85,7 +86,7 @@ def load_tiles(pnd_path):
                 return False
             return all(struct.unpack_from("<H", d, o2 + 2 + i * 16)[0] < 4096
                        for i in range(min(n2, 8)))
-        base = 12 + n_names * 32 + n_inst * 20 + 65 * 65 * 2
+        base = 12 + n_names * 32 + n_inst * 20 + corners * corners * 2
         for cand in range(base - 512, base + 12000):
             if (sum(1 for k in range(20) if rec_ok(cand + k * 28)) >= 18
                     and anim_ok(cand)):
@@ -94,7 +95,7 @@ def load_tiles(pnd_path):
     if o is None:
         raise ValueError("array tile non trovato")
     tiles = []
-    for i in range(4096):
+    for i in range(side * side):
         u, = struct.unpack_from("<H", d, o)
         v = d[o + 2]
         deltas = struct.unpack_from("<4b", d, o + 3)
@@ -138,12 +139,14 @@ def render(folder, out, px=16):
     cluts, idx = load_tim(tim)
     tiles = load_tiles(pnd)
     H, W = idx.shape
-    img = np.zeros((64 * px, 64 * px, 4), dtype=np.uint8)
+    side = int(round(len(tiles) ** .5))
+    px = min(px, 4096 // side)          # a bigger map at fewer dots a tile: the picture stays a texture a browser takes
+    img = np.zeros((side * px, side * px, 4), dtype=np.uint8)
     for i, t in enumerate(tiles):
         if t is None:
             continue
         u, v, deltas, clut, colors, flags = t
-        r, c = divmod(i, 64)
+        r, c = divmod(i, side)
         cu = (u // 64) * 64
         cv = (v // 64) * 64
         if cu + 64 > W or cv + 64 > H or clut >= len(cluts):

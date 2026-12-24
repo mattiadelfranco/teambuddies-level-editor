@@ -10,6 +10,7 @@ import { b64u8 } from './api.js';
 import { groundUnderPads } from './padoverlay.js';
 import * as CT from './copythings.js';
 import * as SF from './surface.js';
+import { map as MAP } from './size.js';
 
 // the 8 orientations: (du1,dv1)=M*(63,0), (du2,dv2)=M*(0,63) for the 8
 // symmetries of the square; base corner = 0 or 63 so sampling spans the cell
@@ -140,12 +141,24 @@ export function renderCell(cell, clut, orient) {
 // ---- shared ground canvas ----
 export function setGroundImage(img) {
   if (!T.canvas) T.canvas = document.createElement('canvas');
-  T.canvas.width = T.canvas.height = 4096;
+  T.canvas.width = T.canvas.height = MAP.n * tilePx();
   const x = T.canvas.getContext('2d');
-  x.clearRect(0, 0, 4096, 4096);
-  x.drawImage(img, 0, 0, 4096, 4096);
+  x.clearRect(0, 0, T.canvas.width, T.canvas.width);
+  x.drawImage(img, 0, 0, T.canvas.width, T.canvas.width);
 }
 export function groundCanvas() { return T.canvas; }
+
+// the ground canvas' pixels a tile: the atlas' 64, half of it on a bigger map (120 tiles of 64 are too wide a canvas)
+export const tilePx = () => (MAP.n > 64 ? 32 : 64);
+let small = null;
+function blit(ctx, im, x, z) {
+  const px = tilePx();
+  if (px === 64) return ctx.putImageData(im, x * 64, z * 64);
+  if (!small) { small = document.createElement('canvas'); small.width = small.height = 64; }
+  small.getContext('2d').putImageData(im, 0, 0);
+  ctx.clearRect(x * px, z * px, px, px);
+  ctx.drawImage(small, x * px, z * px, px, px);
+}
 
 // render the 28B record at byte offset `off` of `tl` -> ImageData 64x64
 function renderRec(tl, off, own) {
@@ -176,7 +189,7 @@ function renderRec(tl, off, own) {
 // at foreign positions; painting is the tl = ed.tiles, off = i*28 case). own: its cell is one of setOwnCells()
 export function drawRecAt(i, tl, off, own) {
   if (!T.canvas || !T.atlas) return;
-  T.canvas.getContext('2d').putImageData(renderRec(tl, off, own), (i % 64) * 64, (i >> 6) * 64);
+  blit(T.canvas.getContext('2d'), renderRec(tl, off, own), i % MAP.n, i / MAP.n | 0);
   if (T.onPatch) T.onPatch(i);
 }
 
@@ -210,7 +223,7 @@ export function readTile(tx, tz) {           // eyedropper
 
 function idxAt(tx, tz) {
   const x = Math.floor(tx), z = Math.floor(tz);
-  return (x >= 0 && x < 64 && z >= 0 && z < 64) ? z * 64 + x : -1;
+  return (x >= 0 && x < MAP.n && z >= 0 && z < MAP.n) ? z * MAP.n + x : -1;
 }
 
 function writeStamp(i) {
@@ -238,13 +251,13 @@ function copyTile(src, dst) {
 }
 
 // ---- what a click would put on the map, shown under the pointer in both views ----
-const pasteAt = (c, tx, tz) => [Math.max(0, Math.min(64 - c.w, Math.round(tx - c.w / 2))), Math.max(0, Math.min(64 - c.h, Math.round(tz - c.h / 2)))];
+const pasteAt = (c, tx, tz) => [Math.max(0, Math.min(MAP.n - c.w, Math.round(tx - c.w / 2))), Math.max(0, Math.min(MAP.n - c.h, Math.round(tz - c.h / 2)))];
 // how much higher the copy goes than where it was taken from: its lowest places come to the ground there, so that a
 // wall copied onto a wall stands on the same foot
 function lift(c, x0, z0) {
   if (!T.rel) return 0;
   const low = c.hm.reduce((a, b) => Math.min(a, b)), there = [];
-  c.hm.forEach((v, k) => { if (v === low) there.push(store.ed.hm[(z0 + (k / (c.w + 1) | 0)) * 65 + x0 + k % (c.w + 1)]); });
+  c.hm.forEach((v, k) => { if (v === low) there.push(store.ed.hm[(z0 + (k / (c.w + 1) | 0)) * MAP.c + x0 + k % (c.w + 1)]); });
   there.sort((a, b) => a - b);
   return Math.round((there[there.length >> 1] - low) / 4) * 4;
 }
@@ -274,7 +287,7 @@ export function ghost(tx, tz, from, to) {
   let g;
   if (from) {
     const x = Math.floor(Math.min(from[0], to[0])), z = Math.floor(Math.min(from[1], to[1]));
-    g = { x, z, w: Math.min(64, Math.floor(Math.max(from[0], to[0])) + 1) - x, h: Math.min(64, Math.floor(Math.max(from[1], to[1])) + 1) - z };
+    g = { x, z, w: Math.min(MAP.n, Math.floor(Math.max(from[0], to[0])) + 1) - x, h: Math.min(MAP.n, Math.floor(Math.max(from[1], to[1])) + 1) - z };
   } else {
     const s = ['paint', 'shade', 'clone'].includes(T.mode) ? T.size : 1, d = (s - 1) / 2;
     g = { x: Math.floor(tx - d), z: Math.floor(tz - d), w: s, h: s };
@@ -308,7 +321,7 @@ export function paintAt(tx, tz, alt) {
       if (T._stroked) T._stroked.add(i);
       shadeTile(i, alt);
     } else if (T.mode === 'clone' && T.cloneDelta) {
-      const sx = (i % 64) + T.cloneDelta[0], sz = (i >> 6) + T.cloneDelta[1];
+      const sx = (i % MAP.n) + T.cloneDelta[0], sz = (i / MAP.n | 0) + T.cloneDelta[1];
       const si = idxAt(sx + 0.5, sz + 0.5);
       if (si < 0 || si === i) continue;
       copyTile(si, i);
@@ -326,14 +339,14 @@ export function paintAt(tx, tz, alt) {
 
 export function fillRect(tx0, tz0, tx1, tz1) {
   const x0 = Math.max(0, Math.min(Math.floor(tx0), Math.floor(tx1)));
-  const x1 = Math.min(63, Math.max(Math.floor(tx0), Math.floor(tx1)));
+  const x1 = Math.min(MAP.n - 1, Math.max(Math.floor(tx0), Math.floor(tx1)));
   const z0 = Math.max(0, Math.min(Math.floor(tz0), Math.floor(tz1)));
-  const z1 = Math.min(63, Math.max(Math.floor(tz0), Math.floor(tz1)));
+  const z1 = Math.min(MAP.n - 1, Math.max(Math.floor(tz0), Math.floor(tz1)));
   let animHit = false;
   store.beginGesture();
   for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-    writeStamp(z * 64 + x);
-    if (store.lvl.animTiles.includes(z * 64 + x)) animHit = true;
+    writeStamp(z * MAP.n + x);
+    if (store.lvl.animTiles.includes(z * MAP.n + x)) animHit = true;
   }
   store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
   SF.done();
@@ -344,27 +357,27 @@ export function fillRect(tx0, tz0, tx1, tz1) {
 // refresh the whole canvas from the tile array (after reload from disk)
 export function repaintAll() {
   if (!T.atlas || !T.canvas) return;
-  for (let i = 0; i < 4096; i++) patchCanvas(i);
+  for (let i = 0; i < MAP.n * MAP.n; i++) patchCanvas(i);
 }
 
 // ---- region copy/paste (tiles + heights, works across levels) ----
 export function copyRegion(tx0, tz0, tx1, tz1) {
   const x0 = Math.max(0, Math.min(Math.floor(tx0), Math.floor(tx1)));
-  const x1 = Math.min(63, Math.max(Math.floor(tx0), Math.floor(tx1)));
+  const x1 = Math.min(MAP.n - 1, Math.max(Math.floor(tx0), Math.floor(tx1)));
   const z0 = Math.max(0, Math.min(Math.floor(tz0), Math.floor(tz1)));
-  const z1 = Math.min(63, Math.max(Math.floor(tz0), Math.floor(tz1)));
+  const z1 = Math.min(MAP.n - 1, Math.max(Math.floor(tz0), Math.floor(tz1)));
   const w = x1 - x0 + 1, h = z1 - z0 + 1;
   const tl = store.ed.tiles, hm = store.ed.hm;
   const recs = new Uint8Array(w * h * 28), bare = groundUnderPads();   // a pad's picture stays with its pad
   for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) {
-    const i = (z0 + z) * 64 + x0 + x;
+    const i = (z0 + z) * MAP.n + x0 + x;
     recs.set(bare.get(i) || tl.subarray(i * 28, i * 28 + 28), (z * w + x) * 28);
   }
   const kinds = new Uint8Array(w * h * 4);      // what the ground does there, by half-tiles
-  if (store.ed.pth) for (let i = 0; i < kinds.length; i++) kinds[i] = store.ed.pth[(z0 * 2 + (i / (2 * w) | 0)) * 128 + x0 * 2 + i % (2 * w)] & 15;
+  if (store.ed.pth) for (let i = 0; i < kinds.length; i++) kinds[i] = store.ed.pth[(z0 * 2 + (i / (2 * w) | 0)) * MAP.h + x0 * 2 + i % (2 * w)] & 15;
   const ch = new Int16Array((w + 1) * (h + 1));
   for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++)
-    ch[z * (w + 1) + x] = hm[(z0 + z) * 65 + x0 + x];
+    ch[z * (w + 1) + x] = hm[(z0 + z) * MAP.c + x0 + x];
   T.clip = { w, h, recs, hm: ch, kinds, turns: 0, things: CT.take(x0, z0, w, h), from: store.entry };
   T.mode = 'paste';      // what comes next
   store.emit('stamp');
@@ -405,18 +418,18 @@ export function pasteRegion(tx, tz) {
   store.beginGesture();
   let animHit = false;
   for (let z = 0; z < c.h; z++) for (let x = 0; x < c.w; x++) {
-    const di = (z0 + z) * 64 + x0 + x;
+    const di = (z0 + z) * MAP.n + x0 + x;
     tl.set(c.recs.subarray((z * c.w + x) * 28, (z * c.w + x) * 28 + 28), di * 28);
     if (store.lvl.animTiles.includes(di)) animHit = true;
     patchCanvas(di);
   }
   for (let z = 0; z <= c.h; z++) for (let x = 0; x <= c.w; x++) {
     const v = c.hm[z * (c.w + 1) + x] + delta;
-    hm[(z0 + z) * 65 + x0 + x] = Math.max(-32768, Math.min(32767, v));
+    hm[(z0 + z) * MAP.c + x0 + x] = Math.max(-32768, Math.min(32767, v));
   }
   store.apply(s => { s.ed.tilesTouched = true; }, 'tiles');
   store.apply(s => { s.ed.hmTouched = true; }, 'hm');
-  c.kinds.forEach((id, i) => SF.put((z0 * 2 + (i / (2 * c.w) | 0)) * 128 + x0 * 2 + i % (2 * c.w), id));
+  c.kinds.forEach((id, i) => SF.put((z0 * 2 + (i / (2 * c.w) | 0)) * MAP.h + x0 * 2 + i % (2 * c.w), id));
   SF.done();
   const things = thingsNow();
   let n = { put: 0, full: 0 };

@@ -27,6 +27,12 @@ them; a random map follows them to the letter. What the PC port must be able to 
 - 3 × 3 pads need the European disc and a PC port that knows `pad_size`; their tick is off until the player sets it;
 - the crates' own tank, turrets to climb on, launch pads and power-ups work from 0.15.0.
 
+"Map size" is kept beside the ticks (`"size"`: 64, 96 or 120 tiles a side). It is the player's choice, not the AI's: the
+commands write it into every plan, tell the AI how big the map is and how to fill it (more places of the same measures,
+never larger ones: districts of about 30 tiles, a crate zone in each, vehicles and launch pads for the long ways), and
+list the empty stretches of a drawing. A map that is changed keeps its size; a random map is always 64. A map bigger
+than 64 x 64 plays only in a PC port that knows bigger maps (PROTO 34).
+
 ## Where things go
 
 - The API key: `DATA/ai-key.json`, readable by the user alone. It goes to `api.anthropic.com` and nowhere else; the page

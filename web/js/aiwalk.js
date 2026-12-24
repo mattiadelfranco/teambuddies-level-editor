@@ -7,6 +7,7 @@
 // are vanilla AI hints (preferred lanes/POIs) — unknown encoding, so this
 // tool only ever touches bit 16 and leaves them alone.
 import { store } from './store.js';
+import { map as MAP } from './size.js';
 
 export const A = {
   mode: 'block',        // block | free
@@ -22,7 +23,7 @@ export function cells(hx, hz, size = A.size) {
   for (let dz = 0; dz < size; dz++)
     for (let dx = 0; dx < size; dx++) {
       const x = Math.floor(hx - half + dx), z = Math.floor(hz - half + dz);
-      if (x >= 0 && x < 128 && z >= 0 && z < 128) out.push(z * 128 + x);
+      if (x >= 0 && x < MAP.h && z >= 0 && z < MAP.h) out.push(z * MAP.h + x);
     }
   return out;
 }
@@ -47,13 +48,13 @@ export function autoFromSlopes(threshold = 10) {
   const g = store.ed.pth, hm = store.ed.hm;
   if (!g) return 0;
   let n = 0;
-  for (let tz = 0; tz < 64; tz++)
-    for (let tx = 0; tx < 64; tx++) {
-      const h = [hm[tz * 65 + tx], hm[tz * 65 + tx + 1],
-                 hm[(tz + 1) * 65 + tx], hm[(tz + 1) * 65 + tx + 1]];
+  for (let tz = 0; tz < MAP.n; tz++)
+    for (let tx = 0; tx < MAP.n; tx++) {
+      const h = [hm[tz * MAP.c + tx], hm[tz * MAP.c + tx + 1],
+                 hm[(tz + 1) * MAP.c + tx], hm[(tz + 1) * MAP.c + tx + 1]];
       if (Math.max(...h) - Math.min(...h) < threshold) continue;
       for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-        const i = (tz * 2 + dz) * 128 + tx * 2 + dx;
+        const i = (tz * 2 + dz) * MAP.h + tx * 2 + dx;
         if (!(g[i] & BLOCKED)) { g[i] |= BLOCKED; n++; }
       }
     }

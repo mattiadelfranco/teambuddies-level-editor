@@ -22,6 +22,7 @@ import { PA, setRect } from './playarea.js';
 import { openFor } from './ctxmenu.js';
 import { spots } from './spots.js';
 import { wheel } from './view2d.js';
+import { map } from './size.js';
 
 const E3 = {
   cv: null, gl: null, pr: null, loc: null,
@@ -37,7 +38,7 @@ function saveCam() { try { localStorage.tbCam = JSON.stringify({ yaw: E3.cam.yaw
 
 // ---- moving the view: the disc, the buttons, the mouse (input) and the keys (main.js) all end here ----
 const within = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const limits = c => { c.pitch = within(c.pitch, 0.2, 1.5); c.dist = within(c.dist, 6, 140); c.tx = within(c.tx, 0, 64); c.tz = within(c.tz, 0, 64); };
+const limits = c => { c.pitch = within(c.pitch, 0.2, 1.5); c.dist = within(c.dist, 6, 140 * map.n / 64); c.tx = within(c.tx, 0, map.n); c.tz = within(c.tz, 0, map.n); };
 function go(fn) { E3.goal = E3.goal || { ...E3.cam }; fn(E3.goal); limits(E3.goal); }
 function move(fn) { E3.goal = null; fn(E3.cam); limits(E3.cam); saveCam(); }
 function travel(now) {
@@ -53,7 +54,7 @@ export const turnBy = a => go(g => { g.yaw += a; });
 export const zoomBy = f => go(g => { g.dist *= f; });
 export const whole = () => go(g => {
   const a = E3.cv.clientWidth / Math.max(1, E3.cv.clientHeight);
-  Object.assign(g, { yaw: Math.PI + Math.round((g.yaw - Math.PI) / (2 * Math.PI)) * 2 * Math.PI, pitch: 0.95, dist: Math.max(84, 108 / a), tx: 32, tz: 29 });
+  Object.assign(g, { yaw: Math.PI + Math.round((g.yaw - Math.PI) / (2 * Math.PI)) * 2 * Math.PI, pitch: 0.95, dist: Math.max(84, 108 / a) * map.n / 64, tx: map.n / 2, tz: 29 * map.n / 64 });
 });
 // turned and tilted by a drag of dx, dy pixels: the map follows the pointer
 export const orbit = (dx, dy) => move(c => { c.yaw += dx * 0.008; c.pitch += dy * 0.006; });
@@ -77,7 +78,7 @@ export function init3d(canvas) {
   const mm = document.getElementById('minimap');
   if (mm) mm.onclick = e => {
     const r = mm.getBoundingClientRect();
-    go(g => { g.tx = (e.clientX - r.left) / r.width * 64; g.tz = (1 - (e.clientY - r.top) / r.height) * 64; });   // z up (drawMinimap)
+    go(g => { g.tx = (e.clientX - r.left) / r.width * map.n; g.tz = (1 - (e.clientY - r.top) / r.height) * map.n; });   // z up (drawMinimap)
     mmLast = 0;
   };
   const gl = canvas.getContext('webgl', { antialias: true });
@@ -182,6 +183,10 @@ function tex(img) {
 export function load() {
   if (!store.lvl || E3.entry === store.entry) return;
   E3.entry = store.entry;
+  if (E3.side !== map.n) {            // a map of another size: the camera back to where all of it shows
+    if (E3.side || map.n !== 64) Object.assign(E3.cam, { dist: 84 * map.n / 64, tx: map.n / 2, tz: 29 * map.n / 64 });
+    E3.side = map.n;
+  }
   E3.models = null; E3.texs = {}; E3.ground = null; E3.groundImg = null;
   buildTerrain();
   const entry = store.entry;
@@ -274,10 +279,10 @@ export function composeGround() {
     let mn = 32767, mx = -32768;
     for (const q of hm) { if (q < mn) mn = q; if (q > mx) mx = q; }
     const stops = [[30, 60, 38], [64, 120, 66], [150, 140, 80], [190, 180, 160], [235, 235, 235]];
-    const cell = 2048 / 64;
+    const cell = 2048 / map.n;
     x.globalAlpha = v.ground ? 0.65 : 1;
-    for (let r = 0; r < 64; r++) for (let cc = 0; cc < 64; cc++) {
-      const q = (hm[r * 65 + cc] + hm[r * 65 + cc + 1] + hm[(r + 1) * 65 + cc] + hm[(r + 1) * 65 + cc + 1]) / 4;
+    for (let r = 0; r < map.n; r++) for (let cc = 0; cc < map.n; cc++) {
+      const q = (hm[r * (map.n + 1) + cc] + hm[r * (map.n + 1) + cc + 1] + hm[(r + 1) * (map.n + 1) + cc] + hm[(r + 1) * (map.n + 1) + cc + 1]) / 4;
       const t = (q - mn) / Math.max(1, mx - mn), s = t * 4 | 0, f = t * 4 - s;
       const a = stops[Math.min(3, s)], b = stops[Math.min(4, s + 1)];
       x.fillStyle = `rgb(${a.map((w, k) => Math.round(w + (b[k] - w) * f)).join(',')})`;
@@ -286,9 +291,9 @@ export function composeGround() {
     x.globalAlpha = 1;
   }
   if (v.pth && (store.ed.pth || store.lvl.pth)) {
-    const g = store.ed.pth || b64u8(store.lvl.pth), cell = 2048 / 128;
-    for (let r = 0; r < 128; r++) for (let cc = 0; cc < 128; cc++) {
-      const q = g[r * 128 + cc];
+    const g = store.ed.pth || b64u8(store.lvl.pth), cell = 2048 / (2 * map.n);
+    for (let r = 0; r < 2 * map.n; r++) for (let cc = 0; cc < 2 * map.n; cc++) {
+      const q = g[r * 2 * map.n + cc];
       if (!q) continue;
       x.fillStyle = q & 16 ? 'rgba(255,70,70,.55)' : 'rgba(255,210,60,.5)';
       x.fillRect(cc * cell, r * cell, cell, cell);
@@ -302,21 +307,22 @@ export function composeGround() {
 function buildTerrain() {
   const gl = E3.gl, hm = store.hm;
   if (!gl || !hm) return;
-  const H = (i, j) => hm[Math.max(0, Math.min(64, j)) * 65 + Math.max(0, Math.min(64, i))] / 8;
-  const P = new Float32Array(65 * 65 * 8);
-  for (let j = 0; j <= 64; j++) for (let i = 0; i <= 64; i++) {
-    const o = (j * 65 + i) * 8;
+  const N = map.n, V = N + 1;
+  const H = (i, j) => hm[Math.max(0, Math.min(N, j)) * V + Math.max(0, Math.min(N, i))] / 8;
+  const P = new Float32Array(V * V * 8);
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+    const o = (j * V + i) * 8;
     P[o] = i; P[o + 1] = H(i, j); P[o + 2] = j;
     // engine-style vertex normals (MAP_VNORMS) for gouraud shading
     const dx = (H(i + 1, j) - H(i - 1, j)) / 2, dz = (H(i, j + 1) - H(i, j - 1)) / 2;
     const il = 1 / Math.hypot(dx, 1, dz);
     P[o + 3] = -dx * il; P[o + 4] = il; P[o + 5] = -dz * il;
-    P[o + 6] = i / 64; P[o + 7] = j / 64;
+    P[o + 6] = i / N; P[o + 7] = j / N;
   }
-  const I = new Uint16Array(64 * 64 * 6);
+  const I = new Uint16Array(N * N * 6);
   let k = 0;
-  for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
-    const a = j * 65 + i, b = a + 1, c = a + 65, d = a + 66;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const a = j * V + i, b = a + 1, c = a + V, d = a + V + 1;
     I[k++] = a; I[k++] = b; I[k++] = c; I[k++] = b; I[k++] = d; I[k++] = c;
   }
   if (E3.terr) { gl.deleteBuffer(E3.terr.vbo); gl.deleteBuffer(E3.terr.ibo); }
@@ -391,8 +397,8 @@ function groundHit(mx, my, w, h, planeY) {
       const far = (bx * qx + by * qy + bz * qz) / det;
       if (far > 0 && far < t) t = far;
     };
-    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {      // the same two triangles as buildTerrain
-      const k = j * 65 + i, y0 = hm[k] / 8, y1 = hm[k + 1] / 8, y2 = hm[k + 65] / 8, y3 = hm[k + 66] / 8;
+    for (let j = 0; j < map.n; j++) for (let i = 0; i < map.n; i++) {      // the same two triangles as buildTerrain
+      const k = j * (map.n + 1) + i, y0 = hm[k] / 8, y1 = hm[k + 1] / 8, y2 = hm[k + map.n + 1] / 8, y3 = hm[k + map.n + 2] / 8;
       cut(i, y0, j, 1, y1 - y0, 0, 0, y2 - y0, 1);
       cut(i + 1, y3, j + 1, -1, y2 - y3, 0, 0, y1 - y3, -1);
       if (y0 < low) low = y0;
@@ -596,7 +602,7 @@ function render() {
   if (PA.rect) {    // the part of the map to keep: the rest darkened
     const [x0, z0, x1, z1] = PA.rect, dark = [0, 0, 0, 0.6];
     gl.depthMask(false);
-    for (const q of [[0, 0, 64, z0], [0, z1, 64, 64], [0, z0, x0, z1], [x1, z0, 64, z1]]) if (q[2] > q[0] && q[3] > q[1]) drapedQuadRect(...q, dark, 64);
+    for (const q of [[0, 0, map.n, z0], [0, z1, map.n, map.n], [0, z0, x0, z1], [x1, z0, map.n, z1]]) if (q[2] > q[0] && q[3] > q[1]) drapedQuadRect(...q, dark, map.n);
     gl.depthMask(true);
   }
   if (store.tool === 'ai' && E3.brushPos) {
@@ -743,7 +749,7 @@ function drawMinimap() {
   const now = performance.now();
   if (now - mmLast < 150) return;
   mmLast = now;
-  const x = mm.getContext('2d'), s = 160 / 64;
+  const x = mm.getContext('2d'), s = 160 / map.n;
   const gc = TL.groundCanvas();
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.clearRect(0, 0, 160, 160);
@@ -832,7 +838,7 @@ function input() {
   let d = null;      // the button held: {what, x, y: the last place, x0, y0: the first, moved}
   const local = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const hit = (p, y) => { const g = groundHit(p[0], p[1], c.clientWidth, c.clientHeight, y); return g && isFinite(g[0]) && isFinite(g[1]) ? g : null; };
-  const inMap = g => g && [within(g[0], 0, 64), within(g[1], 0, 64)];
+  const inMap = g => g && [within(g[0], 0, map.n), within(g[1], 0, map.n)];
 
   c.addEventListener('contextmenu', e => e.preventDefault());
   c.addEventListener('mousedown', e => {

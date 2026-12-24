@@ -3,6 +3,7 @@
 import { store } from './store.js';
 import * as It from './items.js';
 import * as CAT from './catalog.js';
+import { map } from './size.js';
 
 const $ = id => document.getElementById(id);
 
@@ -56,7 +57,7 @@ export function wire() {
 // dot(x, z, colour), in canvas world units (512)
 export function lines(line, dot) {
   const v = store.view, on = s => (v.spot !== null ? v.spot === s : v.sections.has(s));
-  const t2w = raw => (32 + (raw >= 32768 ? raw - 65536 : raw) / 512) * 8;
+  const t2w = raw => (map.n / 2 + (raw >= 32768 ? raw - 65536 : raw) / 512) * 8;
   const way = (r, col) => r.pts.forEach((p, j) => {
     const last = j === r.pts.length - 1;
     if (r.pts.length < 2 || last && r.pts.length < 3) return;

@@ -4,10 +4,11 @@ from .design import IDEAS
 from .extras import POWERS, TURRETS
 from .kit import WORLDS
 from .objectives import GOALS
+from . import size as SZ
 
 KINDS = ("hill", "plateau", "hollow", "patch", "water")
 SHAPES = ("round", "square", "blob", "ring", "way", "polygon", "outline")
-KNOWN = {"name", "goal", "world", "textures", "teams", "symmetry", "seed", "idea", "ground", "rim", "regions", "landmark",
+KNOWN = {"name", "size", "goal", "world", "textures", "teams", "symmetry", "seed", "idea", "ground", "rim", "regions", "landmark",
          "bases", "crates", "points", "about", "pieces", "objects", "furniture", "flowers", "props",
          "turrets", "vehicles", "jumps", "powerups", "items", "pads"}
 
@@ -22,7 +23,7 @@ def _place(p, what, more=0):
     if not isinstance(p, (list, tuple)) or len(p) != 2 + more:
         raise ValueError(f"plan: {what} must be [x, z{', radius' * more}], not {p!r}")
     for v in p:
-        _number(v, 0, 64, what)
+        _number(v, 0, SZ.N, what)
 
 
 def _places(plan, key, least=0):
@@ -114,6 +115,9 @@ def check(plan):
     plan = {"goal": "deathmatch", "teams": 4, "symmetry": 2, "seed": 0, **plan}
     if plan.get("world") not in [w.name for w in WORLDS]:
         raise ValueError(f"plan: world must be one of {', '.join(w.name for w in WORLDS)}")
+    if plan.get("size", 64) not in SZ.SIZES:
+        raise ValueError(f"plan: size, the map's side in tiles, is one of {', '.join(map(str, SZ.SIZES))} (the game's maps are 64)")
+    SZ.set(plan.get("size", 64))            # the places below are checked against it
     if plan["goal"] not in GOALS:
         raise ValueError(f"plan: goal must be one of {', '.join(GOALS)}")
     if plan["teams"] not in (2, 3, 4):

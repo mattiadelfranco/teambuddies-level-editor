@@ -1,7 +1,14 @@
 """Outlines on the 65 x 65 grid corners, in the game's manner: straight sides, corners cut at 45 degrees."""
 import numpy as np
+from . import size as SZ
 
-Z, X = np.mgrid[:65, :65]
+Z, X = np.mgrid[:SZ.N + 1, :SZ.N + 1]
+
+
+def regrid():
+    """the corners of a map of the size set (size.set)"""
+    global Z, X
+    Z, X = np.mgrid[:SZ.N + 1, :SZ.N + 1]
 
 
 def octagon(x, z, rx, rz=None):
@@ -13,7 +20,7 @@ def octagon(x, z, rx, rz=None):
 
 def line(points, width):
     """a way along the points, its bends at 45 or 90 degrees"""
-    out = np.zeros((65, 65), bool)
+    out = np.zeros((SZ.N + 1, SZ.N + 1), bool)
     for (x0, z0), (x1, z1) in zip(points, points[1:]):
         dx, dz = x1 - x0, z1 - z0
         d = min(abs(dx), abs(dz))                       # the slanted part first, then the straight one
@@ -27,7 +34,7 @@ def line(points, width):
 
 def blob(x, z, w, h, rng):
     """an uneven patch about w x h: octagons side by side, as the game's woods and hills are"""
-    out = np.zeros((65, 65), bool)
+    out = np.zeros((SZ.N + 1, SZ.N + 1), bool)
     r = max(1.6, min(w, h) / 3.2)
     for _ in range(int(3 + w * h / (r * r * 5))):
         a, q = rng.uniform(0, 2 * np.pi), rng.uniform(0, 1) ** .5
@@ -42,7 +49,7 @@ def smooth(mask):
         p = np.pad(m, 1, mode="edge")
         plus = p[1:-1, 1:-1] | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
         p = np.pad(plus, 1, mode="edge")
-        return np.logical_or.reduce([p[a:a + 65, b:b + 65] for a in range(3) for b in range(3)])
+        return np.logical_or.reduce([p[a:a + SZ.N + 1, b:b + SZ.N + 1] for a in range(3) for b in range(3)])
 
     def opened(m):
         return spread(~spread(~m))
@@ -51,7 +58,7 @@ def smooth(mask):
 
 def polygon(points):
     """the grid corners inside an outline, its border too"""
-    out = np.zeros((65, 65), bool)
+    out = np.zeros((SZ.N + 1, SZ.N + 1), bool)
     for (x0, z0), (x1, z1) in zip(points, points[1:] + points[:1]):
         if z0 != z1:
             out ^= ((z0 > Z) != (z1 > Z)) & (X < (x1 - x0) * (Z - z0) / (z1 - z0) + x0)
@@ -62,10 +69,10 @@ def polygon(points):
 
 def rim(depth, rng, gaps=()):
     """the hills around the map: a scalloped border depth tiles wide on average, open at the gaps [(x, z, radius)]"""
-    out = np.zeros((65, 65), bool)
+    out = np.zeros((SZ.N + 1, SZ.N + 1), bool)
     d = depth
     for side in range(4):
-        for t in np.arange(0, 65, 4):
+        for t in np.arange(0, SZ.N + 1, 4):
             d = np.clip(d + rng.uniform(-3, 3), depth * .35, depth * 2)
             m = octagon(round(t + rng.uniform(-1, 1)), 0, 3.4, max(d, 1.6))
             out |= np.rot90(m, side)
@@ -85,7 +92,7 @@ def around(mask, folds):
 def turn_place(x, z, k, folds):
     """the k-th copy of a place in tiles, turned clockwise"""
     for _ in range(k * 4 // folds):
-        x, z = 64 - z, x
+        x, z = SZ.N - z, x
     return x, z
 
 

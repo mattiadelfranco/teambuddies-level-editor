@@ -3,6 +3,7 @@
 //
 // A zone's row: [init0, init1, start0, start1, end0, end1, rate0, rate1, max0, max1], stream 0 the red crates, 1 the
 // blue (mega) ones, times in game ticks. No store here (card.js gives the row and takes the new one), so node can test it.
+import { map as MAP } from './size.js';
 
 export const TICKS = 25;                                              // a second, European disc
 export const GAME_DEFAULT = [0, 0, 0, 0, -1, -1, 60, 60, 5, 5];       // what the game does with a zone that has no row
@@ -46,7 +47,7 @@ export function scriptEffects(zones, rules) {
     for (const [x, z] of r.zones || []) {
       let best = -1, dist = Infinity;
       zones.forEach((c, i) => {
-        const d = (c[0] - x / 2) ** 2 + (c[1] - (127 - z) / 2) ** 2;
+        const d = (c[0] - x / 2) ** 2 + (c[1] - (MAP.h - 1 - z) / 2) ** 2;
         if (d < dist && !taken.has(i)) { best = i; dist = d; }
       });
       if (best < 0) continue;
