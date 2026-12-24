@@ -19,11 +19,11 @@ onmessage = async ({ data: d }) => {
   give(d.atlas.idx, i => give(d.atlas.rgb, c => e.tb_atlas(i, d.atlas.w, d.atlas.h, c, d.atlas.rgb.length / 48)));
   give(d.trees, p => e.tb_trees(p, d.trees.length / 3));
   give(d.hm, h => give(d.tiles, t => e.tb_map(h, t)));
-  e.tb_layers();
+  const plain = !!e.tb_layers(); // a virtual map
   for (const k of d.blocks) {
     const x = (k & 7) * 8, z = (k >> 3) * 8;
     e.tb_paint(x, z, x + 8, z + 8);
     send(k, d.n);
   }
-  postMessage({ done: d.n });
+  postMessage({ done: d.n, plain });
 };

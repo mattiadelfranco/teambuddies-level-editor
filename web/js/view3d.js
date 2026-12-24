@@ -24,6 +24,7 @@ import { spots } from './spots.js';
 import { wheel } from './view2d.js';
 import { map } from './size.js';
 import * as HDG from './hdground.js';
+import * as HDM from './hdmodels.js';
 
 const E3 = {
   cv: null, gl: null, pr: null, loc: null,
@@ -82,7 +83,7 @@ export function init3d(canvas) {
     go(g => { g.tx = (e.clientX - r.left) / r.width * map.n; g.tz = (1 - (e.clientY - r.top) / r.height) * map.n; });   // z up (drawMinimap)
     mmLast = 0;
   };
-  const gl = canvas.getContext('webgl', { antialias: true });
+  const gl = canvas.getContext('webgl', { antialias: true, stencil: true });
   E3.gl = gl;
   if (!gl) return;
   const vs = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aU;
@@ -121,6 +122,7 @@ export function init3d(canvas) {
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   E3.gizmo = { box: mesh(boxGeo()), cone: mesh(coneGeo(10)), cyl: mesh(cylGeo(10)) };
   HDG.setup(gl);
+  E3.things = new HDM.Painter(gl);
   HDG.HD.onChange = () => { E3.cover = true; };
   gl.useProgram(pr);
   input();
@@ -454,6 +456,24 @@ function drapedQuad(cx, cz, half, col) {
 
 const rgba = (hex, a) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).concat(a);
 
+// a thing in its HD look, drawn with the others at the end of its round (flushThings); false: the original has to show
+const things = [];
+function thingHd(entry, name, x, y, z, yaw, tint) {
+  const m = HDM.on() && HDM.model(String(entry), name).mesh;
+  if (!m || !m.how) return false;
+  things.push({ mesh: m, x, y, z, yaw, tint });
+  return true;
+}
+function flushThings() {
+  if (!things.length) return;
+  const gl = E3.gl, L = E3.loc, w = E3.cv.width, h = E3.cv.height;
+  E3.things.draw(things.splice(0), { vp: E3.vp, eye: E3.eye, right: E3.right, up: E3.up, scale: 1 / E3.tanF, w, h, line: h / 400, wide: 0.03 });
+  gl.useProgram(E3.pr);
+  for (const a of [L.aP, L.aN, L.aU]) gl.enableVertexAttribArray(a);
+}
+// the level a model comes from: this one, or the one it was taken from since the last save
+const homeOf = name => { const a = (store.ed.addModels || []).find(q => q.name.toUpperCase() === name); return a ? a.from : store.entry; };
+
 function items3() {
   // shown() in canvas world (8/tile) -> tile units for the 3D scene
   return shown(true).map(it => ({ ...it, tx: it.x / 8, tz: it.z / 8 }));
@@ -520,6 +540,7 @@ function render() {
       const ms = E3.models && E3.models[name];
       const y = (it.alt || 0) / 8;
       const yaw = instYaw(it.rot);
+      if (thingHd(homeOf(name), name, it.tx, y, it.tz, yaw, P.isLit(it) ? [1.7, 1.5, 0.9, 1] : null)) continue;
       if (ms) for (const b of ms)
         drawMesh(b, it.tx, y, it.tz, yaw, P.isLit(it) ? [b.col[0] * 1.7, b.col[1] * 1.5, b.col[2] * 0.9, 1] : b.col, b.tex ? E3.texs[b.tex] : null, true);
       else drawMesh(E3.gizmo.box, it.tx, y, it.tz, yaw, [0.55, 0.55, 0.6, 1], null, true);
@@ -563,9 +584,9 @@ function render() {
       const y = heightAt(it.tx, it.tz);
       const type = store.ed.s6 ? store.ed.s6.records[it.i][0] : -1;
       const dat = store.cat.s6Models && store.cat.s6Models[type];
-      const gm = dat ? globalMesh(dat) : null;
-      if (gm) {
-        for (const b of gm)
+      const hd = dat && thingHd(dat, '', it.tx, y, it.tz, 0), gm = dat && !hd ? globalMesh(dat) : null;
+      if (hd || gm) {
+        for (const b of gm || [])
           drawMesh(b, it.tx, y, it.tz, 0, b.col, b.tex ? GLB.texs.get(b.tex) : null, true);
         if (isSel) drawMesh(E3.gizmo.cone, it.tx, y + 1.2, it.tz, 0, [0.98, 0.79, 0.14, 0.9], null, true);
       } else {
@@ -576,9 +597,9 @@ function render() {
       const yaw = (((it.rot & 4095) + 2048) & 4095) / 4096 * 6.2832;
       const y = heightAt(it.tx, it.tz);
       const dat = store.ed.extra && recordModel(store.ed.extra[it.i]);
-      const gm = dat ? globalMesh(dat) : null;
-      if (gm) {
-        for (const b of gm)
+      const hd = dat && thingHd(dat, '', it.tx, y, it.tz, yaw), gm = dat && !hd ? globalMesh(dat) : null;
+      if (hd || gm) {
+        for (const b of gm || [])
           drawMesh(b, it.tx, y, it.tz, yaw, b.col, b.tex ? GLB.texs.get(b.tex) : null, true);
         if (isSel) drawMesh(E3.gizmo.cyl, it.tx, y, it.tz, 0, [0, 0.82, 0.83, 0.3], null, false);
       } else {
@@ -590,6 +611,7 @@ function render() {
         rgba(it.col, isSel ? 1 : 0.85), null, true);
     }
   }
+  flushThings();
   // routes, outlines and the lists the editor only shows
   gl.depthMask(false);
   lines((x0, z0, x1, z1, col, alpha) => drapedLine(x0 / 8, z0 / 8, x1 / 8, z1 / 8, rgba(col, alpha)),
@@ -694,11 +716,13 @@ function drawPieces(list, ax, az, groundAt) {
       drapedQuadRect(x - g.square, z - g.square, x + g.square, z + g.square, rgba(g.col, 0.55));
       continue;
     }
-    const ms = g.dat ? globalMesh(g.dat) : E3.models && E3.models[g.model.toUpperCase()];
-    const yaw = g.yaw !== undefined ? g.yaw : g.rot === undefined ? g.dat ? Math.PI : 0 : instYaw(g.rot);
+    const yaw = g.yaw !== undefined ? g.yaw : g.rot === undefined ? g.dat ? Math.PI : 0 : instYaw(g.rot), name = (g.model || '').toUpperCase();
+    const hd = thingHd(g.dat || g.from || homeOf(name), g.dat ? '' : name, x, y, z, yaw, [1, 1, 1, 0.6]);
+    const ms = hd ? null : g.dat ? globalMesh(g.dat) : E3.models && E3.models[name];
     if (ms) for (const b of ms) drawMesh(b, x, y, z, yaw, [b.col[0], b.col[1], b.col[2], 0.6], b.tex ? (g.dat ? GLB.texs.get(b.tex) : E3.texs[b.tex]) : null, true);
     drapedRing(x, z, 0.9, [0.93, 0.76, 0.28, 0.95], 0.1);
   }
+  flushThings();
 }
 
 // the disc that turns the view shows how the map is turned and tilted now

@@ -20,6 +20,7 @@ import { openFor } from './ctxmenu.js';
 import { lines } from './mappanel.js';
 import { spots } from './spots.js';
 import { map as MAP } from './size.js';
+import * as HDM from './hdmodels.js';
 
 // the world is 8 units a tile: MAP.w across (512 on one of the game's maps)
 
@@ -236,7 +237,7 @@ function drawSections() {   // routes, outlines and the lists the editor only sh
 // an object as its picture, upright however the map is turned; false while there is none (a dot stands for it then)
 const pics = new Map();
 function picture(it, on) {
-  const key = store.entry + it.raw;
+  const key = store.entry + it.raw + HDM.look();
   if (!pics.has(key)) {
     pics.set(key, null);
     catalogPicture('in', it.i).then(u => {

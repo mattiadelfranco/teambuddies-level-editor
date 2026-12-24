@@ -1,10 +1,21 @@
-# The HD ground (BETA)
+# The HD look (BETA)
 
-`web/js/hd.wasm` is the game's own HD ground painter (`runtime/hd_land.cpp` of team-buddies-online, unchanged), so that a
-map looks in the editor as it does in the game. It is program code only: the pictures are painted in the browser from the
-player's own disc. The same file runs on Windows, macOS and Linux.
+A map made for HD looks in the editor as it does in the game, because the game's own code draws it. Three files in `web/js/`:
 
-- Built from team-buddies-online, branch `hd-tutto`, commit `6db640169b57a4f64c231ea3299b7368f68616fd`.
-- To build it again: `sh tools/hd/build.sh <the game's repository>`, then change the commit above.
-- `painter.cpp` is what the page calls (`web/js/hdwork.js`), `shim/thread` stands in for the threads the browser build has
-  not got. `web/js/hdground.js` says how the pictures are used.
+- `hd.wasm`, the ground: `runtime/hd_land.cpp` of team-buddies-online.
+- `hdmodels.wasm`, the things and the pads: `runtime/hd_model.cpp`, `hd_buddy.cpp` and `hd_sheets.h`.
+- `hd_arms.dat`, a copy of the game repository's `hd/hd_arms.dat`: our own drawings of bases, turrets, weapons and barrels, and by
+  which of the game's models each is known (a number made from it, nothing of the model itself).
+
+They hold nothing from the game's disc: the pictures and the shapes are made in the browser from the player's own. The same files
+run on Windows, macOS and Linux.
+
+- Built from team-buddies-online, `main`, commit `24d0071`. The game's files are taken unchanged.
+- To build them again: `sh tools/hd/build.sh <the game's repository>`, then change the commit above.
+- `painter.cpp` is what the page calls for the ground (`web/js/hdwork.js`; `web/js/hdground.js` says how the pictures are used).
+- `models.cpp`, `sheets.cpp` and `buddies.cpp` are what it calls for things and pads (`web/js/hdmodelwork.js`,
+  `web/js/hdmodels.js`): a model of the disc goes in, triangles and pictures come out.
+- `shim/thread` stands in for the threads the browser build has not got.
+
+What the game does not redraw keeps its original look here too: animals, some of the special units, the stealth bomber, the
+training target, the plaque, and the pads of 3 x 3 crates.
