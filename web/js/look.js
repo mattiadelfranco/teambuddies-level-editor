@@ -8,7 +8,7 @@ import { HD, update } from './hdground.js';
 const $ = id => document.getElementById(id);
 const KINDS = [
   { id: 'sd', name: 'Original', text: 'The pictures of the PlayStation game.' },
-  { id: 'hd', name: 'HD', beta: true, text: 'The ground redrawn. A tile that has no HD picture yet keeps its original one.' },
+  { id: 'hd', name: 'HD', beta: true, text: 'The ground, the pads and the things on the map redrawn. What the game has no HD drawing of yet, animals for one, keeps its original one.' },
 ];
 let now = 'sd', isNew = false, entry = '';
 
@@ -55,7 +55,7 @@ export function wire() {
   HD.tell = (text, bad) => {
     $('hd-wait').textContent = text;
     $('hd-wait').hidden = !text;
-    if (bad) store.say('⚠ The HD ground can’t be drawn here. The map shows its original pictures; nothing of it has changed.');
+    if (bad) store.say('⚠ The HD look can’t be drawn here. The map shows its original pictures; nothing of it has changed.');
   };
   store.onChange(what => { if (what === 'level') load(); });
 }

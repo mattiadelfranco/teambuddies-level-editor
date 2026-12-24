@@ -3,17 +3,19 @@
 // paints the game's level this map is made from, once: from that comes the library, one HD picture for every tile, taken
 // from the place that shows it best. A square of the map shows its tile's picture, turned as the tile is; on a map that is
 // still mostly that level, a square left as the game has it shows its own part of the painting. A tile the painter
-// can't draw so that it is known again keeps its original picture, on the map and in the palette alike.
+// can't draw so that it is known again keeps its original picture, on the map and in the palette alike. A pad's tile is a
+// picture of its own (hdmodels.js), laid with its shadow on whatever ground is there.
 import { store } from './store.js';
 import { b64u8 } from './api.js';
 import * as TL from './tiles.js';
 import { map } from './size.js';
+import { pads } from './hdmodels.js';
 
 const BIG = 2048, SHELF = 2048, CELL = 128, SLOTS = 256, THUMB = 8; // what is painted at a time; the library: 16 x 16 pictures of 128
-const BASE = 1, TILE = 2, PLAIN = 3, BARE = 5; // what a square shows: its part of the painting, the library's picture, the original one, nothing of its own
-// on: this map is an HD one; ready: its pictures are there; has: the squares drawn here (the others are the ground's own);
+const BASE = 1, TILE = 2, PLAIN = 3, PAD = 4, BARE = 5; // what a square shows: its part of the painting, the library's picture, the original one, a pad on the ground there, nothing of its own
+// on: this map is an HD one; ready: its pictures are there; plain: a virtual one, whose colours stay as they are; has: the squares drawn here (the others are the ground's own);
 // onReady, onChange: told when the pictures come or go, and when squares changed; tell: what to say meanwhile
-export const HD = { on: false, ready: false, has: new Uint8Array(4096), use: new Uint8Array(4096), slots: new Map(), onReady: null, onChange: null, tell: null };
+export const HD = { on: false, ready: false, plain: false, has: new Uint8Array(4096), use: new Uint8Array(4096), slots: new Map(), onReady: null, onChange: null, tell: null };
 let gl = null, P = null, fb = null, quad = null, big = null, small = null, shelf = null, one = null, half = null, part = null, bare = null;
 let team = null, wasm = null, base = null, side = 1024, blocks = [], canvas = null;
 const kept = new Map(); // the painting under the squares that show something else
@@ -32,6 +34,7 @@ export function setup(g) {
   const pic = 'precision mediump float;varying vec2 vT;uniform sampler2D uT;void main(){gl_FragColor=vec4(texture2D(uT,vT).rgb,1.0);}';
   P = {
     bake: program('attribute vec3 aP;attribute vec4 aC;uniform vec2 uO;varying vec3 vC;void main(){vC=aC.rgb;gl_Position=vec4((aP.xz-uO)/4.0-1.0,0.0,1.0);}', 'precision mediump float;varying vec3 vC;void main(){gl_FragColor=vec4(vC,1.0);}'),
+    lay: program('attribute vec3 aP;attribute vec4 aC;varying vec2 vT;void main(){vT=aC.xy;gl_Position=vec4(aP.xy*2.0-1.0,0.0,1.0);}', 'precision mediump float;varying vec2 vT;uniform sampler2D uT;void main(){gl_FragColor=texture2D(uT,vT);}'),
     put: program('attribute vec3 aP;attribute vec4 aC;varying vec2 vT;void main(){vT=aC.xy;gl_Position=vec4(aP.xy*2.0-1.0,0.0,1.0);}', pic),
     show: program('attribute vec3 aP;uniform mat4 uVP;uniform vec2 uO;varying vec2 vT;void main(){vT=(aP.xz-uO)/8.0;gl_Position=uVP*vec4(aP,1.0);}', pic),
   };
@@ -67,8 +70,8 @@ function offscreen(work) { // the 3D view's own state is put back after it
 const into = (t, x, y, n) => { gl.bindTexture(gl.TEXTURE_2D, null); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.viewport(x, y, n, n); };
 const read = (n, out) => { gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, out); return out; };
 const WHOLE = [[0, 0], [1, 0], [0, 1], [1, 1]];
-function put(from, uv) { // fills what into() named; uv: where each of its corners is in `from` (bit 0 right, bit 1 further down the map)
-  gl.useProgram(P.put.p); gl.uniform1i(P.put.at('uT'), 0);
+function put(from, uv, by = P.put) { // fills what into() named; uv: where each of its corners is in `from` (bit 0 right, bit 1 further down the map)
+  gl.useProgram(by.p); gl.uniform1i(by.at('uT'), 0);
   gl.bindTexture(gl.TEXTURE_2D, from);
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(WHOLE.flatMap(([a, b], k) => [a, b, 0, ...uv[k]])), gl.STREAM_DRAW);
@@ -108,6 +111,7 @@ function worker(answer) {
 function got({ data: d }) {
   if ((d.n !== undefined ? d.n : d.done) !== round) return; // of a level left meanwhile
   if (d.done !== undefined) {
+    HD.plain = d.plain;
     if (!--busy) library();
     return;
   }
@@ -170,6 +174,12 @@ export const good = s => {
   if (was > 10 && is > 8 && far < 112 && alike > (hues ? 0.5 : 0.25)) return true;
   return !hues && (s.single === 2 || (was < 10 || is > was * 0.28) && d < (s.single ? 32 : Math.max(18, was * 1.1)));
 };
+// told by eye to be the same thing though they measure otherwise: a number made from each original picture
+const ALIKE = new Set([
+  0xa53e1275, 0x4bf8f215, 0xea536295, 0xf686cc4d, 0xff28f90d, 0xc4c1f6f5, 0xb8f8b555, 0xeeb3a705, 0xf95f175d, 0xb0320efd, 0x4a71528d, 0x44b5050d,
+  0xbe08440d, 0x4c285685, 0xdc0ee5fd, 0x15ed0d05, 0x3294f335, 0x5177e0e5, 0xb93c7a45, 0x3420a66d, 0xf5662e35, 0xf34bc255, 0x6a104845, 0x7734edbd,
+  0x825e622d, 0xb4f2e445, 0xd41d4de5, 0xf87017c5, 0x576539a5, 0x19c55a95, 0x20982d35, 0x752272a5, 0xac9ef32d, 0xe13130cd, 0x5ed3e9b5,
+]);
 const slot = (t, o) => { const s = HD.slots.get(tileOf(t, o)); return s && s.good ? s : null; };
 function add(rec) { // a tile's place in the library; none when it is full
   const k = tileOf(rec, 0);
@@ -234,10 +244,16 @@ function sheets(flat) {
     w.postMessage({ n, atlas: base.atlas, hm: new Int16Array(4225), tiles, trees: new Float32Array(0), blocks: [...at] });
   });
 }
-function finish() {
+const finish = () => ended().catch(failed);
+async function ended() {
+  const mark = round, all = [...HD.slots].filter(([, s]) => !s.m).map(([k, s]) => [k, s.rec[0] | s.rec[1] << 8, s.rec[2], s.rec[7]]).map(([k, u, v, c]) => [k, u & ~63, v & ~63, c]);
+  const got = await pads(base.atlas, all);
+  if (mark !== round) return;
+  base.pads = new Map();
+  for (const [k, way, px] of got) (base.pads.get(k) || base.pads.set(k, []).get(k))[way] = new ImageData(new Uint8ClampedArray(px.buffer), 128, 128);
   const n = SHELF / 2;
   offscreen(() => { into(half, 0, 0, n); put(shelf, WHOLE); base.shelf = read(n, new Uint8Array(n * n * 4)); });
-  for (const s of HD.slots.values()) s.good = good(s);
+  for (const s of HD.slots.values()) s.good = good(s) || !!s.m && ALIKE.has(sum(TL.renderRec(s.rec.slice().fill(128, 8, 24), 0, false).data));
   for (const [u, v, clut, i] of base.frames) { // moving water: its other pictures look like the one the level shows
     const s = HD.slots.get(v << 16 | u << 8 | clut), like = HD.slots.get(tileOf(base.tiles, i * 28));
     if (s && !s.good && like && like.good) { s.n = like.n; s.good = true; }
@@ -257,6 +273,17 @@ function finish() {
   sync();
   look(true);
 }
+const padAt = (t, o) => base.pads.get(tileOf(t, o));
+const padOf = (t, o) => { const p = padAt(t, o), turn = p && turnOf(t, o); return p && p[turn[0] * 4 + turn[1]]; }; // its picture as it lies
+function beside(i, n, fn, far = 1) { for (let z = Math.max(0, (i / n | 0) - far); z <= Math.min(n - 1, (i / n | 0) + far); z++) for (let x = Math.max(0, i % n - far); x <= Math.min(n - 1, i % n + far); x++) if (z * n + x !== i) fn(z * n + x); }
+function groundBy(i) { // for a pad on a map that doesn't say what is under it: the commonest ground around
+  const n = new Map(), tl = store.ed.tiles;
+  beside(i, map.n, j => { if (!padAt(tl, j * 28)) { const k = tileOf(tl, j * 28), e = n.get(k); if (e) e[0]++; else n.set(k, [1, j * 28]); } }, 2);
+  const all = [...n.values()];
+  return all.length ? all.reduce((a, b) => (b[0] > a[0] ? b : a))[1] : i * 28;
+}
+let sheet = null;
+const drawing = im => { sheet = sheet || document.createElement('canvas'); sheet.width = im.width; sheet.height = im.height; sheet.getContext('2d').putImageData(im, 0, 0); return sheet; };
 function drop() {
   for (const b of blocks) if (b) gl.deleteTexture(b.tex);
   for (const t of kept.values()) gl.deleteTexture(t);
@@ -264,6 +291,12 @@ function drop() {
 }
 // the HD picture of a tile as it lies turned, 64 x 64 (null: none, the original is what shows)
 function pictureOf(t, o) {
+  const p = padOf(t, o);
+  if (p) {
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    if (!p.small) { c.width = c.height = 64; x.drawImage(drawing(p), 0, 0, 64, 64); p.small = x.getImageData(0, 0, 64, 64); }
+    return p.small;
+  }
   const s = slot(t, o);
   if (!s) return null;
   const turn = turnOf(t, o), k = s.n * 16 + turn[0] * 4 + turn[1], had = base.pics.get(k);
@@ -295,49 +328,92 @@ function squareOf(b, X, Z, n) { // a square of a painted block, n x n
   into(small, 0, 0, n); put(b.tex, WHOLE.map(([p, q]) => [((X & 7) + p) / 8, ((Z & 7) + q) / 8])); read(n, new Uint8Array(d.data.buffer));
   return d;
 }
+function lay(x, b, X, Z, n, im) { // over what the square shows, on both pictures
+  const px = TL.tilePx();
+  x.drawImage(drawing(im), X * px, Z * px, px, px);
+  gl.bindTexture(gl.TEXTURE_2D, one); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+  into(b.tex, (X & 7) * n, (Z & 7) * n, n);
+  gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+  put(one, WHOLE, P.lay);
+  gl.disable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+}
+// the shadow of the pads beside a square (by: one bit each, row by row), on a pad's own square all over: hd_land.cpp has it so
+const shadows = new Map();
+function shadowOf(by) {
+  if (!shadows.has(by)) {
+    const im = new ImageData(64, 64), [gx, gz] = [-0.056, -0.042], out = v => Math.max(0, Math.abs(v - 0.5) - 0.5);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      let d = 9;
+      for (let k = 0; k < 9; k++) if (by >> k & 1) d = Math.min(d, Math.hypot(out((x + 0.5) / 64 + gx - k % 3 + 1), out((y + 0.5) / 64 + gz - (k / 3 | 0) + 1)));
+      const t = Math.min(1, (d + 0.04) / 0.34);
+      im.data[(y * 64 + x) * 4 + 3] = 255 * 0.28 * (1 - t * t * (3 - 2 * t));
+    }
+    shadows.set(by, im);
+  }
+  return shadows.get(by);
+}
 export function sync() {
   if (!HD.ready || !dirty && seen === TL.drawn.n) return;
   const N = map.n, B = N / 8, all = N * N, tl = store.ed.tiles, jobs = [], x = canvas.getContext('2d'), px = TL.tilePx();
   if (tl.length !== all * 28 || now.length !== all) return; // another map is being opened
   dirty = false; seen = TL.drawn.n;
   if (fresh) { fresh = false; if (base.mine) for (let k = 0; k < 64; k++) if (blocks[k]) copyBlock(k); }
+  const shade = new Uint16Array(all);
+  if (!HD.plain) for (let i = 0; i < all; i++) {
+    const [r, own] = TL.drawn.at.get(i) || [null, false];
+    if (!own && padAt(r || tl, r ? 0 : i * 28)) { shade[i] |= 16; beside(i, N, j => { shade[j] |= 1 << ((i / N | 0) - (j / N | 0) + 1) * 3 + i % N - j % N + 1; }); }
+  }
   for (let i = 0; i < all; i++) {
     const [r, own] = TL.drawn.at.get(i) || [null, false], t = r || tl, o = r ? 0 : i * 28;
-    let use = BASE;
-    if (own || !base.mine || !same(t, o, base.tiles, i * 28)) use = !own && slot(t, o) ? TILE : PLAIN;
+    let use = BASE, under = -1;
+    if (!own && padOf(t, o)) { // under it: the painting where the level has a pad or this very ground, else the tile of the map there
+      use = PAD;
+      if (padAt(tl, i * 28)) { if (!base.mine || !padAt(base.tiles, i * 28)) under = groundBy(i); } else if (!base.mine || !same(tl, i * 28, base.tiles, i * 28)) under = i * 28;
+    } else if (own || !base.mine || !same(t, o, base.tiles, i * 28)) use = !own && slot(t, o) ? TILE : PLAIN;
     else if (!base.has[i]) { // a pad's: the ground has it
       if (now[i] !== BARE) { x.drawImage(TL.T.canvas, i % N * px, (i / N | 0) * px, px, px, i % N * px, (i / N | 0) * px, px, px); now[i] = BARE; }
       HD.has[i] = HD.use[i] = 0;
       continue;
     }
     HD.has[i] = 1;
-    let id = use;
-    if (use !== BASE) { id = use + (own ? 8 : 0); for (let k = 0; k < 24; k++) id = Math.imul(id ^ t[o + k], 16777619) >>> 0; id = id > BARE ? id : id + 16; }
-    if (now[i] === id || use === BASE && !now[i]) { now[i] = id; HD.use[i] = use; continue; }
+    let id = use === BASE && shade[i] ? 1000 + shade[i] : use;
+    if (use !== BASE) {
+      id = use + (own ? 8 : 0) + shade[i] * 16;
+      for (let k = 0; k < 24; k++) id = Math.imul(id ^ t[o + k], 16777619) >>> 0;
+      for (let k = 0; k < 8; k++) id = Math.imul(id ^ (under < 0 ? 0 : tl[under + k]), 16777619) >>> 0;
+      id = id > BARE ? id : id + 16;
+    }
+    if (now[i] === id || use === BASE && !shade[i] && !now[i]) { now[i] = id; HD.use[i] = use; continue; }
     now[i] = id; HD.use[i] = use;
-    jobs.push([i, use, t, o, own]);
+    jobs.push([i, use, t, o, own, under]);
   }
   if (jobs.length) offscreen(() => {
     const touched = new Set(), back = [];
-    for (const [i, use, t, o, own] of jobs) {
-      const s = use === TILE ? slot(t, o) : null, X = i % N, Z = i / N | 0, k = (Z >> 3) * B + (X >> 3), b = blocks[k] || (blocks[k] = { tex: picture(side, true) }), n = side / 8;
+    for (const [i, use, rec, off, own, under] of jobs) {
+      const [t, o] = use === PAD ? [tl, under] : [rec, off], s = (use === TILE || use === PAD && under >= 0) && slot(t, o) || null, X = i % N, Z = i / N | 0, k = (Z >> 3) * B + (X >> 3), b = blocks[k] || (blocks[k] = { tex: picture(side, true) }), n = side / 8;
       touched.add(b);
-      if (use === BASE) { // back as it was
-        if (kept.has(i)) { into(b.tex, (X & 7) * n, (Z & 7) * n, n); put(kept.get(i), WHOLE); }
-        back.push([b, X, Z]);
-        continue;
-      }
-      if (base.mine && !kept.has(i)) { // its own part of the painting, for an undo
+      const painted = use === BASE || use === PAD && under < 0;
+      if (base.mine && !kept.has(i) && (use !== BASE || shade[i])) { // its own part of the painting, for an undo
         const t = picture(n);
         into(b.tex, 0, 0, side);
         gl.bindTexture(gl.TEXTURE_2D, t); gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, (X & 7) * n, (Z & 7) * n, n, n, 0);
         kept.set(i, t);
       }
-      const im = s ? pictureOf(t, o) : TL.renderRec(t, o, own);
-      TL.blit(x, im, X, Z);
-      if (!s) { gl.bindTexture(gl.TEXTURE_2D, one); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); }
-      into(b.tex, (X & 7) * n, (Z & 7) * n, n);
-      if (s) put(shelf, turnOf(t, o).map(q => [((s.n & 15) + (q & 1)) / 16, ((s.n >> 4) + (q >> 1)) / 16])); else put(one, WHOLE);
+      if (painted) {
+        if (kept.has(i)) { into(b.tex, (X & 7) * n, (Z & 7) * n, n); put(kept.get(i), WHOLE); } // there whenever a pad is near
+        if (use === BASE && !shade[i]) { back.push([b, X, Z]); continue; }
+        const d = new ImageData(px, px); // from the copy: the block's smaller sizes are made after all this
+        into(small, 0, 0, px); put(kept.get(i), WHOLE); read(px, new Uint8Array(d.data.buffer));
+        x.putImageData(d, X * px, Z * px);
+      } else {
+        const im = s ? pictureOf(t, o) : TL.renderRec(t, o, own);
+        TL.blit(x, im, X, Z);
+        if (!s) { gl.bindTexture(gl.TEXTURE_2D, one); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); }
+        into(b.tex, (X & 7) * n, (Z & 7) * n, n);
+        if (s) put(shelf, turnOf(t, o).map(q => [((s.n & 15) + (q & 1)) / 16, ((s.n >> 4) + (q >> 1)) / 16])); else put(one, WHOLE);
+      }
+      if (shade[i]) lay(x, b, X, Z, n, shadowOf(shade[i]));
+      if (use === PAD) lay(x, b, X, Z, n, padOf(rec, off));
     }
     for (const b of touched) { gl.bindTexture(gl.TEXTURE_2D, b.tex); gl.generateMipmap(gl.TEXTURE_2D); }
     for (const [b, X, Z] of back) x.putImageData(squareOf(b, X, Z, px), X * px, Z * px);

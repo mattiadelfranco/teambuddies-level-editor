@@ -26,6 +26,7 @@ export const api = {
   teams: entry => j('/api/teams/' + entry),
   models3d: entry => cached('/api/3d/' + entry),
   global3d: dat => cached('/api/global3d/' + dat),
+  files3d: (entry, again) => { const u = '/api/files3d/' + entry; if (again) cache.delete(u); return cached(u); },
   groundUrl: entry => '/ground3d/' + entry + '.png?v=' + Date.now(),
   save: (entry, edits) => j('/api/save', { method: 'POST', body: JSON.stringify(withSession({ entry, edits })) }),
   importCell: body => j('/api/import_cell', { method: 'POST', body: JSON.stringify(withSession(body)) }),

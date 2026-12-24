@@ -1,7 +1,10 @@
 """The editor's server with a browser's connections: python3 -m unittest discover -s tools/tests (no disc needed)."""
+import base64
 import glob
+import json
 import os
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -56,6 +59,22 @@ class ServerTest(unittest.TestCase):
             answer += b
         head, _, body = answer.partition(b"\r\n\r\n")
         return int(head.split()[1]), body
+
+    def test_the_files_the_hd_look_reads(self):
+        bind = lambda name, b: b"BIND" + struct.pack("<I", 1) + name.encode().ljust(32, b"\0") + struct.pack("<II", 48, len(b)) + b
+        for name, b in (("0515/MDL.BND", bind("HUT.LOD", b"model")), ("0515/TIM.BND", bind("HUT.TIM", b"picture")),
+                        ("1150/GUN.LOD", b"gun"), ("1150/P_SHOT.LOD", b"shot"), ("1150/GUN.TIM", b"paint")):
+            path = os.path.join(self.data.name, "dat_estratto", "bind", name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(b)
+        for entry, models, tims in (("0515", [["HUT.LOD", b"model"]], [["HUT.TIM", b"picture"]]), ("1150", [["GUN.LOD", b"gun"]], [["GUN.TIM", b"paint"]])):
+            code, body = self.get("/api/files3d/" + entry)
+            self.assertEqual(code, 200)
+            self.assertEqual({k: [[n, base64.b64decode(b)] for n, b in v] for k, v in json.loads(body).items()}, {"models": models, "tims": tims})
+        self.assertEqual(self.get("/api/files3d/0516")[0], 404)
+        self.assertEqual(self.get("/api/files3d/..%2f0515")[0], 404)
+        self.assertEqual(self.get("/api/files3d/0515", cookie=False)[0], 403)
 
     def get_together(self, paths, **kw):
         """each path's answer, all asked at once; an exception in place of the ones that got none"""

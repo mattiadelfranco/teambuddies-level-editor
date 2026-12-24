@@ -2,9 +2,10 @@
 // consumes the same mesh JSON as view3d (api.models3d / api.global3d) and
 // returns dataURL images, cached by key.
 import { api } from './api.js';
+import * as HDM from './hdmodels.js';
 
 const SIZE = 192;
-let gl = null, pr = null, loc = null, cv = null;
+let gl = null, pr = null, loc = null, cv = null, hd = null;
 const done = new Map();          // key -> dataURL
 const texCache = new Map();      // dataURI -> WebGLTexture
 
@@ -12,7 +13,7 @@ function init() {
   if (gl) return;
   cv = document.createElement('canvas');
   cv.width = cv.height = SIZE;
-  gl = cv.getContext('webgl', { preserveDrawingBuffer: true, antialias: true });
+  gl = cv.getContext('webgl', { preserveDrawingBuffer: true, antialias: true, stencil: true });
   const vs = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aU;
     uniform mat4 uVP;varying vec2 vU;varying vec3 vN;
     void main(){vU=aU;vN=aN;gl_Position=uVP*vec4(aP,1.0);}`;
@@ -59,13 +60,16 @@ function texFor(uri) {
 }
 
 // isometric-ish view fitted to the model bounds
-function fitVP(batches) {
-  let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+const boundsOf = batches => {
+  const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
   for (const b of batches) for (let i = 0; i < b.p.length; i += 3)
     for (let k = 0; k < 3; k++) {
       if (b.p[i + k] < mn[k]) mn[k] = b.p[i + k];
       if (b.p[i + k] > mx[k]) mx[k] = b.p[i + k];
     }
+  return [mn, mx];
+};
+function fitVP([mn, mx], cam) {
   const c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
   const r = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) / 2 || 1;
   const d = r * 2.6, ya = Math.PI / 4, pa = 0.42;
@@ -91,6 +95,7 @@ function fitVP(batches) {
     for (let k = 0; k < 4; k++) sum += P[k * 4 + cc] * V[rr * 4 + k];
     o[rr * 4 + cc] = sum;
   }
+  if (cam) Object.assign(cam, { vp: o, eye, right: [-s[0], 0, -s[2]], up: u, scale: n / t });
   o[0] = -o[0]; o[4] = -o[4]; o[8] = -o[8]; o[12] = -o[12];   // the game's way round, as view3d's vp
   return o;
 }
@@ -102,13 +107,14 @@ let queue = Promise.resolve();
 function render(batches, texMap) {
   const job = queue.then(async () => {
     init();
+    gl.useProgram(pr);
     const texs = {};
     for (const b of batches)
       if (b.t && texMap[b.t] && !(b.t in texs)) texs[b.t] = await texFor(texMap[b.t]);
     gl.viewport(0, 0, SIZE, SIZE);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(loc.uVP, false, fitVP(batches));
+    gl.uniformMatrix4fv(loc.uVP, false, fitVP(boundsOf(batches)));
     gl.enableVertexAttribArray(loc.aP);
     gl.enableVertexAttribArray(loc.aN);
     gl.enableVertexAttribArray(loc.aU);
@@ -137,11 +143,32 @@ function render(batches, texMap) {
   return job;
 }
 
+// the same picture of a thing in its HD look; null: it has none, the original shows
+async function renderHd(entry, name) {
+  const m = await HDM.model(entry, name).p;
+  if (!m || !m.how) return null;
+  const job = queue.then(() => {
+    init();
+    hd = hd || new HDM.Painter(gl);
+    gl.viewport(0, 0, SIZE, SIZE);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    // seen from the back, as the original's: the light comes round with it, or every picture would be in the shade
+    const cam = { w: SIZE, h: SIZE, line: 1.3, wide: 1, sun: [0.637, 0.700, 0.324] };
+    fitVP([m.lo, m.hi], cam);
+    hd.draw([{ mesh: m, x: 0, y: 0, z: 0 }], cam);
+    return cv.toDataURL();
+  });
+  queue = job.catch(() => {});
+  return job;
+}
 // thumbnail of a LEVEL model (by name) — key: entry/model
 export async function levelModelThumb(entry, name) {
-  const key = entry + '/' + name.toUpperCase();
+  const key = entry + '/' + name.toUpperCase() + HDM.look(), look = HDM.on();
   if (done.has(key)) return done.get(key);
   const p = (async () => {
+    const had = look && await renderHd(String(entry), name);
+    if (had) return had;
     const j = await api.models3d(entry);
     const b = j.models[name.toUpperCase()];
     return b ? render(b, j.tex) : null;
@@ -153,9 +180,11 @@ export async function levelModelThumb(entry, name) {
 // thumbnail of a GLOBAL model (turrets, buddies): key: dat entry.
 // A folder can hold several LODs (ninja + katana): pick the biggest one.
 export async function globalThumb(dat) {
-  const key = 'g' + dat;
+  const key = 'g' + dat + HDM.look(), look = HDM.on();
   if (done.has(key)) return done.get(key);
   const p = (async () => {
+    const had = look && await renderHd(String(dat), '');
+    if (had) return had;
     const j = await api.global3d(dat);
     let best = null, bn = 0;
     for (const b of Object.values(j.models)) {

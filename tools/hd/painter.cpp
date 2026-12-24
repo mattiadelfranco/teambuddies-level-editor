@@ -41,8 +41,8 @@ API void tb_map(const s16* h, const u8* rec) { // the editor's heights and its r
 }
 API void tb_trees(const float* p, int n) { s_wood.clear(); for (int i = 0; i < n; i++) s_wood.push_back({p[i * 3], p[i * 3 + 1], p[i * 3 + 2]}); }
 API int tb_layers() { // everything but the painting
-    read_map(T, V); s_neon = hd_neon_read(T, V);
-    if (!s_neon) { lay_walls(); lay_decks(); lay_materials(); lay_light(); std::memset(s.patch, 0, sizeof s.patch); lay_borders(); lay_things(); s_stars.clear(); } // without the patches and stars the painter adds by itself: the editor shows what the squares hold
+    read_map(T, V); s_pads.clear(); s_neon = hd_neon_read(T, V);
+    if (!s_neon) { lay_walls(); lay_decks(); lay_materials(); lay_light(); std::memset(s.patch, 0, sizeof s.patch); lay_borders(); lay_things(); s_stars.clear(); } // without the patches and stars the painter adds by itself: the editor shows what the squares hold; the pads' shadow is the page's (hdground.js), as they move
     if (s_pieces.size() != 4096) s_pieces.assign(4096, {});
     s_on = true;
     static bool still; if (!still) { still = true; hd_net_step(false); }
@@ -59,8 +59,7 @@ static std::vector<u32> s_tri;
 API int tb_mesh(int x0, int z0, int x1, int z1) { // points and triangles in the editor's coordinates
     s_out.clear(); s_tri.clear();
     for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) {
-        const int i = z * N + x;
-        if (!hd_land_has(i)) continue;
+        const int i = z * N + x; // a pad's too: the ground around and under it, models.cpp has the pad
         const float h[4] = {s.h[z][x], s.h[z][x + 1], s.h[z + 1][x], s.h[z + 1][x + 1]};
         for (int out = 0; out < 4; out++) {
             const HdPiece& p = s_pieces[(size_t)i][(size_t)out];

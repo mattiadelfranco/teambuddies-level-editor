@@ -10,6 +10,7 @@ import * as T from './teams.js';
 import { api } from './api.js';
 import { crateIcon, PRESETS } from './zonecard.js';
 import { isFlagPole, isTeamHouse, modelName, unitName } from './names.js';
+import { look } from './hdmodels.js';
 import { map } from './size.js';
 
 const $ = id => document.getElementById(id);
@@ -152,7 +153,7 @@ function importThing(src, name, tpl) {
     find: name, pic: () => TH.levelModelThumb(src, name), same: () => false,
     arm() {
       if (importModel) importModel(src, name);
-      P.arm({ label: this.name, img: this.pic(), ghost: [{ dx: 0, dz: 0, model: name }], put: put((wx, wz) => {
+      P.arm({ label: this.name, img: this.pic(), ghost: [{ dx: 0, dz: 0, model: name, from: src }], put: put((wx, wz) => {
         const l = store.lvl;
         let m = l.models.findIndex(n => (n || '').toUpperCase() === name.toUpperCase());
         if (m < 0) {
@@ -202,7 +203,7 @@ let drawn = '';
 export function render() {
   if (!store.ed || !$('sec-things').classList.contains('on')) return;
   const q = $('cat-search').value.trim().toLowerCase();
-  const key = JSON.stringify([store.entry, chip, q, from, busy, brought.length, store.lvl.models.length, It.items().map(i => i.k + (i.m === undefined ? '' : i.m)).sort().join('')
+  const key = JSON.stringify([store.entry, look(), chip, q, from, busy, brought.length, store.lvl.models.length, It.items().map(i => i.k + (i.m === undefined ? '' : i.m)).sort().join('')
     + (store.ed.extra || []).map(r => r[5] + r[9]) + store.ed.s6.records.map(r => r[0])]);
   if (key === drawn) return;
   drawn = key;

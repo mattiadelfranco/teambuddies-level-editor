@@ -44,7 +44,8 @@ DAT_ORIG = DAT + ".orig"
 MANIFEST = os.path.join(DATA, "dat_estratto/manifest.tsv")
 WEB = os.path.join(ROOT, "web")
 MIME = {".html": "text/html; charset=utf-8", ".css": "text/css",
-        ".js": "text/javascript", ".png": "image/png", ".svg": "image/svg+xml", ".wasm": "application/wasm"}
+        ".js": "text/javascript", ".png": "image/png", ".svg": "image/svg+xml", ".wasm": "application/wasm",
+        ".dat": "application/octet-stream"}
 
 
 
@@ -1171,22 +1172,40 @@ def _build_3d(model_files, tim_files, pose=None):
     return out
 
 
+def _level_files(entry):
+    """a level's models and their pictures as they are: ([(name, bytes)], [(name, bytes)])"""
+    folder, _ = tb_level.level_folder(entry)
+    return tuple(list(tb_lod.parse_bind(open(p, "rb").read())) if os.path.exists(p) else []
+                 for p in (os.path.join(folder, "MDL.BND"), os.path.join(folder, "TIM.BND")))
+
+
+def _global_files(dat):
+    """the same of a global entry; its projectiles (P_*) left out if there is anything else"""
+    folder = os.path.join(BIND, dat)
+    names = sorted(os.listdir(folder))
+    lods = [f for f in names if f.endswith(".LOD")]
+    read = lambda fs: [(f, open(os.path.join(folder, f), "rb").read()) for f in fs]
+    return read([f for f in lods if not f.startswith("P_")] or lods), read([f for f in names if f.endswith(".TIM")])
+
+
+def api_files3d(entry):
+    """The models and pictures as the game has them, for the HD look: hdmodels.wasm reads them itself."""
+    level = os.path.exists(os.path.join(tb_level.level_folder(entry)[0], "MDL.BND"))
+    models, tims = _level_files(entry) if level else _global_files(entry)
+    pack = lambda files: [[n, base64.b64encode(d).decode()] for n, d in files]
+    return {"models": pack(models), "tims": pack(tims)}
+
+
 def api_3d(entry):
     """Dati 3D del livello per l'editor: mesh dei modelli (MDL.BND, formato .LOD
     reversato - vedi tb_lod.py) + texture (TIM.BND). Mods-aware (i modelli
     importati vivono nel MDL.BND del mod); cache invalidata dal mtime."""
     folder, _ = tb_level.level_folder(entry)
     mdl_path = os.path.join(folder, "MDL.BND")
-    tim_path = os.path.join(folder, "TIM.BND")
     key = (entry, os.path.getmtime(mdl_path) if os.path.exists(mdl_path) else 0)
     if key in _3D_CACHE:
         return _3D_CACHE[key]
-    models, tims = [], []
-    if os.path.exists(tim_path):
-        tims = list(tb_lod.parse_bind(open(tim_path, "rb").read()))
-    if os.path.exists(mdl_path):
-        models = list(tb_lod.parse_bind(open(mdl_path, "rb").read()))
-    out = _build_3d(models, tims)
+    out = _build_3d(*_level_files(entry))
     _3D_CACHE[key] = out
     return out
 
@@ -1291,22 +1310,13 @@ def api_global3d(dat):
     key = "g" + dat
     if key in _3D_CACHE:
         return _3D_CACHE[key]
-    folder = os.path.join(BIND, dat)
-    lods = [f for f in sorted(os.listdir(folder)) if f.endswith(".LOD")]
-    models = [(f, open(os.path.join(folder, f), "rb").read())
-              for f in [f for f in lods if not f.startswith("P_")] or lods]
-    tims = [(f, open(os.path.join(folder, f), "rb").read())
-            for f in sorted(os.listdir(folder)) if f.endswith(".TIM")]
-    pads = [open(os.path.join(folder, f), "rb").read()
-            for f in sorted(os.listdir(folder)) if f.endswith(".PAD")]
-
     # NB: _pose_buddy (posa scheletrale dai .PAD) NON e' usata: il decoder dei
     # frame e' corretto (vedi tb_pad.py) ma i vertici delle part sono gia' in
     # posa di riposo nello spazio modello, quindi la trasformazione osso va
     # applicata come DELTA rispetto a una bind pose ancora da identificare.
     # Le anteprime restano statiche (rese gia' buone); vedi docs/FORMATS.md.
     # the parts are placed as the game places them (tb_lod.placed): no hand-made pose any more
-    out = _build_3d(models, tims)
+    out = _build_3d(*_global_files(dat))
     _3D_CACHE[key] = out
     return out
 
@@ -1757,6 +1767,14 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"err": "unknown entry"}, 404)
             try:
                 return self._json(api_global3d(dat))
+            except Exception as e:
+                return self._json({"err": str(e)}, 500)
+        if self.path.startswith("/api/files3d/"):
+            entry = self.path.split("/")[-1].split("?")[0]
+            if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
+                return self._json({"err": "unknown entry"}, 404)
+            try:
+                return self._json(api_files3d(entry))
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
         if self.path.startswith("/api/3d/"):
