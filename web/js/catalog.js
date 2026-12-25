@@ -226,9 +226,9 @@ export function render() {
       const b = el('button', 'pill', 'Two turrets at every base');
       b.type = 'button';
       b.onclick = defend;
-      out.push(el('p', 'hint', `Choose the team while you place one. A map has room for ${ST.MAX_VEHICLES} kinds of turret and vehicle, 18 in all.`), b, grid(group('turrets')));
+      out.push(el('p', 'hint', `Choose the team while you place one. A map has room for ${ST.MAX_VEHICLES} kinds of turret and vehicle, ${ST.MAX_STANDING} in all: now ${ST.standing()}. Leave a few free, or crates can’t build vehicles.`), b, grid(group('turrets')));
     } else if (chip === 'vehicles') {
-      out.push(el('p', 'hint', `Ready to drive from the start. A battle has room for ${ST.MAX_VEHICLES} kinds of vehicle and turret, those that crates build included: now ${ST.vehiclePlaces()}.${cfg.port ? '' : ' Works in the PC game; on a disc image (ISO) they are baby tanks.'}`), grid(group('vehicles')));
+      out.push(el('p', 'hint', `Ready to drive from the start. A battle has room for ${ST.MAX_VEHICLES} kinds of vehicle and turret, those that crates build included: now ${ST.vehiclePlaces()}. At most ${ST.MAX_STANDING} stand on the map at once: now ${ST.standing()}.${cfg.port ? '' : ' Works in the PC game; on a disc image (ISO) they are baby tanks.'}`), grid(group('vehicles')));
     } else if (chip === 'units') {
       out.push(el('p', 'hint', 'They appear only in Capture and in story missions.'), grid(group('units')), folded('Made for one mission', 'On other maps these are often invisible, or do nothing.', group('odd')));
     } else out.push(maps());

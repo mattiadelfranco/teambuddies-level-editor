@@ -663,7 +663,9 @@ The game reads it in two ways:
 - **PND extra list** (`type`): the game takes the record's **first drop** only and uses that toy's index in its class
   as a **vehicle index** (`FUN_800a7fbc`, `FUN_800a8780`), whatever the toy's class. So the list places vehicles and
   turrets, never trees or buildings: the 16 turret records give vehicles 30–45, and the others whatever index their
-  first drop happens to have. The vehicle's model is DAT entry `1120 + index`. The pool holds 18 vehicles.
+  first drop happens to have. The vehicle's model is DAT entry `1120 + index`. The pool holds 18 vehicles,
+  those that crates build included. Past the 18th the loader (ENG `0x800A8780`) sets each one up at address 0, and it is
+  missing; the PC port leaves them out from its protocol 35. A pile opened with all 18 standing leaves health and ammo.
 - **The tank that follows the toys** (the PC port's own, from its protocol 31): a record whose last `u16` is 1, 0 in all
   the game's levels, places the vehicle this battle's crates build instead of its type's. The type stays when they build
   none, and in older versions of the port: the editor writes 6, a baby tank.

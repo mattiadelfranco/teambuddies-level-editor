@@ -111,7 +111,7 @@ for empty stretches, and look closer at the middle and between the bases.
 {z1} in all. A team should never have to walk 30 tiles to find crates.
 - Bases can be {far0} to {far1} tiles apart, a long walk. Give every team a vehicle by its base and a launch pad or two that \
 throw towards the middle or over an obstacle, and put power-ups and turrets along the ways, so the walk is a choice of \
-routes with something on each. Up to {most} turrets and vehicles in all, still at most 4 kinds.
+routes with something on each. Up to {most} turrets and vehicles in all, or crates could build no vehicle, and still at most 4 kinds.
 - furniture, flowers and props mean the same share as on the game's maps (the numbers are per 64 x 64 tiles): keep them \
 as high as you would there, .15 to .25, .04 to .06 and 30 to 50, on top of what you place yourself."""
 SIZES = {64: "as the game's", 96: "large", 120: "huge"}     # what the player can ask for (the PC port's bigger maps)
@@ -121,6 +121,7 @@ def guide(n=64):
     """what the designer is told, for a map n tiles a side"""
     if n == 64:
         return GUIDE
+    from levelgen import extras
     k = n * n / 4096
     g = GUIDE.replace("The game's own habits, measured on its 45 maps\n- 64 x 64 tiles. Places are [x, z]: x to the east, z to the "
                       "south, the middle is [32, 32].",
@@ -130,7 +131,7 @@ def guide(n=64):
                   "Bases are level, near corners or sides (in the game 20 to 46 tiles apart on foot; here see below);")
     assert g != GUIDE
     return g + BIG.format(n=n, k=k, d=round(k * 2.3), r0=round(8 * k), r1=round(16 * k), z0=round(3.5 * k), z1=round(5 * k),
-                          most=round(12 * k), far0=round(n * .5), far1=round(n * .75))
+                          most=min(round(extras.MOST * k), extras.ROOM - extras.FREE), far0=round(n * .5), far1=round(n * .75))
 
 
 PLACE = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}

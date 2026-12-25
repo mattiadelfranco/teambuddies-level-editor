@@ -45,6 +45,14 @@ export function problems() {
   const kinds = ST.vehiclePlaces();
   if (kinds > ST.MAX_VEHICLES) say(true, `${kinds} kinds of vehicle and turret, those that crates build included: with more than ${ST.MAX_VEHICLES} the battle never starts.`, 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
   else if (ed.padSize === 3 && ST.leftOut().length) say(false, 'Some of the bigger piles build what 8 crates build: a battle has no room for more toys.', 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
+  const all = ST.standing(), most = ST.MAX_STANDING;
+  if (all >= most) say(false, all > most ? `${all} turrets and vehicles, and a battle has room for ${most}: the last ${all - most} in the map’s list will be missing.`
+    : `${all} turrets and vehicles, all that a battle has room for: until one is destroyed, crates give health and ammo instead of a vehicle.`, 'Show them', () => {
+    const them = It.items().filter(o => o.k === 'tr' && ST.recordModel(store.ed.extra[o.i])).slice(all > most ? most : 0);
+    go('things');
+    store.apply(() => It.setSelection(them), 'select');
+    look(them[0].x, them[0].z);
+  });
   for (const o of It.items()) if (o.k === 'tp' && o.entrance && !ed.s10[o.dest]) say(true, `${o.lbl} leads nowhere.`, 'Show it', show(o));
   return out;
 }

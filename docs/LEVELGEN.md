@@ -97,7 +97,8 @@ two nearer each team; hills not wider than about 9 tiles; ways at least 4 tiles 
   true by default); the others are in the story. One that fires by itself is of the nearest base's team, so it is refused
   within 14 tiles of an enemy's base.
 - **Vehicles**: any of the game's by name, or `tank from the toys`, the one this battle's crates build. At most 4 kinds of
-  turret and vehicle: a battle has room for 8, and what the crates build takes the others.
+  turret and vehicle: a battle has room for 8, and what the crates build takes the others. A
+  bigger map takes more of them, but never more than 18, copies included: a battle holds no more at once.
 - **Launch pads**: `from` throws a buddy to `to`, 6 to 45 tiles; `back` puts a pad there too. They are pictures of the
   ground, so the world must have them: farm, desert, woods, snow (with another level's `textures`), jungle, space.
 - **Power-ups** fall on a spot every so often. **Items** lie on the ground at the start, only in Bomb Ball.
