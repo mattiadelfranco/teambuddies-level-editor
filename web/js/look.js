@@ -10,7 +10,8 @@ const KINDS = [
   { id: 'sd', name: 'Original', text: 'The pictures of the PlayStation game.' },
   { id: 'hd', name: 'HD', beta: true, text: 'The ground, the pads and the things on the map redrawn. What the game has no HD drawing of yet, animals for one, keeps its original one.' },
 ];
-let now = 'sd', isNew = false, entry = '';
+const SIZES = [64, 72, 80, 88, 96, 104, 112, 120];
+let now = 'sd', isNew = false, isEmpty = false, entry = '';
 
 function render() {
   document.querySelectorAll('.look-pick').forEach((box, n) => {
@@ -31,26 +32,34 @@ async function load() {
   try { s = await api.tbmap(of); } catch (e) { /* no package: the original look */ }
   if (of !== store.entry) return;
   isNew = !!s.new;
+  isEmpty = isNew && !!s.empty && new URLSearchParams(location.search).get('go') !== 'ai';      // Create with AI has its own Map size
   show(s.graphics === 'hd' ? 'hd' : 'sd');
   if (asked) ask();
 }
-async function choose(kind) {
+async function choose(kind, size) {
   const was = now;
   show(kind);
-  try { await api.graphics(store.entry, kind); isNew = false; } catch (e) { show(was); store.say('⚠ ' + e.message); }
+  try {
+    await api.graphics(store.entry, kind, size);
+    isNew = false;
+    if (size) location.reload();      // another level now, all of it
+  } catch (e) { show(was); store.say('⚠ ' + e.message); }
 }
 
 let asked = false;
 export function ask() { // a map just made: before anything else
   asked = true;
   if (!isNew || entry !== store.entry || $('look-ask').open) return;
+  $('look-size-row').hidden = !isEmpty;
+  $('look-title').textContent = isEmpty ? 'Your new map' : 'How should this map look?';
   $('look-ask').showModal();
 }
 export function wire() {
   render();
-  document.addEventListener('change', e => { if (e.target.closest('.look-pick')) choose(e.target.value); });
+  document.addEventListener('change', e => { if (e.target.closest('.look-pick')) $('look-ask').open ? show(e.target.value) : choose(e.target.value); });
+  $('look-size').append(...SIZES.map(n => new Option(`${n} × ${n} tiles${n === 64 ? ' (the game’s own)' : ''}`, n)));
   $('look-go').onclick = () => $('look-ask').close();
-  $('look-ask').addEventListener('close', () => { if (isNew) choose(now); });
+  $('look-ask').addEventListener('close', () => { if (isNew) choose(now, isEmpty && +$('look-size').value !== 64 ? +$('look-size').value : undefined); });
   HD.onReady = () => store.emit('look');
   HD.tell = (text, bad) => {
     $('hd-wait').textContent = text;

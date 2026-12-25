@@ -297,6 +297,7 @@ def settings(entry, s, loading=None, loading_clear=False, song=None, song_clear=
     if "graphics" in s:
         man["graphics"] = s["graphics"]
         man.pop("new", None)
+        man.pop("empty", None)
     for key in ("battles", "crates", "pad_size", "big_crates", "pad_ground", "music", "hidden"):
         if key not in s:
             continue
@@ -519,12 +520,13 @@ def for_battles(folder):
     return pads
 
 
-def _made(r, entry, look):
-    """a new map's result: the level the editor opens and, when no graphics were given, the mark that the page asks"""
+def _made(r, entry, look, **more):
+    """a new map's result: the level the editor opens and, when no graphics were given, the mark that the page asks
+    (more: other marks with it)"""
     r["entry"] = entry
     if not look:
         path = os.path.join(MODS, entry, "tbmap.json")
-        json.dump(dict(saved_manifest(entry), new=True), open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+        json.dump(dict(saved_manifest(entry), new=True, **more), open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     return r
 
 
@@ -568,6 +570,90 @@ def new(entry, name="", author="", out_dir=None, look=""):
 EMPTY_BASE = 6   # an empty map is Quarrelsome Quarry made bare: a Death Match map for 4, its 4 pads and bases kept
 
 
+# a corner's crate zone (docs/FORMATS.md, "Crate zones"): 4 red crates at once and then one every 90 ticks up to 5, and the
+# blue ones of the corners of the map it is made from
+CORNER_ZONE = [4, 0, 0, 900, -30, -30, 90, 900, 5, 2]
+
+
+def _spread(folder, disc, n):
+    """The bare 64 x 64 level in folder made n tiles a side, in place: what stands within 24 tiles of an edge keeps its
+    distance from it (each base with its pad, flag and posts in its own corner), the rest stays round the middle. The
+    crates of the 64 fall in the middle, too far off now: every corner has a zone of its own as well. disc: the game's own level, which the pads' picture is read from"""
+    import editor_server
+    more = n - 64
+
+    def far(t):                                # tiles, from the west or the north edge
+        return t + (0 if t < 24 else more if t > 40 else more // 2)
+
+    def west(v):                               # a .PLD's: 512 a tile, from the middle
+        return max(-32768, min(32767, round((far(32 + v / 512) - n / 2) * 512)))
+
+    def read(where, ext):
+        path = next(os.path.join(where, f) for f in sorted(os.listdir(where)) if f.upper().endswith(ext))
+        with open(path, "rb") as f:
+            return path, bytearray(f.read())
+
+    pld_path, pld = read(folder, ".PLD")
+    middle = [(v // 128 + more) * 2 * n + v % 128 + more for v in editor_server._parse_s3(pld, tb_pld.offsets(pld)[:17])[0][0]]
+    ends = (range(10, 16), range(2 * n - 16, 2 * n - 10))       # half-tiles: 3 x 3 tiles, 5 from the edges
+    zones = [middle] + [[z * 2 * n + x for z in zs for x in xs] for zs in ends for xs in ends]
+    sec = struct.pack("<I", len(zones)) + b"".join(
+        struct.pack(f"<I{len(z)}H", len(z), *z) + b"\0\0" * (len(z) & 1) for z in zones)
+    tb_pld.replace(pld, 3, sec)
+    tb_pld.replace(pld, 16, bytes(4))          # the routes of units that are not there
+    for k, (size, at) in {0: (8, (0, 2)), **{k: v[:2] for k, v in tb_pld.POINTS.items()}}.items():
+        o = tb_pld.offsets(pld)[k] + 8
+        for r in range(len(tb_pld._records(tb_pld.section(pld, k), size))):
+            for a in at[:2]:
+                struct.pack_into("<h", pld, o + 4 + r * size + a, west(struct.unpack_from("<h", pld, o + 4 + r * size + a)[0]))
+
+    pnd_path, was = read(folder, ".PND")
+    names, things = struct.unpack_from("<2H", was, 4)
+    o = 12 + names * 32
+    pnd = was[:8] + struct.pack("<2H", n + 1, n + 1) + was[12:o]
+    for r in range(things):
+        rec = was[o + r * 20:o + r * 20 + 20]
+        x, z = (struct.unpack_from("<h", rec, a)[0] / 8 for a in (4, 8))
+        struct.pack_into("<h", rec, 4, round(far(x) * 8))
+        struct.pack_into("<h", rec, 8, round((n - far(64 - z)) * 8))
+        pnd += rec
+    pads = {t + q for t in tb_padart.pad_tiles(read(folder, ".PLD")[1]) for q in tb_padart.QUAD}
+    tiles = tb_padart.tiles_offset(was)
+    plain = next(i for i in range(4096) if i not in pads)
+    pnd += struct.pack("<H", 0)                # turrets and vehicles
+    pnd += was[tiles - 2:tiles] * ((n + 1) * (n + 1)) + was[tiles + plain * 28:tiles + plain * 28 + 28] * (n * n)
+    pnd += bytes(4 * n * n) + struct.pack("<hH", 0, 0)          # what the ground does; the moving pictures
+    tb_padart.settle_pads(pnd, pld, tb_padart.PadArt(read(disc, ".PND")[1], read(disc, ".PLD")[1]), side=n)
+
+    pth_path, pth = read(folder, ".PTH")
+    for path, data in ((pld_path, pld), (pnd_path, pnd), (pth_path, bytes(4 * n * n) + pth[128 * 128:])):
+        with open(path, "wb") as f:
+            f.write(data)
+
+
+def resize_empty(entry, n):
+    """The size chosen in the page for an empty map just made (its mark "empty"), before anything is on it"""
+    import editor_server
+    from levelgen.size import SIZES
+    if n not in SIZES:
+        raise ValueError(f"a map is {SIZES[0]} to {SIZES[-1]} tiles a side, in steps of 8, not {n!r}")
+    entry = str(entry).zfill(4)
+    if not saved_manifest(entry).get("empty"):
+        raise ValueError("only an empty map just made can change its size")
+    dst = os.path.join(MODS, entry)
+    pnd = next(os.path.join(dst, f) for f in os.listdir(dst) if f.upper().endswith(".PND"))
+    with open(pnd, "rb") as f:
+        side = tb_padart.side_of(f.read(12))
+    if side == n:
+        return
+    if side != 64:
+        raise ValueError("this map has its size already")
+    _spread(dst, os.path.join(BIND, entry), n)
+    n = int(entry) - 512
+    middle = _levels_rows(os.path.join(BIND, "0955", "LEVELS.BIN"), n)[0]
+    editor_server.apply_zonecfg(n, [middle] + [CORNER_ZONE] * 4)
+
+
 def new_empty(name="", author="", out_dir=None, look=""):
     """A new custom map to make from nothing: Quarrelsome Quarry's level with its ground flat and all of one plain
     tile, and nothing on it but its 4 pads, their bases and flags and its crate zones (the teams need them). Exported
@@ -600,6 +686,7 @@ def new_empty(name="", author="", out_dir=None, look=""):
     editor_server.apply_edits(entry, {
         "hm": base64.b64encode(struct.pack("<%dh" % (65 * 65), *([level] * (65 * 65)))).decode(),
         "tiles": base64.b64encode(bytes(tiles)).decode(),
+        "pth": base64.b64encode(bytes(128 * 128)).decode(),      # the river's water and mud went with its tiles
         "instFull": inst,
         "s6": {"extra": (lvl["s6"] or {}).get("extra", 0), "records": []},
         "s10": [],
@@ -612,7 +699,7 @@ def new_empty(name="", author="", out_dir=None, look=""):
                "graphics": look or "sd"},
               open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     r = export(entry, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
-    return _made(r, entry, look)
+    return _made(r, entry, look, empty=True)
 
 
 def main(argv):

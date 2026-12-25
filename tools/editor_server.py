@@ -1888,7 +1888,9 @@ class H(BaseHTTPRequestHandler):
                 if WORK and EDIT_LEVEL:   # its id stays the one it was made with: the package is replaced, not added
                     body["id"] = custom_map().get("id", "")
                 self._json(export_to_game(body["entry"], body))
-            elif self.path == "/api/graphics":   # what the map is made for (look.js): in its package at once
+            elif self.path == "/api/graphics":   # what the map is made for (look.js), and an empty map's size: in its package at once
+                if body.get("size"):
+                    tb_tbmap.resize_empty(body["entry"], body["size"])
                 tb_tbmap.settings(body["entry"], {"graphics": body.get("graphics")})
                 tb_ai.want({"graphics": body["graphics"]})
                 if WORK and EDIT_LEVEL:

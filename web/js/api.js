@@ -34,7 +34,7 @@ export const api = {
   config: () => j('/api/config'),
   build: () => j('/api/build', { method: 'POST', body: '{}' }),
   ai: (what, body) => j('/api/ai/' + what, body && { method: 'POST', body: JSON.stringify(body) }),
-  graphics: (entry, graphics) => j('/api/graphics', { method: 'POST', body: JSON.stringify(withSession({ entry, graphics })) }),
+  graphics: (entry, graphics, size) => j('/api/graphics', { method: 'POST', body: JSON.stringify(withSession({ entry, graphics, size })) }),
   exportTbmap: opts => j('/api/export_tbmap', { method: 'POST', body: JSON.stringify(withSession(opts)) }),
 };
 
