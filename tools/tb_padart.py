@@ -534,10 +534,11 @@ def _free_cells(tim, pnd, art=None, pads=()):
     than a pad of 3 x 3 crates needs: after them come those of the 2 x 2 picture (art), which such a map doesn't show,
     when only its pads (pads: their first tiles, while they are still there) use them. restore_small() puts them back."""
     _, _, _, cols, rows = _tim(tim)
-    off = tiles_offset(pnd)
-    n1 = max(struct.unpack_from("<h", pnd, off + ANIM)[0], 0)
-    tiles = [_cell_of(pnd[off + i * REC:off + i * REC + 3], cols) for i in range(4096)]
-    runs = [bytes(pnd[off + ANIM + 2 + i * 12:off + ANIM + 14 + i * 12]) for i in range(n1)]
+    with sized(side_of(pnd)):                        # the level's own, whatever map its pads' picture is read from
+        off, squares, frames = tiles_offset(pnd), SIDE * SIDE, _anim(tiles_offset(pnd))
+    n1 = max(struct.unpack_from("<h", pnd, frames)[0], 0)
+    tiles = [_cell_of(pnd[off + i * REC:off + i * REC + 3], cols) for i in range(squares)]
+    runs = [bytes(pnd[frames + 2 + i * 12:frames + 14 + i * 12]) for i in range(n1)]
     used = {*tiles, *(_cell_of(r, cols) for r in runs)}
     free = sorted((c for c in range(cols * rows) if c not in used),
                   key=lambda c: any(any(tim[o:o + 32]) for o in _cell(tim, c)))
