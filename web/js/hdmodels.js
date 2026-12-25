@@ -16,17 +16,24 @@ async function start() {
   const [wasm, arms] = await Promise.all([get('/js/hdmodels.wasm'), get('/js/hd_arms.dat')]);
   const w = new Worker('/js/hdmodelwork.js');
   w.onmessage = ({ data: d }) => {
+    if (d.failed) { console.error(d.failed); missing(); d = { id: d.id, pictures: [] }; }
     for (const p of d.pictures) pictures.set(p.pic, p);
     const done = waiting.get(d.id);
     waiting.delete(d.id);
-    if (done) done(d);
+    if (done) done(d.pads || d.verts ? d : null);
   };
   w.onerror = stop;
   w.postMessage({ wasm, arms }, [wasm, arms]);
   return w;
 }
+let told = false;
+function missing() {
+  if (!told && HD.tell) HD.tell('', 'Some things on the map can’t be drawn in HD here: they show their original pictures.');
+  told = true;
+}
 function stop() { // the original models show again
   broken = true;
+  missing();
   for (const done of waiting.values()) done(null);
   waiting.clear();
 }

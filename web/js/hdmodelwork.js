@@ -32,7 +32,7 @@ function pads({ atlas, plain, pads: tiles }) {
   return out;
 }
 
-onmessage = async ({ data: d }) => {
+async function work(d) {
   if (d.wasm) {
     ready = WebAssembly.instantiate(d.wasm, { wasi_snapshot_preview1: wasi }).then(w => { e = w.instance.exports; e._initialize(); give(new Uint8Array(d.arms), e.tb_arms); });
     return;
@@ -57,4 +57,5 @@ onmessage = async ({ data: d }) => {
     else pictures.push({ pic, w: SIZE, h: SIZE, data: cut(e.tb_picture(tex, SIZE), SIZE * SIZE * 4) });
   }
   postMessage({ id: d.id, how, verts, parts, pictures }, [verts, ...pictures.map(p => p.data)]);
-};
+}
+onmessage = ({ data: d }) => work(d).catch(x => postMessage({ id: d.id, failed: String(x) })); // told: the page's onerror hears nothing of a promise

@@ -11,7 +11,7 @@ const KINDS = [
   { id: 'hd', name: 'HD', beta: true, text: 'The ground, the pads and the things on the map redrawn. What the game has no HD drawing of yet, animals for one, keeps its original one.' },
 ];
 const SIZES = [64, 72, 80, 88, 96, 104, 112, 120];
-let now = 'sd', isNew = false, isEmpty = false, entry = '';
+let now = 'sd', isNew = false, isEmpty = false, entry = '', turn = 0; // turn: one more at every map and every choice, so that what was read before a choice doesn't undo it
 
 function render() {
   document.querySelectorAll('.look-pick').forEach((box, n) => {
@@ -27,10 +27,10 @@ function show(kind) {
   update();
 }
 async function load() {
-  const of = entry = store.entry;
+  const of = entry = store.entry, mine = ++turn;
   let s = {};
   try { s = await api.tbmap(of); } catch (e) { /* no package: the original look */ }
-  if (of !== store.entry) return;
+  if (of !== store.entry || mine !== turn) return;
   isNew = !!s.new;
   isEmpty = isNew && !!s.empty && new URLSearchParams(location.search).get('go') !== 'ai';      // Create with AI has its own Map size
   show(s.graphics === 'hd' ? 'hd' : 'sd');
@@ -38,6 +38,7 @@ async function load() {
 }
 async function choose(kind, size) {
   const was = now;
+  turn++;
   show(kind);
   try {
     await api.graphics(store.entry, kind, size);
@@ -64,7 +65,7 @@ export function wire() {
   HD.tell = (text, bad) => {
     $('hd-wait').textContent = text;
     $('hd-wait').hidden = !text;
-    if (bad) store.say('⚠ The HD look can’t be drawn here. The map shows its original pictures; nothing of it has changed.');
+    if (bad) store.say('⚠ ' + bad);
   };
   store.onChange(what => { if (what === 'level') load(); });
 }
