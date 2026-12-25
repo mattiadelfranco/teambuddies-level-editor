@@ -1,5 +1,5 @@
 // one painter: hd.wasm (the game's own runtime/hd_land.cpp) on this level; asked for blocks of squares, 8 x 8 each
-let e = null, blocks = [];
+let e = null, ready = null;
 const wasi = new Proxy({}, { get: (_, k) => (...a) => {
   const v = new DataView(e.memory.buffer);
   if (k === 'clock_time_get') { v.setBigUint64(a[2], BigInt(Math.round(performance.now() * 1e6)), true); return 0; }
@@ -14,8 +14,9 @@ function send(k, n) {
   const v = e.memory.buffer.slice(e.tb_mesh_at(), e.tb_mesh_at() + np * 16), t = e.memory.buffer.slice(e.tb_tris_at(), e.tb_tris_at() + nt * 4);
   postMessage({ k, n, v, t, nt, np, has, single }, [v, t]);
 }
-onmessage = async ({ data: d }) => {
-  if (d.wasm) { e = (await WebAssembly.instantiate(d.wasm, { wasi_snapshot_preview1: wasi })).exports; e._initialize(); return; }
+async function work(d) {
+  if (d.wasm) { ready = WebAssembly.instantiate(d.wasm, { wasi_snapshot_preview1: wasi }).then(w => { e = w.exports; e._initialize(); }); return; }
+  await ready; // the first map comes before the painter is there: Firefox starts it only after the messages already waiting
   give(d.atlas.idx, i => give(d.atlas.rgb, c => e.tb_atlas(i, d.atlas.w, d.atlas.h, c, d.atlas.rgb.length / 48)));
   give(d.trees, p => e.tb_trees(p, d.trees.length / 3));
   give(d.hm, h => give(d.tiles, t => e.tb_map(h, t)));
@@ -26,4 +27,6 @@ onmessage = async ({ data: d }) => {
     send(k, d.n);
   }
   postMessage({ done: d.n, plain });
-};
+}
+// what goes wrong in here never reaches the page's onerror by itself (it is in a promise): told, or the page would wait for ever
+onmessage = ({ data: d }) => work(d).catch(x => postMessage({ n: d.n, failed: String(x) }));

@@ -101,9 +101,26 @@ function shelve(from, i, n, turn) { // the picture of square i of a block of the
 
 // ---------------------------------------------------------------- the painters: the game's level is 64 x 64, 8 x 8 blocks
 const blockOf = i => (i >> 9) * 8 + ((i & 63) >> 3);
+// the wait must end, with the pictures or with a message: a minute without a word from anyone is taken as a failure
+let quiet = 0;
+const working = new Set();
+const rest = () => { working.forEach(w => w.terminate()); working.clear(); team = null; };
+function waiting(on) {
+  clearTimeout(quiet);
+  const mark = round;
+  quiet = on ? setTimeout(() => { if (mark === round) failed(new Error('no answer from the painters')); }, 60000) : 0;
+}
 function worker(answer) {
   const w = new Worker('/js/hdwork.js');
-  w.onmessage = answer;
+  working.add(w);
+  w.onmessage = m => {
+    if (!working.has(w)) return; // given up, or done
+    try {
+      if (m.data.failed) throw new Error(m.data.failed);
+      waiting(true);
+      answer(m);
+    } catch (e) { failed(e); }
+  };
   w.onerror = () => failed(new Error('a painter stopped'));
   w.postMessage({ wasm });
   return w;
@@ -219,7 +236,7 @@ function sheets(flat) {
   for (let j = 0; j < flat.length; j += ROW * ROW) all.push(flat.slice(j, j + ROW * ROW));
   if (!all.length) return finish();
   const w = worker(({ data: d }) => {
-    if (mark !== round) { w.terminate(); return; }
+    if (mark !== round) { w.terminate(); working.delete(w); return; }
     if (d.done !== undefined) { if (d.done === all.length - 1) { w.terminate(); finish(); } return; }
     const has = new Set(d.has), single = new Map(d.single);
     offscreen(() => {
@@ -262,12 +279,12 @@ async function ended() {
     drop();
     side = map.n > 64 || navigator.deviceMemory <= 4 ? 512 : 1024;
   }
-  team.forEach(w => w.terminate());
-  team = null;
+  rest();
   const px = map.n * TL.tilePx();
   canvas = canvas || document.createElement('canvas');
   canvas.width = canvas.height = px;
   base.pics = new Map();
+  waiting(false);
   HD.ready = dirty = fresh = true;
   if (HD.tell) HD.tell('');
   sync();
@@ -424,10 +441,10 @@ export function sync() {
 function failed(e) {
   console.error(e);
   round++;
-  if (team) team.forEach(w => w.terminate());
-  team = null;
+  waiting(false);
+  rest();
   HD.ready = false;
-  if (HD.tell) HD.tell('', true);
+  if (HD.tell) HD.tell('', 'The HD look can’t be drawn here. The map shows its original pictures; nothing of it has changed. To try again, choose Original and then HD in Map info.');
   look(false);
 }
 const sum = (a, h = 2166136261) => { for (let i = 0; i < a.length; i++) h = Math.imul(h ^ a[i], 16777619); return h >>> 0; };
@@ -435,12 +452,17 @@ const sum = (a, h = 2166136261) => { for (let i = 0; i < a.length; i++) h = Math
 export async function update() {
   const A = TL.T.atlas;
   dirty = true;
-  if (!gl) return;
+  if (!gl) { // no 3D in this browser, so no painting either
+    if (HD.on && !key && HD.tell) HD.tell('', 'The HD look needs WebGL, which this browser doesn’t give. The map shows its original pictures.');
+    key = HD.on ? 'none' : '';
+    return;
+  }
   const there = A && TL.T.entry === store.entry, want = HD.on && there ? store.entry + ' ' + map.n + ' ' + (A.sum || (A.sum = sum(A.idx, sum(A.cluts.flat(2))))) : '';
   if (want === key) return;
   key = want;
   const mark = ++round, was = HD.ready;
   HD.ready = false; busy = 0;
+  waiting(!!want);
   drop();
   if (was) look(false);
   if (HD.tell) HD.tell(want ? 'Drawing the ground in HD…' : '');
