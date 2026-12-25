@@ -33,6 +33,8 @@ PADS_IN = {"farm": 517, "desert": 522, "woods": 526, "snow": 528}
 TOYS_TANK = "tank from the toys"      # the PC port's: the vehicle this battle's crates build
 MOST_KINDS = 4       # a battle has room for 8 kinds of vehicle and turret, and what its crates build takes the others
 MOST = 12            # placed turrets and vehicles on a map of the game's size (more on a bigger one): its own battles have up to 5
+ROOM = 18            # and never more than this on any map: a battle holds no more, those that crates build included
+FREE = 4             # of them the AI is asked to leave for what crates build
 NEAR = 14            # tiles from an enemy's base within which a turret that fires by itself is unfair
 CARRIER = 6          # the type under a vehicle the port names in the last field: what an older one shows
 POWERS = ("speed up", "gun frenzy", "pumped up", "ammo cache", "shield", "jet pack", "rocket boots", "big slap", "base repair",
@@ -298,8 +300,9 @@ def problems(canvas):
     kinds = {(t.kind, t.raw[9]) for t in canvas.turrets if t.raw[9] != 1}
     if len(kinds) > MOST_KINDS:
         out.append(f"{len(kinds)} kinds of turret and vehicle: at most {MOST_KINDS}, or the battle never starts")
-    if len(canvas.turrets) > SZ.most(MOST):
-        out.append(f"{len(canvas.turrets)} turrets and vehicles, copies included: at most {SZ.most(MOST)}")
+    most = min(SZ.most(MOST), ROOM)
+    if len(canvas.turrets) > most:
+        out.append(f"{len(canvas.turrets)} turrets and vehicles, copies included: at most {most}")
     if len(canvas.powerups) > 12:
         out.append(f"{len(canvas.powerups)} power-up places, copies included: at most 12")
     if len(set(v for v in canvas.items if v >= 0)) > 6:

@@ -65,6 +65,10 @@ export const turrets = () => Object.keys(store.cat.staticModels).map(Number).fil
 // follows the toys is one of the crates' own, so it takes none, unless the recipes build no vehicle.
 export const MAX_VEHICLES = 8;
 export const MAX_OTHERS = 12;     // and as many places for buddies, and for weapons
+// And it holds 18 vehicles and turrets at once, copies included, for the map's and for those that crates build meanwhile:
+// the map's past the 18th are missing, and with 18 standing a pile leaves health and ammo in the vehicle's place
+export const MAX_STANDING = 18;
+export const standing = () => (store.ed.extra || []).filter(recordModel).length;
 const TOYS_ROW = 2;   // the most a choice of BATTLE SELECT's TOYS row takes
 const vehicleModels = ids => ids.map(id => store.cat.toys[id]).filter(t => t && t.vehicle).map(t => t.model);
 function turretModels() {

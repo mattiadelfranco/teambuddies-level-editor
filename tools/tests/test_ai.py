@@ -28,6 +28,12 @@ from levelgen import extras, make, plans  # noqa: E402
 KEY = "sk-ant-test-" + "x" * 20 + "9876"
 
 
+class RoomTest(unittest.TestCase):
+    def test_a_big_map_leaves_room_for_the_crates_vehicles(self):
+        self.assertIn("Up to 14 turrets and vehicles in all", tb_ai.guide(120))
+        self.assertIn("Up to 14 turrets and vehicles in all", tb_ai.guide(72))
+
+
 class Api(BaseHTTPRequestHandler):
     """answers with what the test put in server.answers, keeps what it was asked"""
 
