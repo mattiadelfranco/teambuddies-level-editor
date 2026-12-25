@@ -55,6 +55,17 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(tb_tbmap.graphics(tb_tbmap.saved_manifest("0515")), "hd")
         self.assertNotIn("new", tb_tbmap.saved_manifest("0515"))
 
+    def test_only_an_empty_map_just_made_changes_its_size(self):
+        tb_tbmap.import_(self.package())
+        for n in (120, 65, "72", 128):
+            with self.assertRaises(ValueError):
+                tb_tbmap.resize_empty("0515", n)
+        tb_tbmap._made({}, "0515", "", empty=True)
+        self.assertTrue(tb_tbmap.saved_manifest("0515")["empty"])
+        with mock.patch.object(tb_tbmap, "edit_folder", lambda e: os.path.join(self.mods, e)):
+            tb_tbmap.settings("0515", {"graphics": "sd"})
+        self.assertNotIn("empty", tb_tbmap.saved_manifest("0515"))
+
     def test_a_small_file_that_unpacks_to_a_lot(self):
         level = {"level/" + n: b"x" for n in LEVEL}
         path = self.package({**level, "music.mp3": bytes(33 << 20)})
