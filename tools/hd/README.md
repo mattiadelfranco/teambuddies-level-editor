@@ -11,7 +11,7 @@ They hold nothing from the game's disc: the pictures and the shapes are made in 
 run on Windows, macOS and Linux.
 
 - Built from team-buddies-online, `main`, commit `24d0071`. The game's files are taken unchanged.
-  In `hdmodels.wasm` the buddies are newer, from commit `0d05de3`: its `runtime/hd_buddy_shapes.inc`, and `rest_of()` of its
+  In `hdmodels.wasm` the buddies are newer, from commit `5ed9bb1`: its `runtime/hd_buddy_shapes.inc`, and `rest_of()` of its
   `runtime/hd_buddy.cpp`. The rest of that commit's `runtime/` needs more than `shim/` has.
 - To build them again: `sh tools/hd/build.sh <the game's repository>`, then change the commit above.
 - `painter.cpp` is what the page calls for the ground (`web/js/hdwork.js`; `web/js/hdground.js` says how the pictures are used).
