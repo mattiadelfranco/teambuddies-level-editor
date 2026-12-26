@@ -107,6 +107,15 @@ class CountTest(unittest.TestCase):
         self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 5)["battles"]], [5, 5])
         self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 9)["battles"]], [6, 6])
 
+    def test_the_most_buddies_a_team(self):
+        self.assertEqual([tb_teams.buddies(m) for m in ({}, {"buddies": 5}, {"buddies": 6}, {"buddies": 7}, {"buddies": "6"})],
+                         [4, 5, 6, 4, 4])
+        self.assertEqual(tb_teams.set_buddies({}, 6), {"buddies": 6})
+        self.assertEqual(tb_teams.set_buddies({"buddies": 6}, 4), {})
+        for bad in (3, 7, "5", None, True):
+            with self.assertRaises(ValueError):
+                tb_teams.set_buddies({}, bad)
+
     def test_goals_follow_their_team(self):
         ms = tb_mission.from_model({"timeLimit": 0, "hudSensor": -1, "hudTotal": 0, "powerUps": 1, "start": [],
                                     "records": [sensor(k, 6, owner=k, teams=[[k, 0]]) for k in range(4)]}, EMPTY)

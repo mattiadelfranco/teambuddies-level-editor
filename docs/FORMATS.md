@@ -818,6 +818,8 @@ How many teams a level has is the number of its pads (PLD s0), in order: team n 
 - **Most players** of a battle: its record in DAT 3, or `battles[].players` in a `.tbmap`. The export writes the number
   of pads there, and the port never plays more teams than the map has pads.
 - **House and flag pole**: each pad in its turn takes the nearest one no other has taken (GAME `800E3214`), however far.
+- **How many buddies a team can have**: 4, written in the game's code. The PC port plays with up to 6, the places a team's
+  record has for its members: `"buddies"` in a `.tbmap`, for the player to change before a battle.
 - **Who starts where**: team n at pad n in the story, Capture and Bomb Ball. In Death Match and Domination the game draws
   the order, and online the port draws it for every battle. `"starts": "fixed"` in a `.tbmap` turns both draws off.
 - **Alliances** (type 8 records of the mission script) go by team number, one way, and are read in every battle type.

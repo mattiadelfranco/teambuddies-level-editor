@@ -5,7 +5,7 @@
 // a new one), for the goals in the battle's script; SIDE: its side when the alliances are sides.
 // store.ed.teams (from /api/teams): room (the most teams on this map), wrong (what the
 // map said when it was read, if more teams than it has pads; else 0), starts ('fixed'
-// or 'shuffled'), allies ('none', 'sides' or 'custom': made by hand in the script), battles (their names), and
+// or 'shuffled'), buddies (the most a team can have, 4 to 6), allies ('none', 'sides' or 'custom': made by hand in the script), battles (their names), and
 // alliesTouched.
 import { store, tos16, CORNER } from './store.js';
 import * as It from './items.js';
@@ -25,7 +25,7 @@ export function start(ed, t) {
   const sides = Array.isArray(t.sides) ? t.sides : null;
   if (sides) ed.s0.forEach((p, i) => { p[SIDE] = sides[i] === undefined ? i % 2 : sides[i]; });
   const n = Math.min(ed.s0.length, t.room);
-  ed.teams = { room: t.room, wrong: t.set !== null && t.set > n ? t.set : 0, starts: t.starts, battles: t.battles,
+  ed.teams = { room: t.room, wrong: t.set !== null && t.set > n ? t.set : 0, starts: t.starts, buddies: t.buddies, battles: t.battles,
     allies: sides ? 'sides' : t.sides === 'custom' ? 'custom' : 'none', alliesTouched: false };
 }
 
@@ -38,7 +38,7 @@ export function edits(ed) {
     seen.add(was);
     return was;
   });
-  const out = { order, starts: t.starts };
+  const out = { order, starts: t.starts, buddies: t.buddies };
   const sides = sidesNow();
   if (n > 1 && (t.alliesTouched || sides)) out.sides = sides;
   return out;

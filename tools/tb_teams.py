@@ -17,6 +17,7 @@ RAW = os.path.join(DATA, "dat_estratto/raw")
 MAX_TEAMS = 6    # in a custom map: the PC port plays 5 and 6 teams too, on one PC and online (its runtime/six.cpp)
 GAME_TEAMS = 4   # what the game itself knows: its scripts' own lists, its goals, a level on the console's disc
 STARTS = ("fixed", "shuffled")
+GAME_BUDDIES, MAX_BUDDIES = 4, 6   # the most buddies a team can have: in the game, and in a custom map (the port's six.cpp)
 
 
 # ------------------------------------------------------------- how many --
@@ -45,6 +46,22 @@ def set_count(manifest, mission, count):
     new = [dict(b, players=count) for b in now]
     if new and new != now:
         manifest["battles"] = new
+    return manifest
+
+
+def buddies(manifest):
+    """the most buddies a team can have on the map (the manifest's "buddies"; missing: the game's 4)"""
+    v = manifest.get("buddies")
+    return v if type(v) is int and GAME_BUDDIES <= v <= MAX_BUDDIES else GAME_BUDDIES
+
+
+def set_buddies(manifest, v):
+    """... written only when it is not the game's"""
+    if type(v) is not int or not GAME_BUDDIES <= v <= MAX_BUDDIES:
+        raise ValueError(f"buddies: {GAME_BUDDIES} to {MAX_BUDDIES} a team")
+    manifest.pop("buddies", None)
+    if v != GAME_BUDDIES:
+        manifest["buddies"] = v
     return manifest
 
 

@@ -580,7 +580,7 @@ def api_mission(entry, mode=None):
 
 def api_teams(entry):
     """What the Teams list needs besides the pads: room (the most teams of a battle on this map), set (the teams the map
-    was set to until now), starts, and sides (tb_teams.get_sides; None too when it has no battle to be allied in)."""
+    was set to until now), starts, buddies (the most a team can have) and sides (tb_teams.get_sides; None too when it has no battle to be allied in)."""
     n = int(entry) - 512
     man = tb_tbmap.saved_manifest(entry)
     pads = _bases(entry)
@@ -591,6 +591,7 @@ def api_teams(entry):
     sides = [tb_teams.get_sides(tb_mission.load(b["slot"], b["path"]), count) for b in played] if count > 1 else []
     return {"room": room, "set": max((c for c in counts if c <= tb_teams.GAME_TEAMS), default=None),
             "starts": man.get("starts") if man.get("starts") in tb_teams.STARTS else "shuffled",
+            "buddies": tb_teams.buddies(man),
             "battles": [b["name"] for b in played],
             "sides": None if not sides else sides[0] if all(s == sides[0] for s in sides) else "custom"}
 
@@ -613,13 +614,15 @@ def team_scripts(entry, teams, made):
 
 
 def save_teams(entry, teams):
-    """where the teams start, in the level's manifest (how many they are goes in when it is exported: tb_tbmap.py)"""
+    """where the teams start and the most buddies each can have, in the level's manifest (how many they are goes in when it is exported: tb_tbmap.py)"""
     path = os.path.join(MODS, entry, "tbmap.json")
     man = tb_tbmap.saved_manifest(entry)
     if teams.get("starts") == "fixed":
         man["starts"] = "fixed"
     else:
         man.pop("starts", None)
+    if "buddies" in teams:
+        tb_teams.set_buddies(man, teams["buddies"])
     with open(path, "w", encoding="utf-8") as f:
         json.dump(man, f, indent=2, ensure_ascii=False)
 
