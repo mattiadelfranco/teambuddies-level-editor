@@ -32,6 +32,8 @@ export function render() {
   h += T.room() ? '<button type="button" class="add" data-do="add">+ Add a team</button>' : `<p class="hint">${T.FULL()}</p>`;
   h += `<p class="hint">${!battle ? 'The first team is yours.' : n < 2 ? 'A battle needs two teams.' : n === 2 ? 'For 2 players.' : `For 2 ${n === 3 ? 'or' : 'to'} ${n} players.`}</p>`;
   h += `<div class="box"><h3>Pads</h3><p class="hint">Every team stacks its crates on a pad of ${ed.padSize} × ${ed.padSize}. <button type="button" class="link" data-do="pads">Change the size</button></p></div>`;
+  if (battle && cfg.port) h += `<div class="box"><h3>Max buddies</h3>${seg('buddies', [4, 5, 6].map(v => [v, v]), t.buddies)}
+    <p class="hint">The most buddies a team can have${t.buddies === 4 ? ', as in the original game' : ''}. Whoever starts a battle on this map can pick another number.</p></div>`;
   if (battle && n > 1) {
     const fixed = t.starts === 'fixed';
     h += `<div class="box"><h3>Who starts where</h3>${seg('starts', [['fixed', 'In this order'], ['shuffled', 'Drawn each time']], t.starts)}
@@ -100,6 +102,7 @@ export function wire() {
     else if (b.dataset.do === 'show') show(i);
     else if (b.dataset.do === 'up' || b.dataset.do === 'down') act(() => T.moveTeam(i, i + (b.dataset.do === 'up' ? -1 : 1)));
     else if (b.dataset.do === 'starts') act(() => { t.starts = v; });
+    else if (b.dataset.do === 'buddies') act(() => { t.buddies = +v; });
     else if (b.dataset.do === 'allies' && v !== t.allies) act(() => { T.setAllies(v); if (v === 'sides') t.starts = 'fixed'; });
     else if (b.dataset.do === 'side') act(() => {
       const n = Math.min(T.count(), T.SIDE_NAMES.length), most = Math.max(rows, ...store.ed.s0.map(p => (p[T.SIDE] || 0) + 1));

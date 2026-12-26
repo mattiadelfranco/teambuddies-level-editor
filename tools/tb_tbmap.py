@@ -358,7 +358,7 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
         manifest["modes"] = modes
     # format 2 (the port's docs/TBMAP_FORMAT.md): battles, crates and music from the level's tbmap.json (edited by
     # hand or kept from an imported package); rules/, units/ and loading.png from the level's folder
-    for key in ("battles", "crates", "pad_size", "big_crates", "pad_ground", "music", "starts", "hidden"):
+    for key in ("battles", "crates", "pad_size", "big_crates", "pad_ground", "music", "starts", "buddies", "hidden"):
         if key in saved:
             manifest[key] = saved[key]
             manifest["format"] = 2
