@@ -140,3 +140,12 @@ def weapon(bind, folder, number=0):
     pads = [n for n in names if n.startswith("WEAP_") and n.endswith(".PAD")]
     return {"parts": _model(path, lods), "tims": _tims(path) + [_shared(bind, ROW.get(number, 0))],
             "frames": firing(frames(_read(path, pads[0]))) if pads else []}
+
+
+def shot(bind, folder):
+    """{"parts", "tims"} of what the weapon of a folder fires, as it flies"""
+    path = os.path.join(bind, f"{FIRST_FOLDER + folder:04d}")
+    lods = sorted(n for n in os.listdir(path) if n.startswith("P_") and n.endswith(".LOD"))
+    if not lods:
+        raise ValueError("its shot has no model")
+    return {"parts": _model(path, lods[:1]), "tims": _tims(path) + [_shared(bind, 0)]}

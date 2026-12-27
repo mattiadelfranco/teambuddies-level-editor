@@ -66,6 +66,9 @@ function meshOf(a, colors, team, hot) {
       for (const q of t) { solid.push([q.p, unit(q.n), c, l.low]); if (l.ink) hull.push([q.p, q.out, BLACK, 255]); }
     }
   }
+  return packedMesh(solid, hull);
+}
+function packedMesh(solid, hull) {
   const all = [...solid, ...hull], b = new ArrayBuffer(all.length * SIZE), v = new DataView(b);
   all.forEach(([p, n, c, low], i) => {
     for (let k = 0; k < 3; k++) { v.setFloat32(i * SIZE + k * 4, p[k], true); v.setFloat32(i * SIZE + 12 + k * 4, n[k], true); v.setUint8(i * SIZE + 32 + k, c[k]); }
@@ -80,11 +83,11 @@ const once = (key, f) => { if (!kept.has(key)) { const p = f(); kept.set(key, p)
 const hold = (folder, row) => once(`f${folder}/${row}`, () => api.weaponHold(folder, row));
 // the colours of a weapon's drawing, those that cover most first: [{color, share}]; null: the game has no HD drawing of it
 export async function colorsOf(folder, models = {}) {
-  const [w, all] = await Promise.all([hold(folder, 0), known()]), area = {};
+  const [w, all] = await Promise.all([things(typeof folder === 'object' ? folder : { folder }), known()]), area = {};
   let any = false;
   for (const p of w.parts) {
     const a = p.hash && (models[p.hash] ? mine(models[p.hash]) : all.get(p.hash));
-    if (!a) continue;
+    if (!a || folder.only && folder.only !== p.hash) continue;
     any = true;
     for (const f of a.faces) {
       const l = a.looks[f.look];
@@ -103,6 +106,7 @@ export async function handOf(folder) {
 }
 
 // ---- drawing ----
+const TALL = 0.26;      // half the height seen from a distance of one
 const VS = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aU;attribute vec4 aC;
   uniform mat4 uVP,uM;uniform float uLine;uniform highp int uKind;varying vec3 vN,vP;varying vec2 vU;varying vec4 vC;
   void main(){vec4 p=uM*vec4(aP,1.0);vN=(uM*vec4(aN,0.0)).xyz;vU=aU;vC=aC;
@@ -169,7 +173,7 @@ class Scene {
   }
   // cam: {yaw, tilt, far, at: the point looked at}
   draw(cam) {
-    const gl = this.gl, L = this.at, w = this.cv.width, h = this.cv.height, tall = 0.26;      // half the height seen from a distance of one
+    const gl = this.gl, L = this.at, w = this.cv.width, h = this.cv.height, tall = TALL;
     const f = [0, -Math.sin(cam.tilt), Math.cos(cam.tilt)], u = [0, Math.cos(cam.tilt), Math.sin(cam.tilt)], eye = cam.at.map((x, i) => x - f[i] * cam.far);
     // x to the right, y up, z away: the game's own way round
     const near = 0.05, end = 60, sx = h / w / tall, sy = 1 / tall, a = (end + near) / (end - near), b = -2 * end * near / (end - near), e = [-eye[0], -dot(u, eye), -dot(f, eye)];
@@ -198,14 +202,65 @@ class Scene {
   }
 }
 
-// a weapon's parts as meshes. look: {folder, row, colors, models}
+// ---- models built in the workshop (shapes.js) ----
+const YELLOW = [236, 196, 74];
+// faces of build(), in the page's own axes, as triangles; picked: the piece with a yellow line around it
+function builtMesh(faces, team, picked) {
+  const solid = [], hull = [], key = (p, k) => k + '/' + p.map(x => Math.round(x * 4000)).join(), ways = new Map();
+  for (const f of faces) {
+    const t = f.t = [];
+    for (let i = 1; i + 1 < f.v.length; i++) {
+      const q = [0, i, i + 1], c = cross(sub(f.v[i], f.v[0]), sub(f.v[i + 1], f.v[0]));
+      if (dot(c, f.n[0]) + dot(c, f.n[i]) + dot(c, f.n[i + 1]) < 0) q.reverse();
+      t.push(q);
+    }
+    if (!f.ink) continue;
+    const c = cross(sub(f.v[1], f.v[0]), sub(f.v[2], f.v[0])), n = unit(dot(c, f.n[0]) < 0 ? c.map(x => -x) : c), as = n.map(x => Math.round(x * 50)).join();
+    for (const v of f.v) { const k = key(v, f.piece); if (!ways.has(k)) ways.set(k, new Map()); ways.get(k).set(as, n); }
+  }
+  const outs = new Map([...ways].map(([k, m]) => { const all = [...m.values()], a = unit([0, 1, 2].map(i => all.reduce((x, n) => x + n[i], 0))), c = all.reduce((x, n) => x + dot(a, n), 0) / all.length; return [k, a.map(x => x * Math.min(1.9, 1 / Math.max(c, 0.3)))]; }));
+  for (const f of faces) {
+    const c = f.team ? team[f.team - 1] : rgb(f.color), line = f.piece === picked ? YELLOW : BLACK;
+    for (const t of f.t) for (const i of t) { solid.push([f.v[i], f.n[i], c, f.low]); if (f.ink) hull.push([f.v[i], outs.get(key(f.v[i], f.piece)), line, 255]); }
+  }
+  return packedMesh(solid, hull);
+}
+// where a part's pieces are measured: forward, up and right of a Buddy who holds it, from the middle of the game's own drawing,
+// in hundredths of a tile. to: [forward, up, right] -> the page's; from: back; way: the same for a direction
+function frameOf(place, [lo, hi]) {
+  const rows = [6, 3, 0].map(r => [0, 1, 2].map(c => place[r + c])), axes = [], mid = lo.map((x, i) => (x + hi[i]) / 2);
+  for (const row of rows) { const k = [0, 1, 2].filter(i => !axes.some(a => a[0] === i)).sort((a, b) => Math.abs(row[b]) - Math.abs(row[a]))[0]; axes.push([k, row[k] < 0 ? -1 : 1]); }
+  const way = q => { const o = [0, 0, 0]; axes.forEach(([k, s], i) => { o[k] = q[i] * s; }); return o; }, back = p => axes.map(([k, s]) => p[k] * s);
+  return { way, back, to: q => way(q).map((x, i) => x / 100 + mid[i]), from: p => back(sub(p, mid)).map(x => x * 100), size: back(sub(hi, lo)).map(x => Math.abs(x) * 100) };
+}
+const boxOf = pts => [Math.min, Math.max].map(f => [0, 1, 2].map(k => pts.reduce((m, p) => f(m, p[k]), f === Math.min ? 1e9 : -1e9)));
+const things = src => (src.shot === undefined ? hold(src.folder, src.row || 0) : once('shot' + src.shot, () => api.shotHold(src.shot)));
+// the parts of a weapon, or of its shot ({shot: folder}), that the game has an HD drawing of: [{hash, name, place, frame}]
+export async function partsOf(src) {
+  const [w, all] = await Promise.all([things(src), known()]), out = [];
+  for (const p of w.parts) if (all.has(p.hash) && !out.some(o => o.hash === p.hash)) { const a = all.get(p.hash); out.push({ hash: p.hash, name: p.name, place: p.place, frame: frameOf(p.place, boxOf(a.faces.flatMap(f => f.c.map(i => a.corner(i).p)))) }); }
+  return out;
+}
+// a drawing as a piece of shapes.js, in the measure of `frame`: the game's of that hash, or one the player brought in
+export async function pieceOf(hash, data, frame) {
+  const a = data ? mine(data) : (await known()).get(hash), faces = a.faces.map(f => { const l = a.looks[f.look], c = f.c.map(a.corner); return { v: c.map(q => frame.from(q.p)), n: c.map(q => frame.back(unit(q.n))), color: hex(...l.rgb), team: l.team, low: l.low, ink: !!l.ink }; });
+  const [lo, hi] = boxOf(faces.flatMap(f => f.v)), at = lo.map((x, i) => (x + hi[i]) / 2), size = lo.map((x, i) => Math.max(0.01, hi[i] - x));
+  for (const f of faces) f.v = f.v.map(p => sub(p, at));
+  return { at, size, faces };
+}
+// a part's faces in the page's axes, and as the numbers tb_shapes.py makes a drawing of
+export const inPage = (faces, frame) => faces.map(f => ({ ...f, v: f.v.map(frame.to), n: f.n.map(n => unit(frame.way(n))) }));
+export const asNumbers = faces => faces.map(f => [f.color, f.team, f.low, f.ink ? 1 : 0, f.v.flatMap((p, i) => [...p.map(x => +x.toFixed(6)), ...f.n[i].map(x => +x.toFixed(3))])]);
+
+// a weapon's parts as meshes. look: {folder, row, colors, models}, or {shot: folder, ...}; built: {hash: faces of inPage()}, with `picked`
 const meshes = new Map();
 async function weaponThings(look, team, hot) {
-  const [w, all] = await Promise.all([hold(look.folder, look.row || 0), known()]), out = [];
+  const [w, all] = await Promise.all([things(look), known()]), out = [];
   for (const p of w.parts) {
     if (!p.hash) continue;
+    if (look.built && look.built[p.hash]) { out.push({ mesh: builtMesh(look.built[p.hash], team.two, look.picked), place: p.place, bone: p.name, weapon: true, faces: look.built[p.hash], hash: p.hash }); continue; }
     const theirs = look.models && look.models[p.hash], a = theirs ? mine(theirs) : all.get(p.hash);
-    const key = a ? null : `${look.folder}/${look.row}/${p.name}`;
+    const key = a ? null : `${look.shot ?? look.folder}/${look.row}/${p.name}`;
     if (key && !meshes.has(key)) meshes.set(key, drawModel(`weapon/${look.folder}/${look.row}`, w.tims, p.model, 0));      // no HD drawing: the game's own model
     const mesh = a ? meshOf(a, look.colors || {}, team.two, hot) : await meshes.get(key);
     if (mesh) out.push({ mesh, place: p.place, bone: p.name, weapon: true });
@@ -218,14 +273,15 @@ export class WeaponView {
     this.scene = new Scene(canvas); this.cv = canvas;
     this.team = 0; this.yaw = -2.6; this.tilt = 0.12; this.zoom = 1; this.frame = -1; this.turn = 0;
     new ResizeObserver(() => this.draw()).observe(canvas);
-    let held = null;
-    canvas.addEventListener('pointerdown', e => { held = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
+    let held = null;      // tool: {down, move, up}: what the pointer does before it turns the view; down says if it is its own
+    canvas.addEventListener('pointerdown', e => { canvas.focus({ preventScroll: true }); if (this.tool && this.tool.down(e)) { canvas.setPointerCapture(e.pointerId); return; } held = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointermove', e => {
+      if (this.tool && this.tool.move(e)) return;
       if (!held) return;
       this.yaw += (e.clientX - held[0]) * 0.011; this.tilt = Math.max(-0.35, Math.min(1.3, this.tilt + (e.clientY - held[1]) * 0.008));
       held = [e.clientX, e.clientY]; this.draw();
     });
-    canvas.addEventListener('pointerup', () => { held = null; }); canvas.addEventListener('pointercancel', () => { held = null; });
+    for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { held = null; if (this.tool) this.tool.up(); });
     canvas.addEventListener('wheel', e => { e.preventDefault(); this.zoomBy(Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
     canvas.addEventListener('keydown', e => {
       const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -237,13 +293,14 @@ export class WeaponView {
   async show(look, hot = null) {
     const turn = ++this.turn, team = TEAMS[this.team];
     const b = await once('buddy', api.buddyHold);
-    const body = await once('buddy' + team.n, () => Promise.all(b.parts.filter(p => p.hash).map(async p => ({ mesh: await drawModel('buddy', b.tims, p.model, team.n), bone: p.name }))));
+    this.look = look;
+    const alone = look && (look.shot !== undefined || look.alone);
+    const body = alone ? [] : await once('buddy' + team.n, () => Promise.all(b.parts.filter(p => p.hash).map(async p => ({ mesh: await drawModel('buddy', b.tims, p.model, team.n), bone: p.name }))));
     const { things, w } = look ? await weaponThings(look, team, hot) : { things: [], w: { parts: b.parts, frames: [] } };
     if (turn !== this.turn) return;      // another was asked for since
     this.still = Object.fromEntries(w.parts.map(p => [p.name, p.place]));
-    this.frames = w.frames;
+    this.frames = w.frames || [];
     this.scene.set([...body.filter(t => t.mesh).map(t => ({ ...t, place: this.still[t.bone] || b.parts.find(p => p.name === t.bone).place })), ...things]);
-    this.folder = look && look.folder;
     this.pose(-1);
   }
   pose(n) {      // a frame of the movement, or -1: standing with it
@@ -270,7 +327,40 @@ export class WeaponView {
     const cv = this.cv, k = Math.min(2, window.devicePixelRatio || 1), w = Math.round(cv.clientWidth * k), h = Math.round(cv.clientHeight * k);
     if (!w || !h) return;
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    this.scene.draw({ yaw: this.yaw, tilt: this.tilt, far: 3.5 * Math.max(1, 1.1 * h / w) / this.zoom, at: [0.06, 0.4, 0], line: 1.5 * k });
+    let at = [0.06, 0.4, 0], far = 3.5 * Math.max(1, 1.1 * h / w);
+    if (this.close) {      // near the part that is being made: its middle stays where it is as the view turns
+      const { place, frame, wide } = this.close, m = mul(turned(this.yaw), matrix(place)), p = frame.to([0, 0, 0]);
+      at = [0, 1, 2].map(i => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i]);
+      far = wide * 3.6 * Math.max(1, h / w);
+    }
+    this.cam = { at, far: far / this.zoom, k, w, h };
+    this.scene.draw({ yaw: this.yaw, tilt: this.tilt, far: this.cam.far, at, line: 1.5 * k });
+    if (this.drawn) this.drawn();
+  }
+  // where a place of a part's own is on the page's picture: [x, y, how far] in its pixels
+  seen(p, place) {
+    const m = mul(turned(this.yaw), matrix(place)), { at, far, k, w, h } = this.cam, q = [0, 1, 2].map(i => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i] - at[i]);
+    const s = Math.sin(this.tilt), c = Math.cos(this.tilt), z = -s * q[1] + c * q[2] + far, y = c * q[1] + s * q[2];
+    return [(w / 2 + q[0] / z / TALL * h / 2) / k, (h / 2 - y / z / TALL * h / 2) / k, z];
+  }
+  // a movement on the page, in its pixels, at the depth of the part being made: [across, up, toward] of the view as its frame's forward, up, right
+  pulled(dx, dy) { const s = 2 * TALL * this.cam.far * this.cam.k / this.cam.h * 100, a = this.axes(); return [0, 1, 2].map(i => a.right[i] * dx * s - a.up[i] * dy * s); }
+  axes() {
+    const m = mul(turned(this.yaw), matrix(this.close.place)), s = Math.sin(this.tilt), c = Math.cos(this.tilt), back = v => this.close.frame.back([0, 1, 2].map(i => m[i * 4] * v[0] + m[i * 4 + 1] * v[1] + m[i * 4 + 2] * v[2]));
+    return { right: back([1, 0, 0]), up: back([0, c, s]), toward: back([0, s, -c]) };
+  }
+  // the piece under a place of the page's picture, -1 none
+  at(x, y) {
+    let best = [1e9, -1];
+    for (const t of this.scene.things) for (const f of t.faces || []) {
+      if (!f.ink) continue;
+      const q = f.v.map(p => this.seen(p, t.place));
+      let sign = 0, inside = true;
+      for (let i = 0; i < q.length && inside; i++) { const a = q[i], b = q[(i + 1) % q.length], z = Math.sign((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])); if (z && sign && z !== sign) inside = false; sign = sign || z; }
+      const far = q.reduce((s, p) => s + p[2], 0) / q.length;
+      if (inside && sign && far < best[0]) best = [far, f.piece];
+    }
+    return best[1];
   }
 }
 
@@ -282,7 +372,7 @@ export function weaponPicture(look) {
     if (!things.length) return null;
     small = small || new Scene(Object.assign(document.createElement('canvas'), { width: 176, height: 132 }));
     const hand = things.filter(t => t.bone !== 'bone_back');
-    small.set(hand.length ? hand : things);
+    small.set(hand.length && look.shot === undefined ? hand : things);
     const yaw = -1.2, [lo, hi] = small.box(yaw), at = lo.map((x, i) => (x + hi[i]) / 2);
     small.draw({ yaw, tilt: 0.15, far: 2.1 * Math.max(hi[1] - lo[1], (hi[0] - lo[0]) * 0.75) + (hi[2] - lo[2]) / 2, at, line: 1.8 });
     return small.cv.toDataURL();

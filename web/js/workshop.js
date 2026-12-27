@@ -5,6 +5,7 @@ import { api, cfg } from './api.js';
 import { store } from './store.js';
 import { title } from './statics.js';
 import { TEAMS, WeaponView, colorsOf, handOf, weaponPicture } from './weaponview.js';
+import { Builder, bake, brought } from './builder.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -42,10 +43,20 @@ function change(fn, what = '') {      // what: a drag or a run of typing is one 
   if (!what || what !== step) cur.past.push(was);
   step = what;
   if (cur.past.length > 100) cur.past.shift();
+  rest();
   top(); list();
-  const at = document.querySelector('.ws-now.model .ws-pic');
-  if (at) at.replaceWith(pic({ look: lookOf(cur.now) }));
+  facePic();
 }
+// the game's drawings of the models built here, made anew a moment after a change; saving waits for them
+let baking = Promise.resolve(), restless = 0;
+function rest(at = 500) { clearTimeout(restless); const m = cur; restless = setTimeout(() => settle(m).catch(e => store.say('⚠ ' + e.message)), at); }
+function settle(m) {
+  clearTimeout(restless);
+  const p = baking.catch(() => {}).then(async () => { if (await bake(m.now) && m === cur) { list(); facePic(); } });
+  baking = p;
+  return p;
+}
+function facePic() { const at = document.querySelector('.ws-now.model .ws-pic'); if (at) at.replaceWith(pic({ look: lookOf(cur.now) })); }
 function put(part, f, v, what) {
   change(w => { if (v === undefined || v === own(part, f)) delete w[part][f]; else w[part][f] = v; }, what);
 }
@@ -53,7 +64,8 @@ function undo() {
   if (!cur || !cur.past.length) return;
   cur.now = JSON.parse(cur.past.pop());
   step = '';
-  render();
+  rest(0);
+  if (builder) { builder.at = Math.min(builder.at, Math.max(0, builder.pieces.length - 1)); top(); list(); builder.show(true); } else render();
 }
 const inMap = m => { const s = m.saved, t = s && s.place !== null && (store.ed.weapons.toys || {})[s.place]; return !!t && t.name_en === s.name; };
 
@@ -79,6 +91,7 @@ async function save() {
   if (!cur) return;
   const m = cur, was = m.saved && inMap(m) ? m.saved.place : null;
   try {
+    await settle(m);
     const { weapon } = await api.workshopDo('save', { weapon: m.now });
     m.now = weapon; m.saved = copy(weapon); step = '';
     let also = '';
@@ -174,7 +187,7 @@ function box(name, hint, ...rows) {
 function list() {
   const at = $('ws-list');
   at.replaceChildren(...mine.map(m => {
-    const w = m.now, b = button('', 'ws-item' + (m === cur ? ' on' : ''), () => { cur = m; step = ''; render(); }), t = el('span');
+    const w = m.now, b = button('', 'ws-item' + (m === cur ? ' on' : ''), () => { cur = m; step = ''; leave(); render(); }), t = el('span');
     t.append(el('b', '', w.name || 'No name yet'), el('small', '', `from ${gameName(w.base)}`), el('small', dirty(m) ? 'warn' : '', dirty(m) ? 'Not saved yet' : inMap(m) ? 'In this map' : w.place === null ? 'Not in the crates yet' : `In place of the ${title(game.toys[w.place].name_en)}`));
     if (m === cur) b.setAttribute('aria-current', 'true');
     b.append(pic({ look: lookOf(w) }), t);
@@ -195,6 +208,7 @@ function render() {
   $('ws-start').hidden = mine.length > 1;
   side.hidden = !cur;
   if (!cur) { draw(); return; }
+  if (builder) return;
   if (document.activeElement !== $('ws-name')) $('ws-name').value = cur.now.name;
   $('ws-from').textContent = `started from ${gameName(cur.now.base)}`;
   const at = $('ws-form') ? $('ws-form').scrollTop : 0, was = side.dataset.of, now = `${tab}/${mine.indexOf(cur)}`;
@@ -224,6 +238,28 @@ function draw() {
   view.show(cur ? lookOf(cur.now) : null, hot).then(() => { if (n === shown) $('ws-fire').disabled = !cur || !view.frames.length; }).catch(e => store.say('⚠ The weapon can’t be shown: ' + e.message));
 }
 
+// ---- the model builder, in the place of the tabs ----
+let builder = null;
+function leave() { if (builder) { builder.close(); builder = null; } }
+function buildIt(key, title, first = null, hash = null) {
+  leave(); step = '';
+  builder = new Builder({
+    w: () => cur.now, change, key, view, stage: $('ws-stage'), say: t => store.say(t), title, rest: () => { step = ''; rest(0); },
+    done: () => { leave(); step = ''; rest(0); render(); },
+    pickWeapon: async () => { const f = await choose({ name: 'Take a part from', sub: 'It becomes one more piece of your model.', things: models() }); return f === null ? null : { key: String(f), name: models().find(m => m.id === f).name }; },
+    fileModel: async mesh => { const s = await files(mesh); return s && { data: (await laid(s)).model, name: s.name }; },
+    colors: (b, p) => pieceColors(b, p),
+  }, hash, first);
+  $('ws-side').replaceChildren(builder.panel);
+}
+function pieceColors(b, p) {      // the colours of a drawing that is a piece
+  const at = el('div', 'ws-colors');
+  const src = p.of ? sourceKey(p.of.key) : sourceKey(b.host.key), mesh = p.of ? p.of.hash : b.hash;
+  colorsOf({ ...src, only: mesh }, p.data ? { [mesh]: b.look.data[p.data] } : {}).then(all => { if (all) at.append(...colorRows(all, c => (b.piece && b.piece.colors || {})[c] || c, (c, to, what) => b.set(q => { q.colors = { ...q.colors }; if (to === c) delete q.colors[c]; else q.colors[c] = to; }, what), null)); }).catch(() => {});
+  return at;
+}
+const sourceKey = k => (k[0] === 's' ? { shot: +k.slice(1) } : { folder: +k });
+
 // ---- Look ----
 const lookNow = w => (w.looks[folder(w)] = w.looks[folder(w)] || {});
 function tidyLook(w) {
@@ -239,68 +275,61 @@ function models() {      // the folders of weapon files a weapon can look like: 
 }
 function lookTab() {
   const all = models(), now = all.find(m => m.id === folder()), row = el('div', 'ws-now model');
-  const theirs = (cur.now.looks[folder()] || {}).from || {}, names = Object.values(theirs);
+  const many = Object.values((cur.now.looks[folder()] || {}).pieces || {}).flat().length;
   const t = el('div', 'grow');
-  t.append(el('b', '', names[0] || (now ? now.name : 'Model ' + folder())), el('small', '', names.length ? `Your own, held like the ${now.name}` : 'A model of the game. The Buddy holds it the same way.'));
+  t.append(el('b', '', many ? 'Your own model' : now ? now.name : 'Model ' + folder()), el('small', '', many ? `${many} ${many === 1 ? 'piece' : 'pieces'}, held like the ${now.name}` : 'A model of the game'));
   row.append(pic({ look: lookOf(cur.now) }), t);
-  const act = el('div', 'ws-row');
-  act.append(button('Choose another…', 'pill', async () => {
-    const f = await choose({ name: 'Model', sub: 'How it looks, in the Buddy’s hands and as it fires. What it does stays the same.', things: models() });
-    if (f !== null) { put('weapon', 'model_folder', f); render(); }
-  }));
-  const colors = box('Colours', 'Point at a colour to see where it is. Click it to change it.', el('p', 'hint', 'Reading the colours…'));
+  const f = folder(), l = cur.now.looks[f] || {}, built = !!l.pieces, act = el('div', 'ws-ways'), way = (name, help, go, main) => { const b = button('', main ? 'main' : '', go); b.append(el('b', '', name), el('small', '', help)); return b; };
+  const ways = [
+    way(built ? 'Go on building it' : 'Build and change it', 'Add cubes, balls, tubes… move, bend and colour them.', () => buildIt(String(f), 'Build the model'), true),
+    way('Put my picture on it', 'A photo, a logo or a pattern of yours.', () => buildIt(String(f), 'Build the model', b => b.picture())),
+    way('Bring a 3D file', 'An .obj, with its .mtl or its .png texture.', bring),
+    way('Take another weapon’s model', 'The Buddy holds it as that weapon.', async () => {
+      const n = await choose({ name: 'Model', sub: 'How it looks, and how the Buddy holds it. What it does stays the same.', things: models() });
+      if (n !== null) { put('weapon', 'model_folder', n); render(); }
+    })];
+  act.append(...ways);
+  handOf(f).then(h => { if (!h) for (const b of ways.slice(0, 3)) { b.disabled = true; b.title = 'This model has no HD drawing yet. Take another weapon’s model first.'; } }).catch(() => {});
+  const colors = box('Colours', 'Point at a colour to see where it is. Click it to change it.', el('p', 'hint', 'Reading the colours…')), back = el('div', 'ws-row');
   colors.classList.add('ws-colors');
-  fillColors(colors);
-  const f = folder(), mineToo = cur.now.looks[f] && cur.now.looks[f].models, src = (source.get(cur) || {})[f], own_ = button(mineToo ? 'Import again…' : 'Import my own 3D model…', 'pill', bring);
-  act.append(own_);
-  if (mineToo) act.append(button('Back to the game’s', 'pill', () => { change(w => { const l = w.looks[f]; delete l.models; delete l.from; delete l.colors; tidyLook(w); }); const had = source.get(cur); if (had) delete had[f]; render(); }));
-  handOf(f).then(h => { if (!h) { own_.disabled = true; own_.title = 'This model has no HD drawing yet, so yours has no place to go. Choose another model first.'; } }).catch(() => {});
-  const help = el('p', 'hint', mineToo ? 'To turn it or change its size, import it again.' : 'Your own: an .obj file, with its .mtl for the colours or a .png texture. Choose them together.');
-  if (game.flying.includes(base().model_folder) && !game.flying.includes(folder())) act.append(el('div', 'rc-warn', 'This model has nothing for its shot: players don’t see what it fires fly.'));
-  return [box('Model', '', row, act, mineToo && src ? layBox(cur, f, src) : help), colors, glance()];
+  if (!built) fillColors(colors);
+  if (built || l.models) back.append(button('Start again from the game’s model', 'pill', () => { change(w => { const x = w.looks[f]; for (const k of ['pieces', 'pics', 'data', 'models', 'from', 'colors']) delete x[k]; tidyLook(w); }); render(); }));
+  return [box('Model', '', row, act, back), ...(built ? [] : [colors]), glance()];
 }
-// ---- a 3D model of the player's ----
-const source = new WeakMap();      // of a weapon, by folder: {mesh, obj, mtl, png, name, axes, long, scale, ink}, while the page is open: turned and sized by making it again
+// ---- a 3D file of the player's ----
 const bytes = async f => { const u = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
-function bring() {
-  const m = cur, f = folder(), pick = Object.assign(el('input'), { type: 'file', multiple: true, accept: '.obj,.mtl,.png' });
-  pick.onchange = async () => {
-    const by = Object.fromEntries([...pick.files].map(x => [x.name.toLowerCase().split('.').pop(), x]));
-    if (!by.obj) { store.say('⚠ Choose the .obj file of the model. Its .mtl (colours) and its .png (texture) can come with it.'); return; }
-    if (Object.values(by).some(x => x.size > 8 << 20)) { store.say('⚠ A file is larger than 8 MB. A weapon needs a much simpler model.'); return; }
-    const src = { mesh: await handOf(f), name: by.obj.name, axes: null, scale: 1, ink: true };
-    for (const k of ['obj', 'mtl', 'png']) src[k] = by[k] ? await bytes(by[k]) : '';
-    await lay(m, f, src);
-  };
-  pick.click();
+function files(mesh) {      // {mesh, name, obj, mtl, png} of the files the player chooses, or null
+  return new Promise(done => {
+    const pick = Object.assign(el('input'), { type: 'file', multiple: true, accept: '.obj,.mtl,.png' });
+    pick.oncancel = () => done(null);
+    pick.onchange = async () => {
+      const by = Object.fromEntries([...pick.files].map(x => [x.name.toLowerCase().split('.').pop(), x])), no = t => { store.say('⚠ ' + t); done(null); };
+      if (!by.obj) return no('Choose the .obj file of the model. Its .mtl (colours) and its .png (texture) can come with it.');
+      if (Object.values(by).some(x => x.size > 8 << 20)) return no('A file is larger than 8 MB. A weapon needs a much simpler model.');
+      const src = { mesh, name: by.obj.name, axes: null, scale: 1, ink: true };
+      for (const k of ['obj', 'mtl', 'png']) src[k] = by[k] ? await bytes(by[k]) : '';
+      done(src);
+    };
+    pick.click();
+  });
 }
-let laying = 0;
-async function lay(m, f, src) {
-  const n = ++laying;
+async function laid(src) {
   $('ws-busy').hidden = false;
-  try {
-    const r = await api.workshopDo('model', src);
-    if (n !== laying) return;
-    const fresh = !source.has(m) || !source.get(m)[f];
-    Object.assign(src, { axes: r.axes, long: r.long });
-    source.set(m, { ...source.get(m), [f]: src });
-    if (m === cur) change(w => { const l = w.looks[f] = w.looks[f] || {}; l.models = { [src.mesh]: r.model }; l.from = { [src.mesh]: src.name }; if (fresh) delete l.colors; });
-    if (fresh) store.say(src.png ? 'Your model is in, painted with its texture. Turn it until it sits well in the hand.' : src.mtl ? 'Your model is in. Turn it until it sits well in the hand.' : 'Your model is in, in grey: choose its .mtl too for its colours, or its .png for a texture.');
-  } catch (e) { if (n === laying) store.say('⚠ ' + e.message); }
-  if (n === laying) { $('ws-busy').hidden = true; if (m === cur) render(); }
+  try { return await api.workshopDo('model', src); } finally { $('ws-busy').hidden = true; }
 }
-function layBox(m, f, src) {      // how the model lies in the hand
-  const b = el('div', 'ws-lay'), again = more => lay(m, f, { ...src, ...more }), row = el('div', 'ws-row');
-  const quarter = k => { const a = src.axes.map(x => x.slice()), i = (k + 1) % 3, j = (k + 2) % 3; [a[i], a[j]] = [[a[j][0], -a[j][1]], a[i]]; return a; };
-  for (const [name, k] of [['Turn', (src.long + 1) % 3], ['Tilt', (src.long + 2) % 3], ['Roll', src.long]]) row.append(Object.assign(button(name, 'pill', () => again({ axes: quarter(k) })), { title: 'A quarter turn each time' }));
-  const size = Object.assign(el('input'), { type: 'range', min: 0.5, max: 2, step: 0.05, value: src.scale, id: 'ws-size' }), s = el('div', 'ws-size'), lab = Object.assign(el('label', '', 'Size'), { htmlFor: 'ws-size' });
-  size.onchange = () => again({ scale: +size.value });
-  const ink = el('label', 'tick'), c = Object.assign(el('input'), { type: 'checkbox', checked: src.ink });
-  c.onchange = () => again({ ink: c.checked });
-  ink.append(c, el('span', '', 'Black line around it, like the game’s HD drawings'));
-  s.append(lab, size);
-  b.append(row, s, ink, el('small', '', 'You can turn and size it while this page is open. Later, import it again.'));
-  return b;
+async function bring() {
+  const m = cur, f = String(folder());
+  try {
+    const src = await files(await handOf(+f));
+    if (!src) return;
+    const r = await laid(src), l = copy(m.now.looks[f] || {});
+    delete l.colors; delete l.from;
+    await brought(l, f, src.mesh, r.model, src.name);
+    if (m !== cur) return;
+    change(w => { w.looks[f] = l; });
+    buildIt(f, 'Build the model');
+    store.say(src.png || src.mtl ? 'Your model is in. Turn and size it until it sits well in the hand.' : 'Your model is in, in grey. Give it a colour or a picture here, or bring it again with its .mtl or .png.');
+  } catch (e) { store.say('⚠ ' + e.message); }
 }
 
 async function fillColors(at) {
@@ -311,9 +340,15 @@ async function fillColors(at) {
   at.querySelectorAll(':scope > :not(h3)').forEach(x => x.remove());
   if (!all) { at.append(el('p', 'hint', 'This model has no HD drawing yet, so it keeps the game’s own colours. Choose another model to colour it.')); return; }
   at.append(el('p', 'hint', 'Point at a colour to see where it is. Click it to change it.'));
+  at.append(...colorRows(all, c => ((m.now.looks[f] || {}).colors || {})[c] || c, (c, to, what) => { change(w => { const l = lookNow(w); l.colors = l.colors || {}; if (to === c) delete l.colors[c]; else l.colors[c] = to; tidyLook(w); }, what); draw(); }, c => { if (hot !== c) { hot = c; draw(); } }));
+  at.append(el('p', 'hint', 'What is in the team’s colour stays the team’s, so players can tell who holds it.'));
+}
+
+// all: [{color, share}] of a drawing; now(c): what it is now; put(c, to, what); light(c): shows where it is
+function colorRows(all, now, put, light) {
   const rows = all.map(({ color, share }) => {
-    const row = el('div', 'ws-color'), id = 'ws-c-' + color, now = () => ((m.now.looks[f] || {}).colors || {})[color] || color;
-    const pickIt = Object.assign(el('input'), { type: 'color', id, value: '#' + now().toLowerCase() }), code = Object.assign(el('input'), { type: 'text', value: '#' + now(), maxLength: 7, spellcheck: false });
+    const row = el('div', 'ws-color'), id = 'ws-c-' + color;
+    const pickIt = Object.assign(el('input'), { type: 'color', id, value: '#' + now(color).toLowerCase() }), code = Object.assign(el('input'), { type: 'text', value: '#' + now(color), maxLength: 7, spellcheck: false });
     const back = button('', 'round', () => set(color));
     back.append(icon(BACK)); back.title = 'Back to the first colour'; back.setAttribute('aria-label', back.title);
     const name = el('label', '', share < 0.01 ? 'A small detail' : `${Math.round(share * 100)}% of it`);
@@ -321,21 +356,20 @@ async function fillColors(at) {
     code.setAttribute('aria-label', 'Its code');
     const was = el('span', 'ws-was');
     was.style.background = '#' + color; was.title = 'The first colour';
-    const fill = () => { const c = now(); pickIt.value = '#' + c.toLowerCase(); code.value = '#' + c; back.hidden = was.hidden = c === color; };
-    const set = (c, what) => { change(w => { const l = lookNow(w); l.colors = l.colors || {}; if (c === color) delete l.colors[color]; else l.colors[color] = c; tidyLook(w); }, what); fill(); draw(); };
+    const fill = () => { const c = now(color); pickIt.value = '#' + c.toLowerCase(); code.value = '#' + c; back.hidden = was.hidden = c === color; };
+    const set = (c, what) => { put(color, c, what); fill(); };
     pickIt.oninput = () => { hot = null; set(pickIt.value.slice(1).toUpperCase(), 'color' + color); };
     pickIt.onchange = () => { step = ''; };
     code.onchange = () => { const c = code.value.trim().replace('#', '').toUpperCase(); if (/^[0-9A-F]{6}$/.test(c)) set(c); else { fill(); store.say('⚠ A colour’s code is six letters or digits, such as #1E6BDE.'); } };
-    const light = c => () => { if (hot !== c) { hot = c; draw(); } };
-    row.onmouseenter = light(color); row.onmouseleave = light(null);
-    pickIt.onfocus = light(color); pickIt.onblur = light(null);
+    if (light) { row.onmouseenter = pickIt.onfocus = () => light(color); row.onmouseleave = pickIt.onblur = () => light(null); }
     row.append(pickIt, name, was, code, back);
     fill();
     return row;
   });
-  at.append(...rows.slice(0, 10));
-  if (rows.length > 10) { const more = el('details', 'ws-more'); more.append(el('summary', '', `${rows.length - 10} more small colours`), ...rows.slice(10)); at.append(more); }
-  at.append(el('p', 'hint', 'What is in the team’s colour stays the team’s, so players can tell who holds it.'));
+  if (rows.length <= 10) return rows;
+  const more = el('details', 'ws-more');
+  more.append(el('summary', '', `${rows.length - 10} more small colours`), ...rows.slice(10));
+  return [...rows.slice(0, 10), more];
 }
 
 // ---- What it does ----
@@ -530,11 +564,12 @@ async function show_(yes) {
   $('ws-map').classList.toggle('on', !yes); $('ws-open').classList.toggle('on', yes);
   $('ws-map').setAttribute('aria-pressed', String(!yes)); $('ws-open').setAttribute('aria-pressed', String(yes));
   $(yes ? 'ws-stage' : 'viewport').append($('toast'));
-  if (!yes) return;
+  if (!yes) { leave(); return; }
   if (!game) {
     try {
       const [g, w] = await Promise.all([api.weapons(), api.workshop()]);
       game = g; can = { places: w.places, bases: w.bases };
+      for (const x of w.weapons) for (const [f, l] of Object.entries(x.looks)) if (l.models && !l.pieces) try { for (const [h, d] of Object.entries(l.models)) await brought(l, f, h, d, (l.from || {})[h]); delete l.from; } catch (e) { /* as it is */ }      // made before the builder was
       mine = w.weapons.map(x => ({ saved: x, now: copy(x), past: [] }));
       cur = mine[0] || null;
       view = new WeaponView($('ws-cv'));

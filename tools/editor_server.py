@@ -31,6 +31,7 @@ import tb_tbmap
 import tb_toys
 import tb_hold
 import tb_weapons
+import tb_shapes
 import tb_workshop
 import tb_teams
 import tb_walls
@@ -1548,6 +1549,8 @@ def workshop_post(path, body):
         return {"ok": True}
     if path == "/api/workshop_model":        # a 3D file of the player's as a drawing of the game's HD look
         return {"ok": True, **tb_workshop.model(body)}
+    if path == "/api/workshop_build":        # one built there, from its faces
+        return {"ok": True, "model": base64.b64encode(tb_shapes.record(int(str(body.get("mesh")), 16), body.get("faces") or [])).decode()}
     if path == "/api/workshop_map":          # a map's own set with a weapon in it, or without what is in a toy's place
         numbers = body.get("numbers") or {}
         tb_weapons.check(numbers)
@@ -1783,11 +1786,13 @@ class H(BaseHTTPRequestHandler):
                 return self._json(game_weapons())
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
-        if self.path.startswith("/api/hold/"):   # the Weapon workshop's Buddy, and what it holds: buddy, or folder/weapon
+        if self.path.startswith("/api/hold/"):   # the Weapon workshop's Buddy, and what it holds: buddy, folder/weapon, or shot/folder
             what = self.path.split("/")[3:]
             try:
                 if what == ["buddy"]:
                     return self._json(tb_hold.buddy(BIND))
+                if what[0] == "shot" and len(what) == 2 and what[1].isdigit() and int(what[1]) < 62:
+                    return self._json(tb_hold.shot(BIND, int(what[1])))
                 folder, number = (int(x) if x.isdigit() else -1 for x in what)
                 if not (0 <= folder < 62 and 0 <= number < tb_weapons.WEAPONS):
                     raise ValueError("no such weapon")

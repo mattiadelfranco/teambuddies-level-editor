@@ -24,6 +24,7 @@ export const api = {
   weapons: () => cached('/api/weapons'),
   buddyHold: () => cached('/api/hold/buddy'),
   weaponHold: (folder, weapon) => cached(`/api/hold/${folder}/${weapon}`),
+  shotHold: folder => cached(`/api/hold/shot/${folder}`),
   workshop: () => j('/api/workshop'),
   workshopDo: (what, body) => j('/api/workshop_' + what, { method: 'POST', body: JSON.stringify(body) }),
   weaponSets: () => j('/api/weaponsets'),
