@@ -28,6 +28,16 @@ const TOO_CLOSE = '⚠ A special event is about this object, but another one is 
 
 const copyPairs = c => (c ? c.map(p => p.slice()) : null);
 
+// the weapons the map's own set adds to the game's (workshop.js) are toys too, numbered on from the game's 180
+export const FIRST_OWN = 180, MOST_OWN = 4;
+function ownToys({ cat, ed }) {
+  if (!cat || !cat.toys || !ed) return;
+  for (let t = FIRST_OWN; t < FIRST_OWN + MOST_OWN; t++) {
+    const r = (ed.weapons.toys || {})[t];
+    if (r) { cat.toys[t] = { group: 'weapon', own: true, png: r.icon_png, icon: r.icon }; cat.toyNames[t] = r.name_en; } else if (cat.toys[t]) { cat.toys[t] = {}; delete cat.toyNames[t]; }
+  }
+}
+
 const listeners = [];
 
 export const store = {
@@ -53,7 +63,7 @@ export const store = {
 
   onChange(fn) { listeners.push(fn); },
   rev: 0,               // goes up at every change: what was worked out from the data is worked out again
-  emit(what) { if (what !== 'log') this.rev++; for (const fn of listeners) fn(what); },
+  emit(what) { if (what !== 'log') { this.rev++; ownToys(this); } for (const fn of listeners) fn(what); },
 
   // ---- undo/redo: one snapshot per user gesture ----
   _undo: [], _redo: [], _gesture: false,

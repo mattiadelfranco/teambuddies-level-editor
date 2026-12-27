@@ -609,7 +609,7 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 #ws-name { width: 250px; font-size: 18px; font-weight: 600; background: none; border-color: transparent; }
 #ws-name:hover, #ws-name:focus { background: var(--deep); border-color: var(--edge); }
 #ws-from { color: var(--y); font-size: 13px; white-space: nowrap; }
-#ws-empty { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); width: min(430px, 90%); text-align: center; }
+#ws-empty { position: absolute; left: 50%; top: 5%; transform: translateX(-50%); width: min(430px, 90%); text-align: center; }
 #ws-busy { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); padding: 7px 16px; background: #2a2c34; border: 1px solid var(--edge); border-radius: 99px; }
 .ws-lay { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
 .ws-size { display: grid; grid-template-columns: 40px 1fr; align-items: center; margin-top: 10px; color: var(--dim); font-size: 13px; }
@@ -622,7 +622,7 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 #ws-stage #toast { bottom: 78px; max-width: calc(100% - 32px); }
 #ws-side { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-left: 1px solid var(--line); }
 .ws-tabs { display: flex; flex: none; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.ws-tabs button { flex: auto; padding: 12px 6px; border: 0; border-radius: 0; background: none; color: var(--dim); font-size: 13px; white-space: nowrap; border-bottom: 2px solid transparent; }
+.ws-tabs button { flex: auto; padding: 12px 5px; border: 0; border-radius: 0; background: none; color: var(--dim); font-size: 13px; white-space: nowrap; border-bottom: 2px solid transparent; }
 .ws-tabs button[aria-selected=true] { color: var(--y); font-weight: 600; border-bottom-color: var(--y); }
 #ws-form { flex: 1; overflow-y: auto; padding: 4px 16px 24px; }
 .ws-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -654,6 +654,9 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 .ws-more summary { cursor: pointer; font-weight: 600; }
 .ws-colors .ws-more summary { font-weight: 400; color: var(--y); padding: 6px 0; }
 .ws-more summary em { margin-left: 8px; padding: 1px 8px; border-radius: 99px; background: #3a3218; color: var(--y); font-style: normal; font-size: 12px; font-weight: 400; }
+.ws-bigicon { flex: none; width: 72px; height: 72px; background: #fff1; border-radius: 10px; }
+.ws-bigicon .ws-pic, .ws-now .ws-bigicon .ws-pic { width: 72px; height: 72px; background: none; }
+body.ws-only #ws-switch { display: none; }
 .ws-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
 .ws-icons button { padding: 3px; display: grid; place-items: center; background: var(--deep); border-color: var(--line); }
 .ws-icons button.on { border-color: var(--y); background: #3a3218; }
@@ -699,4 +702,4 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 #ws-dots i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--y); border: 2px solid #17181d; cursor: move; pointer-events: auto; touch-action: none; }
 .building #ws-fire, .building .ws-hint { display: none; }
 .building #toast { bottom: 134px !important; }
-@media (max-width: 1180px) { #workshop { grid-template-columns: 230px minmax(0, 1fr) 350px; } #ws-tools small { display: none; .ws-hint { display: none; } #ws-name { width: 180px; } .ws-tabs { padding: 0 4px; } .ws-tabs button { padding: 12px 4px; font-size: 12px; } }
+@media (max-width: 1180px) { #workshop { grid-template-columns: 230px minmax(0, 1fr) 350px; } #ws-tools small { display: none; } .ws-hint { display: none; } #ws-name { width: 180px; } .ws-tabs { padding: 0 4px; } .ws-tabs button { padding: 12px 4px; font-size: 12px; } }

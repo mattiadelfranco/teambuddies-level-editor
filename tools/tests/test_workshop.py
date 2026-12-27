@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tb_hold  # noqa: E402
@@ -43,7 +44,7 @@ class IntoTest(unittest.TestCase):
     def test_a_shot_of_its_own_when_changed(self):
         s = tb_workshop.into({}, mine(shot={"damage": 90}), self.game)
         self.assertEqual(s["weapons"]["5"].get("shot", 5), 5)      # the place's own shot, which nobody else fires
-        self.assertEqual(s["shots"]["5"], {"damage": 90, "trail_like": 3, "launch_effect_like": 3, "end_effect_like": 3})
+        self.assertEqual(s["shots"]["5"], {"damage": 90, "trail_like": 3, "launch_effect_like": 3, "end_effect_like": 3, "model_like": 3})
         self.assertNotIn("3", s["shots"])                 # the game's weapon keeps its own
 
     def test_a_free_shot_when_the_places_own_is_shared(self):
@@ -79,8 +80,46 @@ class IntoTest(unittest.TestCase):
         can = tb_workshop.places(self.game)
         self.assertNotIn(37, can["places"])               # no files: nothing to hold
         self.assertNotIn(41, can["places"])               # weapon 11: code of its own
+
+    def test_a_new_one_replaces_nothing(self):
+        new = mine(place=None, weapon={"start_ammo": 9}, shot={"damage": 7})
+        s = tb_workshop.into({}, new, self.game)
+        self.assertEqual((list(s["weapons"]), list(s["shots"]), list(s["toys"])), (["89"], ["82"], ["180"]))
+        w, shot, toy = s["weapons"]["89"], s["shots"]["82"], s["toys"]["180"]
+        self.assertEqual(set(tb_weapons.WEAPON_FIELDS) - set(w), set())      # whole: the game has nothing under it
+        self.assertEqual(set(tb_weapons.SHOT_FIELDS) - set(shot), {"child_shot"})
+        self.assertEqual((w["shot"], w["start_ammo"], shot["damage"], shot["model_like"], toy["weapon"], toy["icon"]), (82, 9, 7, 3, 89, 39))
+        self.assertEqual(tb_workshop.out_of(s, 180, self.game), {})
+
+    def test_room_for_four(self):
+        s = tb_workshop.set_of([mine(name=f"W{k}", place=None) for k in range(4)], self.game)
+        self.assertEqual(tb_workshop.new_of(s), [180, 181, 182, 183])
+        with self.assertRaisesRegex(ValueError, "room for 4"):
+            tb_workshop.into(s, mine(place=None), self.game)
+        less = tb_workshop.out_of(s, 181, self.game)
+        self.assertEqual(tb_workshop.new_of(tb_workshop.into(less, mine(place=None), self.game), "Doom Cannon"), [181])
+        again = tb_workshop.into(s, mine(name="Again", place=None), self.game, 182)      # saved once more: its number stays
+        self.assertEqual((again["toys"]["182"]["name_en"], len(again["toys"])), ("Again", 4))
+        self.assertEqual(len(tb_workshop.into(s, mine(), self.game)["toys"]), 5)         # in a place of the game's: no room taken
+
+    def test_what_it_fires(self):
+        looks = {"s12": {"models": {"0563BC16": base64.b64encode(struct.pack("<I", 0x0563BC16) + bytes(20)).decode()}}, "s3": {"models": {"x": ""}}}
+        self.game["shots"][9]["flies"] = 12
+        s = tb_workshop.into({}, mine(place=None, fires=9, looks=looks), self.game)
+        self.assertEqual((s["shots"]["82"]["damage"], s["shots"]["82"]["model_like"], s["shots"]["82"]["trail_like"]), (9, 9, 9))
+        self.assertEqual(list(s["weapons"]["89"]["hd_models"]), ["0563BC16"])      # the look of what it fires, and only of that
+        self.assertEqual(tb_workshop.into({}, mine(fires=9), self.game)["weapons"]["5"]["shot"], 9)
+
+    def test_a_picture_of_its_own(self):
+        def png(kind, n):
+            part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+            return base64.b64encode(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, kind, 0, 0, 0)) + part(b"IDAT", zlib.compress((b"\0" + b"\x20" * 64 * n) * 64)) + part(b"IEND", b"")).decode()
+        good = png(6, 4)
+        self.assertEqual(tb_workshop.icon(good), good)
+        s = tb_workshop.into({}, mine(place=None, icon_png=png(2, 3)), self.game)      # without alpha, as some browsers write it
+        self.assertTrue(tb_weapons.icon_ok(s["toys"]["180"]["icon_png"]))
         with self.assertRaises(ValueError):
-            tb_workshop.into({}, mine(place=None), self.game)
+            tb_workshop.into({}, mine(icon_png="AAAA"), self.game)
 
 
 class FilesTest(unittest.TestCase):
@@ -94,7 +133,10 @@ class FilesTest(unittest.TestCase):
             with open(os.path.join(sets, "mine", "broken.json"), "w") as f:
                 f.write("{")
             self.assertEqual({w["id"]: w["name"] for w in tb_workshop.all_of(sets, g)}, {"doom-cannon": "Renamed", "doom-cannon-2": "Doom Cannon"})
+            own = tb_weapons.read_set(sets, "doom-cannon-2.tbweapons")      # what the launcher lists
+            self.assertEqual((own["name"], list(own["numbers"]["toys"])), ("Doom Cannon", ["180"]))
             tb_workshop.delete(sets, "doom-cannon")
+            self.assertEqual([s["file"] for s in tb_weapons.list_sets(sets)], ["doom-cannon-2.tbweapons"])
             self.assertEqual(len(tb_workshop.all_of(sets, g)), 1)
             for bad in (mine(name="Però"), mine(name=""), mine(base=11), mine(place=37), mine(weapon={"nothing": 1}), mine(weapon={"shot": 4}), mine(weapon={"start_ammo": -1}),
                         mine(id="../x"), dict(mine(), more=1), mine(looks={"3": {"colors": {"red": "000000"}}}), mine(looks={"3": {"models": {"0563BC16": "AAAA"}}}), mine(looks=[1]), mine(weapon=[1])):

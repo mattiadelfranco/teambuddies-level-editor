@@ -417,18 +417,28 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
   folder beside `maps/` when the launcher runs the editor, else in the data folder's `weapons/`
   (`tb_paths.WEAPON_SETS`). `/api/weaponsets`, `/api/weaponset/<file>`, `/api/weaponset` (save),
   `/api/weaponset_delete`, `/api/weaponset_file` (the file's bytes, for a download) and `/api/weaponset_import`.
+- A set can add up to 4 weapons to the game's: weapons from 89, shots from 82, toys from 180, each with all of its fields
+  (the game has nothing under them). A map's crate recipes can name those toys; an ISO keeps the disc's toy there.
 - A weapon made in the workshop is `mine/<id>.json` in that same folder (`tools/tb_workshop.py` has its fields): the
-  weapon it started from, only what was changed, its looks by model folder, its name. The game has 89 weapons and no
-  room for another, so `into()` writes it over the weapon of the toy it takes the place of; its shot, when changed, goes
-  in that weapon's own shot record or in one no weapon fires (35, 44, 45, 71), so that the game's weapons stay as they are.
-  `/api/workshop`, and by POST `/api/workshop_save`, `_delete`, `_model` (an .obj to an HD drawing, by
-  `tools/hd_arm_obj.py`), `_map` (into a map's set) and `_file` (a `.tbweapons`).
+  weapon it started from, the game's shot it fires, only what was changed, its looks by model folder ("s" and the folder
+  for its shot's), its name and icon. Saving it writes `<id>.tbweapons` beside `mine/` too, the set the launcher lists.
+  `into()` writes it into a set as a new weapon, with a shot and a toy of its own; or, when the player wants one of the
+  game's gone (`place`), over the weapon of that toy, its changed shot in that weapon's own record or in one no weapon
+  fires (35, 44, 45, 71).
+- `model_like` (a shot): the game's shot whose model it flies with; without, its own. The models are the `P_*.LOD` of the
+  folders of the weapons that fire them; a shot without one is only its light and its trail.
+- `icon_png` (a toy): its picture, a base64 PNG of 64 x 64, RGBA of 8 bits, at most 16 KB.
+- A model built in the workshop (`web/js/shapes.js`, `builder.js`) is kept as its pieces, and as the HD drawing the server
+  makes of their faces (`tools/tb_shapes.py`). The HD look has flat colours, so a picture on a piece is cut in patches
+  of its colours, as fine as a drawing's 64 KB let it.
+- `/api/workshop`, and by POST `/api/workshop_save`, `_delete`, `_model` (an .obj to an HD drawing, by
+  `tools/hd_arm_obj.py`), `_build` (the pieces' faces to one), `_map` (into a map's set) and `_file` (a `.tbweapons`).
+- `TB_EDITOR_WEAPONS=1` opens the workshop alone, with no map.
 - A weapon in a buddy's hands (`tools/tb_hold.py`, `/api/hold/...`): the weapon folder's `WEAP_n.PAD` holds the buddy's
   poses, in the buddy's skeleton by the bones' names; the two words after a frame's bones are where the weapon's own LOD
   parts go. The first run of frames, up to where every bone is back at its start, is the shot; what follows is not it.
 - The game loads a model folder once for all the weapons of a battle that use it. A weapon of a set that shares one keeps
   its own look in a buddy's hands (team-buddies-online #142); on the ground, in flight and on a vehicle it has the game's.
-- How a shot looks as it flies comes with the weapon's folder (its `P_*.LOD`), not with the shot's record.
 
 ## Crate recipes (BIND 0953)
 

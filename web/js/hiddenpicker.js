@@ -3,7 +3,7 @@
 import { hiddenSource, hiddenWeapon, HIDDEN_CHOICES, pileBuilds, ruleThings } from './items.js';
 import { MAX_VEHICLES, OWN_TOY, ownToys, vehiclePlaces } from './statics.js';
 import { cfg } from './api.js';
-import { store } from './store.js';
+import { FIRST_OWN, store } from './store.js';
 import { GROUPS, pickWindow, toyGroup, toyPicture } from './itempicker.js';
 import { drawPile, PILES } from './recipes.js';
 
@@ -106,7 +106,7 @@ export function chooseHidden(title, i, now) {
     if (byRule) add('This map\'s own', [0, 1].filter(hiddenWeapon));
     if (!shown || shown === 'crates') add('What crates build', Array.from({ length: HIDDEN_CHOICES - 2 }, (_, k) => k + 2));
     for (const [g, label] of kinds) {
-      if (!shown || shown === g) add(label, store.cat.toys.map((_, t) => t).filter(t => toyGroup(t) === g).map(t => OWN_TOY + t));
+      if (!shown || shown === g) add(label, store.cat.toys.map((_, t) => t).filter(t => t < FIRST_OWN && toyGroup(t) === g).map(t => OWN_TOY + t));
     }
     if (!grid.firstChild) grid.append(el('div', 'hint', `Nothing called “${search.value.trim()}” here.`));
     else if (!cfg.port && !byRule) grid.append(el('p', 'hint pk-more', 'On a disc image (ISO), only what crates build can lie here: anything else works in the PC game.'));

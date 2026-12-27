@@ -45,12 +45,12 @@ function readPicture(p) {
   }));
   return pictures.get(p.png);
 }
-export function pictureFile(file, side = SIDE) {      // a picture of the player's, made small: {w, h, png}
+export function pictureFile(file, side = SIDE, square = false) {      // a picture of the player's, made small, or put whole in the middle of a square: {w, h, png}
   return new Promise((done, fail) => {
     const im = new Image(), url = URL.createObjectURL(file);
     im.onload = () => {
-      const k = Math.min(1, side / Math.max(im.width, im.height)), w = Math.max(1, Math.round(im.width * k)), h = Math.max(1, Math.round(im.height * k)), c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d');
-      g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, w, h);
+      const k = Math.min(square ? 8 : 1, side / Math.max(im.width, im.height)), w = Math.max(1, Math.round(im.width * k)), h = Math.max(1, Math.round(im.height * k)), c = Object.assign(document.createElement('canvas'), square ? { width: side, height: side } : { width: w, height: h }), g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high'; g.drawImage(im, square ? (side - w) / 2 : 0, square ? (side - h) / 2 : 0, w, h);
       URL.revokeObjectURL(url);
       done({ w, h, png: c.toDataURL('image/png').split(',')[1] });
     };
@@ -112,12 +112,11 @@ export async function bake(w) {      // every look of a weapon whose drawing is 
   return any;
 }
 // a look with its part's pieces, the game's own drawing the first of them; colors: those chosen for it before
-export function begin(look, hash, part) {
+export function begin(look, hash, part, parts = [part]) {
   look.pieces = look.pieces || {};
-  if (!look.pieces[hash]) {
-    const colors = look.colors && Object.keys(look.colors).length ? { ...look.colors } : undefined;
-    look.pieces[hash] = [{ ...whole(part.frame.size), ...(colors ? { colors } : {}) }];
-  }
+  const colors = look.colors && Object.keys(look.colors).length ? look.colors : null;
+  for (const p of colors ? parts : [part]) if (!look.pieces[p.hash]) look.pieces[p.hash] = [{ ...whole(p.frame.size), ...(colors ? { colors: { ...colors } } : {}) }];
+  delete look.colors;
   look.pics = look.pics || {}; look.data = look.data || {};
   return look.pieces[hash];
 }
@@ -159,7 +158,7 @@ export class Builder {
   near() { const f = this.part.frame; this.host.view.close = { place: this.part.place, frame: f, wide: Math.max(0.28, Math.hypot(...f.size) / 100) }; }
   // fn(pieces, look) changes them; what: a drag is one step of Undo
   edit(fn, what = '') {
-    this.host.change(w => { const l = w.looks[this.host.key] = w.looks[this.host.key] || {}; fn(begin(l, this.hash, this.part), l); }, what);
+    this.host.change(w => { const l = w.looks[this.host.key] = w.looks[this.host.key] || {}; fn(begin(l, this.hash, this.part, this.parts), l); }, what);
     this.show(!what);
   }
   set(fn, what) { this.edit(all => { if (all[this.at]) fn(all[this.at]); }, what); }
@@ -167,7 +166,7 @@ export class Builder {
     const n = this.n = (this.n || 0) + 1, w = this.host.w(), key = this.host.key;
     try {
       const l = copy({ pieces: this.look.pieces, pics: this.look.pics, data: this.look.data, colors: this.look.colors });
-      begin(l, this.hash, this.part);
+      begin(l, this.hash, this.part, this.parts);
       const built = await faces(l, key);
       if (n !== this.n || this.shut) return;
       if (panel) this.write();

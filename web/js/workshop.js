@@ -2,10 +2,12 @@
 // In the middle the weapon in a Buddy's hands, in HD (weaponview.js); at the right what can be changed of it. A weapon is kept on
 // its own (tools/tb_workshop.py says how); a map or a .tbweapons file gets it as a weapon set.
 import { api, cfg } from './api.js';
-import { store } from './store.js';
+import { FIRST_OWN, MOST_OWN, store } from './store.js';
 import { title } from './statics.js';
-import { TEAMS, WeaponView, colorsOf, handOf, weaponPicture } from './weaponview.js';
-import { Builder, bake, brought } from './builder.js';
+import { PILES, mapToys } from './recipes.js';
+import { toyName, toyPicture } from './itempicker.js';
+import { TEAMS, WeaponView, colorsOf, handOf, partsOf, weaponIcon, weaponPicture } from './weaponview.js';
+import { Builder, bake, brought, pictureFile } from './builder.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -33,8 +35,11 @@ const gameName = n => title(game.toys[toyOf(n)].name_en);
 const base = () => game.weapons[cur.now.base];
 const folder = (w = cur.now) => w.weapon.model_folder ?? game.weapons[w.base].model_folder;
 const lookOf = w => ({ folder: folder(w), row: w.base, ...(w.looks[folder(w)] || {}) });
+const fires = (w = cur.now) => w.fires ?? game.weapons[w.base].shot;
+const flying = (w = cur.now) => game.shots[w.shot.model_like ?? fires(w)].flies;      // the folder of the model its shot flies with; null: none
+const shotLook = (w = cur.now) => { const f = flying(w); return f === null ? null : { shot: f, models: (w.looks['s' + f] || {}).models, colors: (w.looks[folder(w)] || {}).colors }; };
 const value = (part, f) => cur.now[part][f] ?? own(part, f);
-const own = (part, f) => (part === 'weapon' ? base() : game.shots[base().shot])[f];
+const own = (part, f) => (part === 'weapon' ? base() : game.shots[fires()])[f];
 let step = '';
 function change(fn, what = '') {      // what: a drag or a run of typing is one step of Undo
   const was = JSON.stringify(cur.now);
@@ -67,13 +72,19 @@ function undo() {
   rest(0);
   if (builder) { builder.at = Math.min(builder.at, Math.max(0, builder.pieces.length - 1)); top(); list(); builder.show(true); } else render();
 }
-const inMap = m => { const s = m.saved, t = s && s.place !== null && (store.ed.weapons.toys || {})[s.place]; return !!t && t.name_en === s.name; };
+// the toy a weapon is in the map's own set, or null: a new one's number, or that of the weapon it replaces
+function inMap(m) {
+  const s = m.saved, toys = s && store.ed && store.ed.weapons.toys || {}, is = t => toys[t] && toys[t].name_en === s.name;
+  if (!s) return null;
+  const at = s.place !== null ? [s.place] : Array.from({ length: MOST_OWN }, (_, k) => FIRST_OWN + k);
+  return at.find(is) ?? null;
+}
 
 function fresh(n) {
   const name = `My ${gameName(n)}`.slice(0, 24), had = new Set(mine.map(m => m.now.name));
   let k = name, i = 2;
   while (had.has(k)) k = `${name} ${i++}`;
-  return { format: 1, id: '', name: k, base: n, place: null, icon: null, weapon: {}, shot: {}, looks: {} };
+  return { format: 1, id: '', name: k, base: n, place: null, icon: null, weapon: {}, shot: {}, looks: {} };      // place null: a weapon more, that replaces none
 }
 async function make() {
   const n = await choose({ name: 'New weapon', sub: 'Pick the weapon of the game to start from. It stays as it is: you change a copy.', things: can.bases.map(b => ({ id: b, name: gameName(b), look: { folder: game.weapons[b].model_folder, row: b }, text: facts(b) })) });
@@ -89,28 +100,32 @@ const facts = n => { const w = game.weapons[n], s = game.shots[w.shot]; return `
 
 async function save() {
   if (!cur) return;
-  const m = cur, was = m.saved && inMap(m) ? m.saved.place : null;
+  const m = cur, was = inMap(m);
   try {
     await settle(m);
     const { weapon } = await api.workshopDo('save', { weapon: m.now });
     m.now = weapon; m.saved = copy(weapon); step = '';
     let also = '';
     if (was !== null) also = await intoMap(m, was) ? ' The map has it too, as it is now: save the map to keep it.' : '';
-    store.say(`Saved ${weapon.name}.${also}`);
+    store.say(`Saved. ${weapon.name} is in your weapons${also ? '.' + also : ', ready for a battle.'}`);
   } catch (e) { store.say('⚠ ' + e.message); }
   render();
 }
-async function intoMap(m, without = null) {
+async function intoMap(m, without = null, from = cur.now.base) {
   try {
-    const { numbers } = await api.workshopDo('map', { numbers: store.ed.weapons, weapon: m && m.saved.place !== null ? m.saved : null, without });
-    store.apply(s => { s.ed.weapons = numbers; s.ed.weaponsTouched = true; });
+    const { numbers } = await api.workshopDo('map', { numbers: store.ed.weapons, weapon: m ? m.saved : null, without });
+    store.apply(s => {
+      s.ed.weapons = numbers; s.ed.weaponsTouched = true;
+      if (without >= FIRST_OWN && !(numbers.toys || {})[without] && s.ed.crates) {      // the crates that built it build the one it came from
+        s.ed.crates = s.ed.crates.map(p => p.map(t => (t === without ? toyOf(from) : t))); s.ed.cratesTouched = true;
+      }
+    });
     return true;
   } catch (e) { store.say('⚠ ' + e.message); return false; }
 }
 async function exportIt() {
   if (dirty(cur)) await save();
   if (dirty(cur)) return;
-  if (cur.now.place === null) { tab = 'name'; render(); store.say('⚠ Choose first which crates build it: that is how it gets into a battle.'); return; }
   try {
     const r = await api.workshopDo('file', { name: cur.now.name, weapons: [cur.now] });
     const a = Object.assign(el('a'), { href: URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data), c => c.charCodeAt(0))], { type: 'application/zip' })), download: r.file });
@@ -120,13 +135,13 @@ async function exportIt() {
   } catch (e) { store.say('⚠ ' + e.message); }
 }
 async function remove() {
-  const m = cur, there = inMap(m), d = el('dialog', 'help ws-ask');
-  d.append(el('h2', '', `Delete ${m.now.name}?`), el('p', 'lead', `This can’t be undone.${there ? ' This map loses it too: its crates build the game’s weapon again.' : ''}`));
+  const m = cur, there = inMap(m) !== null, d = el('dialog', 'help ws-ask');
+  d.append(el('h2', '', `Delete ${m.now.name}?`), el('p', 'lead', `This can’t be undone.${there ? ' This map loses it too: its crates build the game’s weapon instead.' : ''}`));
   const foot = el('div', 'ws-row');
   foot.append(button('Keep it', 'pill', () => d.close()), button('Delete weapon', 'pill danger', async () => {
     d.close();
     try {
-      if (there) await intoMap(null, m.saved.place);
+      if (there) await intoMap(null, inMap(m));
       if (m.saved) await api.workshopDo('delete', { id: m.saved.id });
       mine = mine.filter(x => x !== m);
       cur = mine[0] || null;
@@ -145,9 +160,9 @@ function show(d) {
 }
 
 // a window of pictures to choose one from; things: [{id, name, text, look or toy, on, note}]; null: closed without choosing
-function choose({ name, sub, things }) {
+function choose({ name, sub, things, what = 'weapon' }) {
   return new Promise(done => {
-    const d = el('dialog', 'ws-pick'), head = el('header'), search = Object.assign(el('input'), { type: 'search', placeholder: 'Search by name…' }), grid = el('div', 'ws-grid'), none = el('p', 'hint', 'No weapon has that name.');
+    const d = el('dialog', 'ws-pick'), head = el('header'), search = Object.assign(el('input'), { type: 'search', placeholder: 'Search by name…' }), grid = el('div', 'ws-grid'), none = el('p', 'hint', `No ${what} has that name.`);
     let answer = null;
     d.setAttribute('aria-label', name);
     search.setAttribute('aria-label', 'Search by name');
@@ -171,7 +186,7 @@ function choose({ name, sub, things }) {
 }
 function pic(t) {      // a weapon as the workshop draws it, or a toy's picture on the crates
   const box = el('span', 'ws-pic'), im = Object.assign(new Image(), { alt: '' });
-  if (t.toy !== undefined) api.toyIcons().then(all => { if (all[t.toy]) { im.className = 'px'; im.src = all[t.toy]; box.append(im); } }).catch(() => {});
+  if (t.toy !== undefined) return toyPicture(t.toy, box);
   else weaponPicture(t.look).then(u => { if (u) { im.src = u; box.append(im); } });
   return box;
 }
@@ -188,7 +203,7 @@ function list() {
   const at = $('ws-list');
   at.replaceChildren(...mine.map(m => {
     const w = m.now, b = button('', 'ws-item' + (m === cur ? ' on' : ''), () => { cur = m; step = ''; leave(); render(); }), t = el('span');
-    t.append(el('b', '', w.name || 'No name yet'), el('small', '', `from ${gameName(w.base)}`), el('small', dirty(m) ? 'warn' : '', dirty(m) ? 'Not saved yet' : inMap(m) ? 'In this map' : w.place === null ? 'Not in the crates yet' : `In place of the ${title(game.toys[w.place].name_en)}`));
+    t.append(el('b', '', w.name || 'No name yet'), el('small', '', `from ${gameName(w.base)}`), el('small', dirty(m) ? 'warn' : '', dirty(m) ? 'Not saved yet' : inMap(m) !== null ? 'In this map' : w.place === null ? 'Ready to use' : `In place of the ${title(game.toys[w.place].name_en)}`));
     if (m === cur) b.setAttribute('aria-current', 'true');
     b.append(pic({ look: lookOf(w) }), t);
     return b;
@@ -199,7 +214,7 @@ function top() {
   $('ws-undo').disabled = !cur || !cur.past.length;
   $('ws-export').disabled = !cur;
 }
-const TABS = [['look', 'Look'], ['does', 'What it does'], ['sound', 'Sound & effects'], ['name', 'Name & crates']];
+const TABS = [['look', 'Look'], ['shot', 'What it fires'], ['does', 'Power'], ['sound', 'Sound'], ['name', 'Icon & use']];
 function render() {
   const side = $('ws-side'), stage = $('ws-stage');
   top(); list();
@@ -225,7 +240,7 @@ function render() {
     if (by) { tab = TABS[(TABS.findIndex(t => t[0] === tab) + by + TABS.length) % TABS.length][0]; render(); $('ws-tab-' + tab).focus(); }
   };
   form.setAttribute('role', 'tabpanel');
-  form.append(...{ look: lookTab, does: doesTab, sound: soundTab, name: nameTab }[tab]());
+  form.append(...{ look: lookTab, shot: shotTab, does: doesTab, sound: soundTab, name: nameTab }[tab]());
   side.replaceChildren(tabs, form);
   side.dataset.of = now;
   if (was === now) form.scrollTop = at;
@@ -235,7 +250,7 @@ let hot = null, shown = 0;
 function draw() {
   if (!view) return;
   const n = ++shown;
-  view.show(cur ? lookOf(cur.now) : null, hot).then(() => { if (n === shown) $('ws-fire').disabled = !cur || !view.frames.length; }).catch(e => store.say('⚠ The weapon can’t be shown: ' + e.message));
+  view.show(cur ? { ...lookOf(cur.now), flies: shotLook() && { ...shotLook(), arc: value('weapon', 'thrown'), hover: tab === 'shot' } } : null, hot).then(() => { if (n === shown) $('ws-fire').disabled = !cur || !view.frames.length; }).catch(e => store.say('⚠ The weapon can’t be shown: ' + e.message));
 }
 
 // ---- the model builder, in the place of the tabs ----
@@ -273,27 +288,32 @@ function models() {      // the folders of weapon files a weapon can look like: 
   for (const [f, name] of Object.entries(game.folders)) if (!by.has(+f)) by.set(+f, { name, row: cur.now.base, text: 'Cut from the game' });
   return [...by].map(([id, m]) => ({ id, name: m.name, text: m.text, look: { folder: id, row: m.row }, on: id === folder() }));
 }
+// what can be made of a model: the weapon's, or its shot's (key: as looks has them)
+function way(name, help, go, main) { const b = button('', main ? 'main' : '', go); b.append(el('b', '', name), el('small', '', help)); return b; }
+function waysOf(key, name, last) {
+  const act = el('div', 'ws-ways'), built = !!(cur.now.looks[key] || {}).pieces;
+  act.append(
+    way(built ? 'Go on building it' : 'Build and change it', 'Add cubes, balls, tubes… move, bend and colour them.', () => buildIt(key, name), true),
+    way('Put my picture on it', 'A photo, a logo or a pattern of yours.', () => buildIt(key, name, b => b.picture())),
+    way('Bring a 3D file', 'An .obj, with its .mtl or its .png texture.', () => bring(key, name)), last);
+  return act;
+}
+const again = key => button('Start again from the game’s model', 'pill', () => { change(w => { delete w.looks[key]; }); render(); });
 function lookTab() {
   const all = models(), now = all.find(m => m.id === folder()), row = el('div', 'ws-now model');
   const many = Object.values((cur.now.looks[folder()] || {}).pieces || {}).flat().length;
   const t = el('div', 'grow');
   t.append(el('b', '', many ? 'Your own model' : now ? now.name : 'Model ' + folder()), el('small', '', many ? `${many} ${many === 1 ? 'piece' : 'pieces'}, held like the ${now.name}` : 'A model of the game'));
   row.append(pic({ look: lookOf(cur.now) }), t);
-  const f = folder(), l = cur.now.looks[f] || {}, built = !!l.pieces, act = el('div', 'ws-ways'), way = (name, help, go, main) => { const b = button('', main ? 'main' : '', go); b.append(el('b', '', name), el('small', '', help)); return b; };
-  const ways = [
-    way(built ? 'Go on building it' : 'Build and change it', 'Add cubes, balls, tubes… move, bend and colour them.', () => buildIt(String(f), 'Build the model'), true),
-    way('Put my picture on it', 'A photo, a logo or a pattern of yours.', () => buildIt(String(f), 'Build the model', b => b.picture())),
-    way('Bring a 3D file', 'An .obj, with its .mtl or its .png texture.', bring),
-    way('Take another weapon’s model', 'The Buddy holds it as that weapon.', async () => {
-      const n = await choose({ name: 'Model', sub: 'How it looks, and how the Buddy holds it. What it does stays the same.', things: models() });
-      if (n !== null) { put('weapon', 'model_folder', n); render(); }
-    })];
-  act.append(...ways);
+  const f = folder(), l = cur.now.looks[f] || {}, built = !!l.pieces, act = waysOf(String(f), 'Build the model', way('Take another weapon’s model', 'The Buddy holds it as that weapon.', async () => {
+    const n = await choose({ name: 'Model', sub: 'How it looks, and how the Buddy holds it. What it does stays the same.', things: models() });
+    if (n !== null) { put('weapon', 'model_folder', n); render(); }
+  })), ways = [...act.children];
   handOf(f).then(h => { if (!h) for (const b of ways.slice(0, 3)) { b.disabled = true; b.title = 'This model has no HD drawing yet. Take another weapon’s model first.'; } }).catch(() => {});
   const colors = box('Colours', 'Point at a colour to see where it is. Click it to change it.', el('p', 'hint', 'Reading the colours…')), back = el('div', 'ws-row');
   colors.classList.add('ws-colors');
   if (!built) fillColors(colors);
-  if (built || l.models) back.append(button('Start again from the game’s model', 'pill', () => { change(w => { const x = w.looks[f]; for (const k of ['pieces', 'pics', 'data', 'models', 'from', 'colors']) delete x[k]; tidyLook(w); }); render(); }));
+  if (built || l.models) back.append(again(String(f)));
   return [box('Model', '', row, act, back), ...(built ? [] : [colors]), glance()];
 }
 // ---- a 3D file of the player's ----
@@ -317,18 +337,18 @@ async function laid(src) {
   $('ws-busy').hidden = false;
   try { return await api.workshopDo('model', src); } finally { $('ws-busy').hidden = true; }
 }
-async function bring() {
-  const m = cur, f = String(folder());
+async function bring(f, name) {
+  const m = cur;
   try {
-    const src = await files(await handOf(+f));
+    const src = await files(f[0] === 's' ? (await partsOf(sourceKey(f)))[0].hash : await handOf(+f));
     if (!src) return;
     const r = await laid(src), l = copy(m.now.looks[f] || {});
     delete l.colors; delete l.from;
     await brought(l, f, src.mesh, r.model, src.name);
     if (m !== cur) return;
     change(w => { w.looks[f] = l; });
-    buildIt(f, 'Build the model');
-    store.say(src.png || src.mtl ? 'Your model is in. Turn and size it until it sits well in the hand.' : 'Your model is in, in grey. Give it a colour or a picture here, or bring it again with its .mtl or .png.');
+    buildIt(f, name);
+    store.say(src.png || src.mtl ? 'Your model is in. Turn and size it until it looks right.' : 'Your model is in, in grey. Give it a colour or a picture here, or bring it again with its .mtl or .png.');
   } catch (e) { store.say('⚠ ' + e.message); }
 }
 
@@ -372,7 +392,60 @@ function colorRows(all, now, put, light) {
   return [...rows.slice(0, 10), more];
 }
 
-// ---- What it does ----
+// ---- What it fires ----
+const firing = n => can.bases.find(b => game.weapons[b].shot === n);      // the weapon of the game that fires it
+function kindOf(n) {
+  const s = game.shots[n], w = game.weapons[firing(n)];
+  const how = s.class === 6 || s.child_count > 0 ? 'Bursts into smaller ones' : s.class === 4 ? 'Follows its target' : s.class === 1 ? 'A beam: hits at once' : s.fuse_ticks > 0 && s.class === 3 ? `Goes off after ${+(s.fuse_ticks / TICK).toFixed(1)} s` : w.thrown ? 'Thrown in an arc' : 'Flies straight';
+  return `${how} · ${s.damage} damage`;
+}
+const shotPic = (n, look) => (look ? { look } : game.shots[n].flies !== null ? { look: { shot: game.shots[n].flies } } : { toy: toyOf(firing(n)) });
+function shots() {      // everything a weapon of the game fires
+  const seen = new Set();
+  return can.bases.filter(b => !seen.has(game.weapons[b].shot) && seen.add(game.weapons[b].shot)).map(b => { const n = game.weapons[b].shot; return { id: n, name: gameName(b), text: kindOf(n), ...shotPic(n), on: n === fires() }; });
+}
+function shotTab() {
+  const n = fires(), f = flying(), look = shotLook(), key = 's' + f, row = el('div', 'ws-now model'), t = el('div', 'grow'), act = el('div', 'ws-row');
+  t.append(el('b', '', `The shot of the ${gameName(firing(n))}`), el('small', '', kindOf(n)));
+  row.append(pic(shotPic(n, look)), t);
+  act.append(button('Choose what it fires…', 'pill main', async () => {
+    const to = await choose({ name: 'What it fires', sub: `Any shot of the game, from ${cur.now.name || 'your weapon'}. How fast it fires and how much ammo it has stay as they are.`, things: shots() });
+    if (to === null || to === fires()) return;
+    const from = game.weapons[firing(to)];
+    change(w => {
+      if (to === base().shot) delete w.fires; else w.fires = to;
+      w.shot = {};      // its damage, its blast, its flight: the new one's
+      for (const k of ['thrown', 'launch_speed', 'launch_elevation']) if (from[k] === base()[k]) delete w.weapon[k]; else w.weapon[k] = from[k];
+    });
+    render();
+    store.say(`It fires what the ${gameName(firing(to))} fires. Press Fire to see it. Its damage and blast are in Power.`);
+  }));
+  const seen = new Set(), all = [];
+  for (const b of can.bases) { const k = game.weapons[b].shot, s = game.shots[k]; if (s.flies !== null && !seen.has(s.flier)) { seen.add(s.flier); all.push({ id: k, name: gameName(b), look: { shot: s.flies }, on: s.flies === f }); } }
+  const other = async () => {
+    const k = await choose({ name: 'How it looks in flight', sub: 'Only its look: what it does stays the same.', things: all });
+    if (k !== null) { put('shot', 'model_like', k); render(); }
+  };
+  const pieces = f === null ? 0 : Object.values((cur.now.looks[key] || {}).pieces || {}).flat().length, body = [];
+  if (f === null) {
+    body.push(el('p', 'hint', 'In the game this shot has no model: you see only its light and its trail. Give it one, and you can then change it as you like.'));
+    const r = el('div', 'ws-row');
+    r.append(button('Give it a model…', 'pill main', other));
+    body.push(r);
+  } else {
+    const r = el('div', 'ws-row');
+    if (pieces) r.append(again(key));
+    if (cur.now.shot.model_like !== undefined) r.append(button(own('shot', 'model_like') !== undefined && game.shots[n].flies === null ? 'No model' : 'Its own model', 'pill', () => { put('shot', 'model_like', undefined); render(); }));
+    body.push(waysOf(key, 'Build the shot', way('Take another shot’s model', 'A grenade, a rocket, a bomb…', other)), r);
+  }
+  return [
+    box('What it fires', '', row, act),
+    box('How it looks in flight', f === null ? '' : pieces ? `Your own: ${pieces} ${pieces === 1 ? 'piece' : 'pieces'}. It is before the weapon in the picture; press Fire to see it go.` : 'It is before the weapon in the picture; press Fire to see it go.', ...body),
+    box('Light, smoke and explosion', 'Of another weapon, if you like. You see them in the game.', borrow('shot', 'launch_effect_like', 'Flash as it fires, like the'), borrow('shot', 'trail_like', 'Trail behind it, like the'), borrow('shot', 'end_effect_like', 'Explosion, like the')),
+  ];
+}
+
+// ---- Power ----
 // [part, field, name, kind, help, the words at the two ends of its slider]; kinds: n a number, t a time, a an angle, b yes or no, or a list
 const MAIN = [
   ['shot', 'damage', 'Damage', 'n', 'What one hit takes away.', 'Weak', 'Strong'],
@@ -481,7 +554,7 @@ function refreshGlance() {
   g.replaceChildren(fact(per ? String(Math.floor(v('start_ammo') / per)) : '∞', 'shots'), fact(rate.toFixed(1).replace(/\.0$/, ''), 'a second'), fact(String(hit), 'damage'), fact(value('shot', 'blast_radius') >= 65 ? 'Yes' : 'No', 'blast'));
 }
 
-// ---- Sound & effects ----
+// ---- Sound ----
 function borrow(part, f, name, help) {      // what comes from another weapon of the game: a list of them
   const row = el('div', 'ws-field wide'), id = `ws-${part}-${f}`, pick = Object.assign(el('select'), { id }), now = value(part, f), seen = new Set();
   const opt = can.bases.map(b => [part === 'weapon' ? b : game.weapons[b].shot, gameName(b)]).filter(([v]) => !seen.has(v) && seen.add(v)).sort((a, b) => a[1].localeCompare(b[1]));
@@ -496,64 +569,94 @@ function soundTab() {
   return [
     box('Sound', 'You hear it in the game: the editor has no sounds yet.', borrow('weapon', 'sounds_like', 'Sounds like the', 'The shot and the hit.'),
       field(['weapon', 'lasting_sound', 'The sound goes on while it fires', 'b', 'As a flame thrower’s. Otherwise, one sound a shot.'])),
-    box('Effects', 'Smoke, light and sparks of another weapon.', borrow('shot', 'launch_effect_like', 'Flash as it fires, like the'), borrow('shot', 'trail_like', 'Trail behind the shot, like the'), borrow('shot', 'end_effect_like', 'Explosion, like the')),
     box('Upgraded look', '', field(['weapon', 'upgraded', 'Show it as an upgraded weapon', 'b', 'With the outline the game gives the weapons from blue crates.'])),
   ];
 }
 
-// ---- Name & crates ----
-function nameTab() {
-  const w = cur.now, out = [];
-  const pick = el('div', 'ws-now'), t = el('div', 'grow'), act = el('div', 'ws-row');
-  const things = () => can.places.map(p => ({ id: p, name: title(game.toys[p].name_en), toy: p, on: p === w.place, text: taken(p) }));
-  const taken = p => { const o = mine.find(m => m !== cur && m.now.place === p); return o ? `${o.now.name} is here` : ''; };
-  const ask = async () => {
-    const p = await choose({ name: 'Which weapon gives up its place?', sub: `The crates that build it will build ${w.name || 'yours'} instead.`, things: things() });
-    if (p !== null) { change(x => { x.place = p; }); render(); }
-  };
-  if (w.place === null) {
-    t.append(el('b', '', 'Not in the crates yet'), el('small', '', 'Players get weapons from crates. Choose which weapon of the game gives its place to yours.'));
-    pick.append(t);
-    act.append(button('Choose its place…', 'pill main', ask));
-  } else {
-    const p = title(game.toys[w.place].name_en), other = taken(w.place);
-    t.append(el('b', '', `In place of the ${p}`), el('small', '', `Crates that build the ${p} build ${w.name || 'yours'} instead. The ${p} is not in those battles.`));
-    pick.append(pic({ toy: w.place }), t);
-    act.append(button('Change…', 'pill', ask), button('Take it out', 'pill', () => { change(x => { x.place = null; }); render(); }));
-    if (other) act.append(el('div', 'rc-warn', `${other} too: only one of the two can be in the same map.`));
-    const n = game.weapons[game.toys[w.place].weapon];
-    const twin = w.looks[folder()] && game.weapons.findIndex((x, i) => x.model_folder === folder() && x.toys.length && i !== game.toys[w.place].weapon);
-    if (twin >= 0) act.append(el('p', 'hint', `In a Buddy’s hands it always has your look. On the ground, it looks like the ${gameName(twin)} in battles that have both.`));
-    if (n.vehicles.length && game.toys[w.place].weapon !== w.base) act.append(el('div', 'rc-warn', `Some vehicles fire the ${p} too: they would fire yours.`));
-  }
-  out.push(box('Crates', '', pick, act));
-  const ic = el('div', 'ws-icons'), nowIcon = w.icon ?? game.toys[toyOf(w.base)].icon, had = new Set();
-  ic.setAttribute('role', 'group'); ic.setAttribute('aria-label', 'Picture');
+// ---- Icon & use ----
+function iconBox() {
+  const w = cur.now, now = el('div', 'ws-now'), shown = el('span', 'ws-bigicon'), t = el('div', 'grow'), act = el('div', 'ws-row');
+  const nowIcon = w.icon ?? game.toys[toyOf(w.base)].icon;
+  if (w.icon_png) { const p = el('span', 'ws-pic'); p.append(Object.assign(new Image(), { src: 'data:image/png;base64,' + w.icon_png, alt: '' })); shown.append(p); } else shown.append(pic({ toy: Object.keys(game.toys).map(Number).find(k => game.toys[k].icon === nowIcon) }));
+  t.append(el('b', '', w.icon_png ? 'Your own picture' : 'A picture of the game'), el('small', '', 'What players see on the crates and beside their ammo.'));
+  now.append(shown, t);
+  act.append(button('Upload a picture…', 'pill main', () => {
+    const pick = Object.assign(el('input'), { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' });
+    pick.onchange = async () => { try { const q = await pictureFile(pick.files[0], 64, true); change(x => { x.icon_png = q.png; }); render(); } catch (e) { store.say('⚠ ' + e.message); } };
+    pick.click();
+  }), button('Make it from the model', 'pill', async () => { const png = await weaponIcon(lookOf(cur.now)); if (png) { change(x => { x.icon_png = png; }); render(); } }));
+  const ic = el('div', 'ws-icons'), had = new Set(), more = el('details', 'ws-more');
+  ic.setAttribute('role', 'group'); ic.setAttribute('aria-label', 'Pictures of the game');
   for (const p of Object.keys(game.toys).map(Number)) {
     const k = game.toys[p].icon;
     if (k < 36 || k > 62 || had.has(k) || !can.places.includes(p)) continue;
     had.add(k);
-    const b = button('', k === nowIcon ? 'on' : '', () => { change(x => { x.icon = k === game.toys[toyOf(x.base)].icon ? null : k; }); render(); });
-    b.title = title(game.toys[p].name_en); b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(k === nowIcon));
+    const on = !w.icon_png && k === nowIcon, b = button('', on ? 'on' : '', () => { change(x => { delete x.icon_png; x.icon = k === game.toys[toyOf(x.base)].icon ? null : k; }); render(); });
+    b.title = title(game.toys[p].name_en); b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(on));
     b.append(pic({ toy: p }));
     ic.append(b);
   }
-  out.push(box('Picture', 'The small picture the game shows for it.', ic));
-  const there = inMap(cur), map = el('div', 'ws-row'), can_ = w.place !== null;
-  if (there) map.append(button('Take it out of this map', 'pill', async () => { if (await intoMap(null, cur.saved.place)) store.say('The map has the game’s weapon again. Save the map to keep it so.'); render(); }));
-  else {
-    const b = button('Put it in this map', 'pill main', async () => {
-      if (dirty(cur)) await save();
-      if (!dirty(cur) && await intoMap(cur)) store.say(`${cur.now.name} is in this map. Save the map to keep it.`);
-      render();
-    });
-    b.disabled = !can_;
-    map.append(b);
-  }
-  out.push(box('Use it', there ? 'It is in this map: everybody who plays the map finds it, online too.' : can_ ? `Put it in the map you are making${cfg.map && cfg.map.name ? `, ${cfg.map.name}` : ''}, or use Export .tbweapons above for a file that works in any battle.` : 'First choose its place in the crates.', map));
-  out.push(button('Delete this weapon…', 'link ws-delete', remove));
-  return out;
+  more.open = opened.has('icons');
+  more.ontoggle = () => { if (more.open) opened.add('icons'); else opened.delete('icons'); };
+  more.append(el('summary', '', 'Use one of the game’s'), ic);
+  return box('Icon', '', now, act, more);
 }
+// the map's crates that build a toy: ['1 crate, red', ...]
+const crateName = (i, j) => `${PILES[i].name}, ${j ? 'with a blue one' : 'all red'}`;
+const builtBy = toy => mapToys().flatMap((p, i) => p.map((t, j) => (t === toy ? crateName(i, j) : null)).filter(Boolean));
+async function crates(toy) {      // which pile of this map's crates builds it
+  const things = mapToys().flatMap((p, i) => p.map((t, j) => ({ i, j, t })).filter(x => !(PILES[x.i].needs === 'buddy' && !x.j)).map(({ j, t }) => ({ id: i * 2 + j, name: crateName(i, j), text: t === toy ? 'Builds it already' : `Now: ${toyName(t)}`, toy: t, on: t === toy })));
+  const k = await choose({ name: `Which crates build ${cur.now.name}?`, sub: 'In this map only. You can change every pile in the Crates page of the map editor.', things, what: 'pile' });
+  if (k === null) return;
+  store.apply(s => { s.ed.crates = mapToys().map((p, i) => p.map((t, j) => (i * 2 + j === k ? toy : t))); s.ed.cratesTouched = true; });
+  store.say(`${crateName(k >> 1, k & 1)}: builds ${cur.now.name} now. Save the map to keep it.`);
+  render();
+}
+function useBox() {
+  const w = cur.now, there = inMap(cur), name = cfg.map && cfg.map.name ? `“${cfg.map.name}”` : 'this map', act = el('div', 'ws-row'), out = [];
+  if (!store.ed) return [box('Use it', 'Save it, and it is in the launcher’s Weapons list, ready for a battle. To put it in a level of yours, open that level in the editor and come to the Weapon workshop from there.')];
+  if (there === null) {
+    act.append(button('Put it in this map…', 'pill main', async () => {
+      if (dirty(cur)) await save();
+      if (dirty(cur) || !await intoMap(cur)) return;
+      const toy = inMap(cur);
+      render();
+      if (toy >= FIRST_OWN) await crates(toy); else store.say(`${cur.now.name} is in this map. Save the map to keep it.`);
+    }));
+    out.push(el('p', 'hint', `To have it in ${name}, put it there and choose which crates build it.`));
+  } else {
+    const by = there >= FIRST_OWN ? builtBy(there) : [];
+    if (there >= FIRST_OWN) {
+      out.push(el('p', by.length ? 'hint' : 'rc-warn', by.length ? `In ${name}. Built by: ${by.join('; ')}.` : `In ${name}, but no crates build it yet, so nobody would find it.`));
+      act.append(button(by.length ? 'Another pile…' : 'Choose its crates…', by.length ? 'pill' : 'pill main', () => crates(there)));
+    } else out.push(el('p', 'hint', `In ${name}: everybody who plays the map finds it, online too.`));
+    act.append(button('Take it out of this map', 'pill', async () => { if (await intoMap(null, there)) store.say('The map doesn’t have it any more. Save the map to keep it so.'); render(); }));
+  }
+  return [box('Use it', 'Save it, and it is in the launcher’s Weapons list, ready for a battle. It replaces no weapon of the game.', ...out, act, el('p', 'hint', `A battle has room for ${MOST_OWN} new weapons.`))];
+}
+function placeBox() {      // only for who wants it: in the place of a weapon of the game
+  const w = cur.now, d = el('details', 'box ws-more'), act = el('div', 'ws-row');
+  const taken = p => { const o = mine.find(m => m !== cur && m.now.place === p); return o ? `${o.now.name} is here` : ''; };
+  const ask = async () => {
+    const p = await choose({ name: 'Which weapon does it replace?', sub: `The crates that build it will build ${w.name || 'yours'} instead.`, things: can.places.map(k => ({ id: k, name: title(game.toys[k].name_en), toy: k, on: k === w.place, text: taken(k) })) });
+    if (p !== null) { change(x => { x.place = p; }); render(); }
+  };
+  d.open = w.place !== null || opened.has('place');
+  d.ontoggle = () => { if (d.open) opened.add('place'); else opened.delete('place'); };
+  d.append(el('summary', '', 'Replace a weapon of the game (optional)'));
+  if (w.place === null) { d.append(el('p', 'hint', 'Only if you want one of the game’s weapons to be gone: every crate that builds it, on any map, builds yours instead.')); act.append(button('Choose which…', 'pill', ask)); } else {
+    const p = title(game.toys[w.place].name_en), n = game.weapons[game.toys[w.place].weapon], row = el('div', 'ws-now'), t = el('div', 'grow'), other = taken(w.place);
+    t.append(el('b', '', `In place of the ${p}`), el('small', '', `The ${p} is not in the battles that have ${w.name || 'yours'}.`));
+    row.append(pic({ toy: w.place }), t);
+    d.append(row);
+    act.append(button('Replace none', 'pill main', () => { change(x => { x.place = null; }); render(); }), button('Another one…', 'pill', ask));
+    if (other) act.append(el('div', 'rc-warn', `${other} too: only one of the two can be in the same map.`));
+    if (n.vehicles.length && game.toys[w.place].weapon !== w.base) act.append(el('div', 'rc-warn', `Some vehicles fire the ${p} too: they would fire yours.`));
+  }
+  d.append(act);
+  return d;
+}
+const nameTab = () => [iconBox(), ...useBox(), placeBox(), button('Delete this weapon…', 'link ws-delete', remove)];
 
 // ---- opening and closing ----
 async function show_(yes) {
@@ -593,7 +696,7 @@ export function init() {
       <p class="lead">Weapons you make. The game’s own stay as they are.</p>
       <button type="button" class="add" id="ws-new">+ New weapon</button>
       <div id="ws-list"></div>
-      <div class="box" id="ws-start"><h3>How it works</h3><ol><li>Pick a weapon of the game to start from.</li><li>Change its look, what it does and its sound.</li><li>Choose which crates build it.</li></ol></div>
+      <div class="box" id="ws-start"><h3>How it works</h3><ol><li>Pick a weapon of the game to start from.</li><li>Change its look, what it fires, its power and its sound.</li><li>Save it: it is in your weapons, and it can go in your maps.</li></ol></div>
       <span class="grow"></span>
       <p class="hint" id="ws-hd"><b>Needs the HD graphics.</b> Before a battle with your weapons, the game asks every player to turn HD on.</p>
     </aside>
@@ -601,7 +704,7 @@ export function init() {
       <canvas id="ws-cv" tabindex="0" role="img" aria-label="Your weapon in a Buddy’s hands. Drag, or use the arrow keys, to turn it."></canvas>
       <div id="ws-title"><input id="ws-name" type="text" maxlength="28" spellcheck="false" aria-label="Name of the weapon"><span id="ws-from"></span></div>
       <div id="ws-busy" role="status" hidden>Making your model…</div>
-      <div id="ws-empty" hidden><h2>Make your first weapon</h2><p class="lead">Start from one of the game’s and make it yours: its colours, its damage, its sound, its name.</p><button type="button" class="pill main" id="ws-first">+ New weapon</button></div>
+      <div id="ws-empty" hidden><h2>Make your first weapon</h2><p class="lead">Start from one of the game’s and make it yours: its model, its colours, what it fires, its power, its icon.</p><button type="button" class="pill main" id="ws-first">+ New weapon</button></div>
       <div id="ws-bar"><span>Team</span><span id="ws-teams" role="group" aria-label="The Buddy’s team"></span><span class="ws-hint">Drag to turn</span><button type="button" class="round" id="ws-spin" title="See it from the other side" aria-label="See it from the other side"></button><button type="button" class="pill" id="ws-fire"></button></div>
     </main>
     <aside id="ws-side" hidden></aside>`;
@@ -630,5 +733,5 @@ export function init() {
     const k = e.key.toLowerCase(), cmd = e.metaKey || e.ctrlKey, writing = document.activeElement.matches('input:not([type=range],[type=checkbox],[type=color]), textarea');
     if (cmd && k === 's') { e.preventDefault(); if (writing) document.activeElement.blur(); save(); } else if (cmd && k === 'z' && !writing && !e.shiftKey) { e.preventDefault(); undo(); }
   });
-  if (new URLSearchParams(location.search).get('go') === 'weapons') show_(true);
+  if (cfg.weapons || new URLSearchParams(location.search).get('go') === 'weapons') show_(true);
 }

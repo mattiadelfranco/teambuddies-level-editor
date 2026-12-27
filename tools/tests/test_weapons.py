@@ -80,9 +80,9 @@ class SetTest(unittest.TestCase):
     def test_what_the_game_would_refuse(self):
         tb_weapons.check(SET)
         tb_weapons.check({})
-        for bad in ([], {"weapons": []}, {"weapons": {"89": {}}}, {"weapons": {"x": {}}}, {"weapons": {"1": {"speed": 1}}},
+        for bad in ([], {"weapons": []}, {"weapons": {"93": {}}}, {"weapons": {"x": {}}}, {"weapons": {"1": {"speed": 1}}},
                     {"weapons": {"1": {"start_ammo": 10000}}}, {"weapons": {"1": {"start_ammo": 1.0}}},
-                    {"weapons": {"1": {"thrown": True}}}, {"shots": {"82": {}}}, {"shots": {"1": {"damage": 256}}},
+                    {"weapons": {"1": {"thrown": True}}}, {"shots": {"86": {}}}, {"shots": {"1": {"damage": 256}}},
                     {"shots": {"1": {"child_shot": 2}, "2": {"child_shot": 1}}}, {"toys": {"180": {}}},
                     {"toys": {"40": {"icon": 35}}}, {"toys": {"40": {"name_en": ""}}}, {"toys": {"40": {"name_en": "x" * 29}}},
                     {"toys": {"40": {"name_it": "caff\u00e8"}}}, {"toys": {"40": {"model": 1}}}, {"sounds": {}},

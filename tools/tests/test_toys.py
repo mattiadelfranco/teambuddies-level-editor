@@ -102,7 +102,8 @@ class ToysTest(unittest.TestCase):
 
     def test_valid_pairs(self):
         self.assertTrue(tb_toys.valid_pairs(PAIRS))
-        for bad in (None, [], PAIRS[:5], [[1, 180]] * 6, [[1]] * 6, [[1, "2"]] * 6, [[True, 2]] * 6, "abcdef"):
+        self.assertTrue(tb_toys.valid_pairs([[1, 183]] * 6))      # a weapon of the map's own
+        for bad in (None, [], PAIRS[:5], [[1, 184]] * 6, [[1]] * 6, [[1, "2"]] * 6, [[True, 2]] * 6, "abcdef"):
             self.assertFalse(tb_toys.valid_pairs(bad), bad)
 
 

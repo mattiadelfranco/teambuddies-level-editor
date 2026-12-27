@@ -290,6 +290,7 @@ export class WeaponView {
     });
   }
   zoomBy(k) { this.zoom = Math.max(0.6, Math.min(3.5, this.zoom * k)); this.draw(); }
+  // look.flies: {shot: folder, models, colors, hover}: what it fires, seen as Fire is pressed; hover: also standing before the weapon
   async show(look, hot = null) {
     const turn = ++this.turn, team = TEAMS[this.team];
     const b = await once('buddy', api.buddyHold);
@@ -297,11 +298,24 @@ export class WeaponView {
     const alone = look && (look.shot !== undefined || look.alone);
     const body = alone ? [] : await once('buddy' + team.n, () => Promise.all(b.parts.filter(p => p.hash).map(async p => ({ mesh: await drawModel('buddy', b.tims, p.model, team.n), bone: p.name }))));
     const { things, w } = look ? await weaponThings(look, team, hot) : { things: [], w: { parts: b.parts, frames: [] } };
+    const shot = look && look.flies ? (await weaponThings(look.flies, team, null).catch(() => ({ things: [] }))).things : [];
     if (turn !== this.turn) return;      // another was asked for since
+    cancelAnimationFrame(this.run);
     this.still = Object.fromEntries(w.parts.map(p => [p.name, p.place]));
     this.frames = w.frames || [];
     this.scene.set([...body.filter(t => t.mesh).map(t => ({ ...t, place: this.still[t.bone] || b.parts.find(p => p.name === t.bone).place })), ...things]);
+    this.held = this.scene.things;
+    const [lo, hi] = things.length ? this.scene.box(0, t => t.weapon && t.bone !== 'bone_back') : [[0, 0, 0], [0, 0, 0]];
+    this.mouth = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2]];
+    this.shot = shot;
+    this.hover = !!(look && look.flies && look.flies.hover);
+    this.fly(this.hover ? [0.3] : []);
     this.pose(-1);
+  }
+  // what was fired, that far from the weapon each, in tiles; thrown things fall
+  fly(all) {
+    const fall = this.look && this.look.flies && this.look.flies.arc ? (d => d * 0.7 - d * d * 0.5) : () => 0;
+    this.scene.set([...this.held, ...all.flatMap(d => this.shot.map(t => ({ ...t, bone: '', place: [...t.place.slice(0, 9), this.mouth[0], this.mouth[1] + (d > 0.3 ? fall(d - 0.3) : 0), this.mouth[2] + d] })))]);
   }
   pose(n) {      // a frame of the movement, or -1: standing with it
     this.frame = n;
@@ -318,7 +332,10 @@ export class WeaponView {
     const last = shots[shots.length - 1] + n;
     const run = now => {
       const t = Math.floor((now - from) / 40), s = shots.filter(x => x <= t).pop();
+      const out = shots.map(x => ((now - from) / 40 - x) * 0.09).filter(d => d > 0 && d < 2.4);
+      this.fly(out.length || t < last ? out.map(d => d + 0.1) : this.hover ? [0.3] : []);
       this.pose(t < last && t - s < n ? t - s : -1);
+      if (t >= last && out.length) this.run = requestAnimationFrame(run);
       if (t < last) this.run = requestAnimationFrame(run);
     };
     this.run = requestAnimationFrame(run);
@@ -328,6 +345,10 @@ export class WeaponView {
     if (!w || !h) return;
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     let at = [0.06, 0.4, 0], far = 3.5 * Math.max(1, 1.1 * h / w);
+    if (this.hover && this.shot.length) {      // room for the shot before the weapon: the middle goes that way
+      const m = turned(this.yaw), z = (this.mouth[2] + 0.3) * 0.55;
+      at = [m[8] * z, 0.4, m[10] * z]; far *= 1.3;
+    }
     if (this.close) {      // near the part that is being made: its middle stays where it is as the view turns
       const { place, frame, wide } = this.close, m = mul(turned(this.yaw), matrix(place)), p = frame.to([0, 0, 0]);
       at = [0, 1, 2].map(i => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i]);
@@ -365,18 +386,26 @@ export class WeaponView {
 }
 
 // a picture of the weapon alone, for lists: seen from its side
-let small = null, queue = Promise.resolve();
-export function weaponPicture(look) {
+const scenes = new Map();
+let queue = Promise.resolve();
+function pictured(look, width, height, done) {
   const job = queue.then(async () => {
     const { things } = await weaponThings(look, TEAMS[0], null);
     if (!things.length) return null;
-    small = small || new Scene(Object.assign(document.createElement('canvas'), { width: 176, height: 132 }));
-    const hand = things.filter(t => t.bone !== 'bone_back');
+    const size = width + 'x' + height;
+    if (!scenes.has(size)) scenes.set(size, new Scene(Object.assign(document.createElement('canvas'), { width, height })));
+    const small = scenes.get(size), hand = things.filter(t => t.bone !== 'bone_back');
     small.set(hand.length && look.shot === undefined ? hand : things);
     const yaw = -1.2, [lo, hi] = small.box(yaw), at = lo.map((x, i) => (x + hi[i]) / 2);
-    small.draw({ yaw, tilt: 0.15, far: 2.1 * Math.max(hi[1] - lo[1], (hi[0] - lo[0]) * 0.75) + (hi[2] - lo[2]) / 2, at, line: 1.8 });
-    return small.cv.toDataURL();
+    small.draw({ yaw, tilt: 0.15, far: 2.1 * Math.max(hi[1] - lo[1], (hi[0] - lo[0]) * height / width) + (hi[2] - lo[2]) / 2, at, line: 1.8 * height / 132 });
+    return done(small.cv);
   });
   queue = job.catch(() => {});
   return job;
 }
+export const weaponPicture = look => pictured(look, 176, 132, cv => cv.toDataURL());
+export const weaponIcon = look => pictured(look, 256, 256, cv => {      // the same as the game's icon of it: 64 x 64, base64
+  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high'; g.drawImage(cv, 0, 0, 64, 64);
+  return c.toDataURL('image/png').split(',')[1];
+});

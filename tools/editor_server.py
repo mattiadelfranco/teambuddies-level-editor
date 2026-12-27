@@ -451,7 +451,9 @@ def apply_crates(entry, pairs, size=2, kept=None):
         if os.path.exists(os.path.join(MODS, "0953", name)):
             shutil.copyfile(os.path.join(BIND, "0953", name), os.path.join(MODS, "0953", name))
     else:
-        apply_recipes(mission, pairs)
+        with open(os.path.join(BIND, "0953", f"{mission}_CRATECONTENTS.BIN"), "rb") as f:
+            own = struct.unpack_from("<12H", f.read(), 4)      # an ISO has no weapons but the disc's: what the disc builds there
+        apply_recipes(mission, [[t if t < 180 else own[i * 2 + j] for j, t in enumerate(p)] for i, p in enumerate(pairs)])
 
 
 RAW = os.path.join(DATA, "dat_estratto/raw")
@@ -1502,6 +1504,8 @@ def take_key(given):
 
 PORT = 8787
 
+# TB_EDITOR_WEAPONS=1: the launcher opened the Weapon workshop on its own, with no map (the page shows nothing else)
+
 # The launcher's editor (TB_EDITOR_WORK + TB_EDIT_LEVEL): one custom map per server. A page left open from an earlier
 # one (another map, the same port) has another session and its saves are refused, so it can't write into this map.
 SESSION = os.urandom(8).hex()
@@ -1554,10 +1558,12 @@ def workshop_post(path, body):
     if path == "/api/workshop_map":          # a map's own set with a weapon in it, or without what is in a toy's place
         numbers = body.get("numbers") or {}
         tb_weapons.check(numbers)
-        if body.get("without") is not None:
-            numbers = tb_workshop.out_of(numbers, int(body["without"]), game)
-        if body.get("weapon"):
-            numbers = tb_workshop.into(numbers, body["weapon"], game)
+        out, weapon = body.get("without"), body.get("weapon")
+        again = weapon and weapon.get("place") is None and out is not None and int(out) >= tb_weapons.TOYS      # the same number: crates build it by that
+        if out is not None and not again:
+            numbers = tb_workshop.out_of(numbers, int(out), game)
+        if weapon:
+            numbers = tb_workshop.into(numbers, weapon, game, int(out) if again else None)
         return {"ok": True, "numbers": numbers}
     numbers = tb_workshop.set_of(body.get("weapons") or [], game)      # /api/workshop_file: the bytes of a .tbweapons
     name = str(body.get("name") or "My weapons")
@@ -1750,7 +1756,7 @@ class H(BaseHTTPRequestHandler):
 
     def _get_level(self):
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
-            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map()})
+            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map(), "weapons": bool(os.environ.get("TB_EDITOR_WEAPONS"))})
         if self.path.startswith("/api/tbmap/"):   # the package this level was imported from / exported as ({} none)
             entry = self.path.split("/")[-1]
             if not entry.isdigit():

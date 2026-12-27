@@ -121,6 +121,12 @@ async function boot() {
   try { view = localStorage.tbView === '2d' ? '2d' : '3d'; } catch (e) {}
   try { Object.assign(cfg, await api.config()); } catch (e) {}
   if (cfg.port) $('build').hidden = true;     // the PC port's launcher: no ISO to build, the package goes to the game
+  if (cfg.weapons) {      // the Weapon workshop alone: no map is open
+    document.body.classList.add('ws-only');
+    document.title = 'Weapon workshop · Team Buddies';
+    WORKSHOP.init();
+    return;
+  }
   if (cfg.map && cfg.map.entry) {   // one custom map, chosen in the launcher: no other level to pick or change
     const from = String(512 + (cfg.map.madeFrom >= 0 ? cfg.map.madeFrom : cfg.map.base)).padStart(4, '0');
     const base = store.cat.levels.find(l => l.entry === from);

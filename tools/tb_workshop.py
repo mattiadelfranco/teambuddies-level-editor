@@ -1,28 +1,32 @@
 """tb_workshop.py - the Weapon workshop: weapons the player makes from the game's, each kept on its own.
 
 A weapon made here is a .json file of its own in WEAPON_SETS/mine: the game's weapon it started from (`base`), what was
-changed of it and of its shot, its looks and its name. The game has no room for a 90th weapon, so to be played one takes
-the place of a weapon that crates build (`place`, that one's toy): into() writes it there as a weapon set
-(tb_weapons.py, the port's docs/TBWEAPONS_FORMAT.md). The weapon it started from stays the game's.
+changed of it and of its shot, its looks and its name. into() writes it into a weapon set (tb_weapons.py, the port's
+docs/TBWEAPONS_FORMAT.md): a new weapon, with its shot and its toy, on from the game's numbers (at most tb_weapons.NEW in
+a battle), or, only when the player wants so, in the place of one that crates build (`place`, that one's toy).
 
-    {"format": 1, "id": "doom-cannon", "name": "Doom Cannon", "base": 0, "place": 9 or null, "icon": 36 or null,
+    {"format": 1, "id": "doom-cannon", "name": "Doom Cannon", "base": 0, "place": null or 9, "icon": 36 or null,
+     "icon_png": the player's own picture (base64), "fires": the game's shot it fires, when not the base's,
      "weapon": {field: value}, "shot": {field: value},
-     "looks": {folder: {"colors": {"RRGGBB": "RRGGBB"}, "models": {mesh: record}, "from": {mesh: file name}}}}
+     "looks": {folder, or "s" and the folder of what it fires: {"colors": {"RRGGBB": "RRGGBB"}, "models": {mesh: record},
+               "pieces", "pics", "data": what the models were built from (web/js/builder.js)}}}
 """
 import base64
 import copy
 import json
 import os
 import re
+import struct
 import tempfile
+import zlib
 
 import hd_arm_obj
 import tb_weapons
 
 FREE_SHOTS = (35, 44, 45, 71)      # shots no weapon of the game fires
-MAX_FILE = 1 << 20
+MAX_FILE = 4 << 20
 MAX_MODEL = 8 << 20                # an .obj, its .mtl and its picture, each
-KEYS = {"format", "id", "name", "base", "place", "icon", "weapon", "shot", "looks"}
+KEYS = {"format", "id", "name", "base", "place", "icon", "icon_png", "fires", "weapon", "shot", "looks"}
 ARMS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "hd_arms.dat")
 
 
@@ -53,10 +57,32 @@ def check(weapon, game):
     if set(weapon.get("weapon") or {}) & {"shot", "hd_colors", "hd_models"}:
         raise ValueError("not a weapon of the workshop")
     looks = weapon.get("looks") or {}
-    if not isinstance(looks, dict) or not all(isinstance(v, dict) and str(k).isdigit() for k, v in looks.items()):
+    if not isinstance(looks, dict) or not all(isinstance(v, dict) and re.fullmatch("s?[0-9]{1,2}", str(k)) for k, v in looks.items()):
         raise ValueError("not a weapon of the workshop")
-    home = game["weapons"][weapon["base"]]["toys"][0]
-    into({}, dict(weapon, place=home if weapon.get("place") is None else weapon["place"]), game)
+    if "fires" in weapon and weapon["fires"] not in {game["weapons"][n]["shot"] for n in can["bases"]}:
+        raise ValueError("no such shot")
+    if weapon.get("icon_png") is not None:
+        icon(weapon["icon_png"])
+    into({}, weapon, game)
+
+
+def icon(text):
+    """a picture of the player's as the set takes one: a PNG in RGBA, whatever the browser wrote"""
+    if tb_weapons.icon_ok(text):
+        return text
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "icon.png")
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(str(text), validate=True)[:1 << 20])
+        w, h, rows = hd_arm_obj.read_png(path)
+    if (w, h) != (tb_weapons.ICON_SIDE,) * 2:
+        raise ValueError("The picture must be 64 x 64.")
+    raw = b"".join(b"\0" + b"".join(bytes((*p, 255)) for p in row) for row in rows)
+    part = lambda kind, d: struct.pack(">I", len(d)) + kind + d + struct.pack(">I", zlib.crc32(kind + d))
+    out = base64.b64encode(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + part(b"IDAT", zlib.compress(raw, 9)) + part(b"IEND", b"")).decode()
+    if not tb_weapons.icon_ok(out):
+        raise ValueError("The picture has too many colours. Use a simpler one.")
+    return out
 
 
 # ---- into a set and out of it ----
@@ -75,7 +101,14 @@ def _children(numbers, game):
 
 def out_of(numbers, toy, game):
     """the set without the weapon that is in a toy's place"""
-    numbers, n = copy.deepcopy(numbers), game["toys"][toy]["weapon"]
+    numbers = copy.deepcopy(numbers)
+    if toy >= tb_weapons.TOYS:
+        n = ((numbers.get("toys") or {}).pop(str(toy), None) or {}).get("weapon")
+        shot = ((numbers.get("weapons") or {}).pop(str(n), None) or {}).get("shot", 0)
+        if shot >= tb_weapons.SHOTS:
+            (numbers.get("shots") or {}).pop(str(shot), None)
+        return tb_weapons.tidy(numbers, game)
+    n = game["toys"][toy]["weapon"]
     shot = _shots_of(numbers, game)[n]
     (numbers.get("weapons") or {}).pop(str(n), None)
     (numbers.get("toys") or {}).pop(str(toy), None)
@@ -94,35 +127,59 @@ def _own_shot(numbers, n, like, game):
     return can[0]      # how it looks as it flies comes with the weapon's model (the P_*.LOD of its folder), not with the shot
 
 
-def into(numbers, weapon, game):
-    """the set with the weapon in its toy's place"""
-    toy = weapon.get("place")
-    if toy is None:
-        raise ValueError("Choose first which weapon of the crates it takes the place of.")
-    name, numbers = _name(weapon), out_of(numbers or {}, toy, game)
-    base, n = game["weapons"][weapon["base"]], game["toys"][toy]["weapon"]
+def new_of(numbers, name=None):
+    """the toys of the weapons a set adds to the game's, those of that name"""
+    return sorted(int(t) for t, r in (numbers.get("toys") or {}).items() if int(t) >= tb_weapons.TOYS and name in (None, r.get("name_en")))
+
+
+def into(numbers, weapon, game, at=None):
+    """the set with the weapon in it: in its toy's place, or as a new one (`at`: with that toy's number, so that the crates
+    that build it still do)"""
+    name, place, numbers = _name(weapon), weapon.get("place"), numbers or {}
+    if place is not None:
+        numbers = out_of(numbers, place, game)
+        toy, n = place, game["toys"][place]["weapon"]
+    else:
+        numbers = out_of(numbers, at, game) if at is not None else copy.deepcopy(numbers)
+        free = [k for k in range(tb_weapons.NEW) if tb_weapons.TOYS + k not in new_of(numbers)]
+        if not free:
+            raise ValueError(f"A battle has room for {tb_weapons.NEW} new weapons. Take one out first, or let this one replace a weapon of the game.")
+        k = at - tb_weapons.TOYS if at is not None else free[0]
+        toy, n = tb_weapons.TOYS + k, tb_weapons.WEAPONS + k
+    base = game["weapons"][weapon["base"]]
     record = {f: base[f] for f in tb_weapons.WEAPON_FIELDS if base.get(f) is not None}
     record.update(weapon.get("weapon") or {})
-    shot, changes = base["shot"], weapon.get("shot") or {}
-    was = game["shots"][shot]
-    if any(was.get(f) != v for f, v in changes.items()):
-        full = {f: was[f] for f in tb_weapons.SHOT_FIELDS if was.get(f) is not None}
-        full.update(changes)
-        if was.get("child_shot") is None and "child_shot" not in changes:
-            full["child_count"] = 0
-        shot = _own_shot(numbers, n, base["shot"], game)
+    fires, changes = weapon.get("fires", base["shot"]), weapon.get("shot") or {}
+    was = game["shots"][fires]
+    full = {f: was[f] for f in tb_weapons.SHOT_FIELDS if was.get(f) is not None}
+    full.update(changes)
+    if was.get("child_shot") is None and "child_shot" not in changes:
+        full["child_count"] = 0
+    if place is None:
+        shot = tb_weapons.SHOTS + k
         numbers.setdefault("shots", {})[str(shot)] = full
+    elif any(was.get(f) != v for f, v in changes.items()):
+        shot = _own_shot(numbers, n, fires, game)
+        numbers.setdefault("shots", {})[str(shot)] = full
+    else:
+        shot = fires
     record["shot"] = shot
-    look = (weapon.get("looks") or {}).get(str(record["model_folder"])) or {}
+    looks = weapon.get("looks") or {}
+    look, flies = looks.get(str(record["model_folder"])) or {}, game["shots"][full["model_like"]].get("flies") if "model_like" in full else None
     colors = {a: b for a, b in (look.get("colors") or {}).items() if a != b}
     if colors:
         record["hd_colors"] = colors
-    if look.get("models"):
-        record["hd_models"] = dict(look["models"])
+    models = {**((looks.get(f"s{flies}") or {}).get("models") or {}), **(look.get("models") or {})}
+    if models:
+        record["hd_models"] = models
     numbers.setdefault("weapons", {})[str(n)] = record
-    icon = weapon.get("icon")
-    numbers.setdefault("toys", {})[str(toy)] = {**dict.fromkeys(tb_weapons.TOY_NAMES, name),
-                                                "icon": game["toys"][base["toys"][0]]["icon"] if icon is None else icon}
+    picture = weapon.get("icon")
+    toys = numbers.setdefault("toys", {})[str(toy)] = {**dict.fromkeys(tb_weapons.TOY_NAMES, name),
+                                                       "icon": game["toys"][base["toys"][0]]["icon"] if picture is None else picture}
+    if weapon.get("icon_png"):
+        toys["icon_png"] = icon(weapon["icon_png"])
+    if place is None:
+        toys["weapon"] = n
     numbers = tb_weapons.tidy(numbers, game)
     tb_weapons.check(numbers)
     return numbers
@@ -166,20 +223,26 @@ def save(sets, weapon, game):
     if not weapon.get("id"):
         stem = re.sub(r"[^a-z0-9]+", "-", weapon["name"].lower()).strip("-")[:40] or "weapon"
         weapon["id"], n = stem, 2
-        while os.path.exists(_path(sets, weapon["id"])):
+        while os.path.exists(_path(sets, weapon["id"])) or os.path.exists(os.path.join(sets, weapon["id"] + ".tbweapons")):
             weapon["id"], n = f"{stem}-{n}", n + 1
+    if weapon.get("icon_png"):
+        weapon["icon_png"] = icon(weapon["icon_png"])
     path = _path(sets, weapon["id"])
     text = json.dumps(weapon, indent=1)
     if len(text) > MAX_FILE:
-        raise ValueError("The weapon is larger than 1 MB.")
+        raise ValueError("The weapon is larger than 4 MB. Take away some of its pictures or 3D files.")
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         f.write(text)
     os.replace(path + ".tmp", path)
+    # and as a weapon set of its own, that the launcher lists and the game plays with
+    tb_weapons.write_set(sets, weapon["name"], "", into({}, weapon, game), weapon["id"] + ".tbweapons")
     return weapon
 
 
 def delete(sets, id_):
     os.remove(_path(sets, id_))
+    if os.path.exists(os.path.join(sets, id_ + ".tbweapons")):
+        os.remove(os.path.join(sets, id_ + ".tbweapons"))
 
 
 def set_of(weapons, game):
@@ -187,7 +250,7 @@ def set_of(weapons, game):
     numbers, had = {}, {}
     for w in weapons:
         toy = w.get("place")
-        if toy in had:
+        if toy is not None and toy in had:
             raise ValueError(f"{had[toy]} and {w['name']} take the same place in the crates: choose another for one of them.")
         numbers = into(numbers, w, game)
         had[toy] = w["name"]

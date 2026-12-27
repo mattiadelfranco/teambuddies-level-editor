@@ -19,13 +19,14 @@ import zipfile
 from tb_statics import VEHICLE_CLASS, parse_toys
 
 WEAPONS, SHOTS, TOYS = 89, 82, 180
+NEW = 4                      # weapons a set can add to a battle, each with its shot and its toy: numbered on from the game's
 WEAPON_CLASS = 2
 # field: (the word of its record, lowest, highest); word None: not a number of the record (see _weapon and _shot)
 WEAPON_FIELDS = {
     "start_ammo": (1, 0, 9999), "ammo_per_shot": (2, 0, 9999), "ticks_between_shots": (3, 0, 2000),
     "pause_after_burst": (4, 0, 2000), "spread": (5, 0, 4096), "shots_per_burst": (7, 0, 1000),
     "ai_range": (8, 0, 32767), "launch_speed": (9, 0, 32767), "launch_elevation": (10, -4096, 4096),
-    "shot": (11, 0, SHOTS - 1), "lock_min_distance": (14, 0, 32767), "lock_max_distance": (15, 0, 32767),
+    "shot": (11, 0, SHOTS + NEW - 1), "lock_min_distance": (14, 0, 32767), "lock_max_distance": (15, 0, 32767),
     "shots_per_trigger": (20, 1, 16), "fire_on_release": (21, 0, 1), "recoil": (22, 0, 511),
     "ai_value": (23, 0, 32767), "ai_distance": (24, 0, 32767),
     "sounds_like": (None, 0, WEAPONS - 1), "lasting_sound": (None, 0, 1), "upgraded": (None, 0, 1),
@@ -37,13 +38,14 @@ SHOT_FIELDS = {
     "fuse_ticks": (9, -30, 32767), "blast_radius": (10, 0, 32767), "range": (11, 0, 32767),
     "seek_distance": (12, 0, 32767), "seek_cone": (13, 0, 4096), "retarget_ticks": (14, 0, 32767),
     "max_speed": (17, 0, 32767), "temperature": (22, -32768, 32767), "knockback": (24, 0, 511),
-    "child_shot": (None, 0, SHOTS - 1), "child_count": (None, 0, 8),
+    "child_shot": (None, 0, SHOTS + NEW - 1), "child_count": (None, 0, 8),
     "trail_like": (None, 0, SHOTS - 1), "launch_effect_like": (None, 0, SHOTS - 1),
-    "end_effect_like": (None, 0, SHOTS - 1),
+    "end_effect_like": (None, 0, SHOTS - 1), "model_like": (None, 0, SHOTS - 1),
 }
-TOY_NUMBERS = {"weapon": (0, WEAPONS - 1), "icon": (36, 62)}
+TOY_NUMBERS = {"weapon": (0, WEAPONS + NEW - 1), "icon": (36, 62)}
 TOY_NAMES = ("name_en", "name_it", "name_es")
 MAX_COLORS, MAX_MODELS, MAX_MODEL = 32, 8, 64 << 10      # of a weapon's own HD look: "hd_colors", "hd_models" (a drawing's bytes)
+ICON_SIDE, MAX_ICON = 64, 16 << 10      # a toy's own picture, "icon_png": PNG, 64 x 64, RGBA of 8 bits; its bytes
 MAX_BYTES = 1 << 20          # a .tbweapons file
 MAX_JSON = 256 << 10         # its weapons.json: what the port sends to the players of an online battle
 # what the game decides by the weapon's number, in its code: the sound that lasts while it fires, the mark of an
@@ -79,7 +81,7 @@ def _shot(n, s, cls):
     out = {f: s[word] for f, (word, _, _) in SHOT_FIELDS.items() if word is not None}
     child = s[25] & 0xFFFF
     out.update({"class": cls, "child_shot": child if child < SHOTS else None, "child_count": s[25] >> 16 & 0xFFFF,
-                "trail_like": n, "launch_effect_like": n, "end_effect_like": n})
+                "trail_like": n, "launch_effect_like": n, "end_effect_like": n, "model_like": n})
     return out
 
 
@@ -94,15 +96,15 @@ def _names(raw, lang):
 
 
 def _flies(folder):
-    """whether a weapon's files have a model for what it fires; without, the shot is only its trail and its light"""
-    return os.path.isdir(folder) and any(n.startswith("P_") and n.endswith(".LOD") for n in os.listdir(folder))
+    """the model of what a weapon fires, among its files (P_*.LOD), or None: the shot is only its trail and its light"""
+    return min((n for n in os.listdir(folder) if n.startswith("P_") and n.endswith(".LOD")), default=None) if os.path.isdir(folder) else None
 
 
 def game(bind, raw=None):
     """The game's own weapons, as the page shows them:
     {"weapons": [{field: value, "folder": has files, "toys": [toy], "vehicles": [vehicle], "own_code"}],
-     "shots": [{field: value, "weapons": [weapon]}], "toys": {toy: {"weapon", "icon", "name_en", ...}},
-     "fields": {"weapons": {field: [lowest, highest]}, "shots": {...}}, "folders": {folder: name of a spare one}, "flying": [folder with a model for its shot]}"""
+     "shots": [{field: value, "weapons": [weapon], "flies": the folder whose files have the model it flies with, or None, "flier": that file}], "toys": {toy: {"weapon", "icon", "name_en", ...}},
+     "fields": {"weapons": {field: [lowest, highest]}, "shots": {...}}, "folders": {folder: name of a spare one}}"""
     def read(name):
         with open(os.path.join(bind, "0953", name), "rb") as f:
             return f.read()
@@ -140,11 +142,14 @@ def game(bind, raw=None):
     for n, w in enumerate(weapons):
         if 0 <= w["shot"] < SHOTS:
             shots[w["shot"]]["weapons"].append(n)
+    flying = {f: _flies(os.path.join(bind, f"{FIRST_FOLDER + f:04d}")) for f in range(62)}
+    for s in shots:
+        s["flies"] = next((weapons[n]["model_folder"] for n in s["weapons"] if flying.get(weapons[n]["model_folder"])), None)
+        s["flier"] = flying.get(s["flies"])
     return {"weapons": weapons, "shots": shots, "toys": out_toys,
             "fields": {"weapons": {f: [lo, hi] for f, (_, lo, hi) in WEAPON_FIELDS.items()},
                        "shots": {f: [lo, hi] for f, (_, lo, hi) in SHOT_FIELDS.items()}},
-            "folders": SPARE_FOLDERS,
-            "flying": [f for f in range(62) if _flies(os.path.join(bind, f"{FIRST_FOLDER + f:04d}"))]}
+            "folders": SPARE_FOLDERS}
 
 
 def _whole(value, low, high):
@@ -169,6 +174,14 @@ def _check_look(name, value, what):
             record = b""
         if not 18 <= len(record) <= MAX_MODEL or struct.unpack_from("<I", record)[0] != int(key, 16):
             raise ValueError(f"{what}: the drawing {key} can't be read, or is larger than {MAX_MODEL >> 10} KB")
+
+
+def icon_ok(text):
+    try:
+        d = base64.b64decode(text, validate=True)
+        return len(d) <= MAX_ICON and d[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack_from(">IIBBBBB", d, 16) == (ICON_SIDE, ICON_SIDE, 8, 6, 0, 0, 0)
+    except (TypeError, ValueError, struct.error):
+        return False
 
 
 def _check_records(records, fields, count, what):
@@ -197,21 +210,21 @@ def check(numbers):
     for key in numbers:
         if key not in ("weapons", "shots", "toys"):
             raise ValueError(f'no part "{str(key)[:32]}" in a set')
-    _check_records(numbers.get("weapons", {}), WEAPON_FIELDS, WEAPONS, "weapons")
+    _check_records(numbers.get("weapons", {}), WEAPON_FIELDS, WEAPONS + NEW, "weapons")
     shots = numbers.get("shots", {})
-    _check_records(shots, SHOT_FIELDS, SHOTS, "shots")
+    _check_records(shots, SHOT_FIELDS, SHOTS + NEW, "shots")
     child = {int(k): v["child_shot"] for k, v in shots.items() if "child_shot" in v}
     for first in child:
         at, steps = child[first], 0
         while at in child:
-            if at == first or steps > SHOTS:
+            if at == first or steps > SHOTS + NEW:
                 raise ValueError(f"shots {first}: its children come back to it")
             at, steps = child[at], steps + 1
     toys = numbers.get("toys", {})
     if not isinstance(toys, dict):
         raise ValueError('"toys" is not an object')
     for key, toy in toys.items():
-        if not (isinstance(key, str) and key.isascii() and key.isdigit() and int(key) < TOYS):
+        if not (isinstance(key, str) and key.isascii() and key.isdigit() and int(key) < TOYS + NEW):
             raise ValueError(f"toys: no number {str(key)[:16]}")
         if not isinstance(toy, dict):
             raise ValueError(f"toys {key} is not an object")
@@ -223,8 +236,13 @@ def check(numbers):
             elif name in TOY_NAMES:
                 if not isinstance(value, str) or not 1 <= len(value) <= 28 or any(not 32 <= ord(c) <= 126 for c in value):
                     raise ValueError(f'toys {key}: "{name}" must be 1 to 28 plain letters, digits or signs')
+            elif name == "icon_png":
+                if not icon_ok(value):
+                    raise ValueError(f'toys {key}: "icon_png" must be a PNG of {ICON_SIDE} x {ICON_SIDE}, RGBA, of at most {MAX_ICON >> 10} KB')
             else:
                 raise ValueError(f'toys {key}: no field "{str(name)[:32]}"')
+        if int(key) >= TOYS and str(toy.get("weapon")) not in (numbers.get("weapons") or {}):
+            raise ValueError(f"toys {key}: a new one needs its weapon")
     if len(json.dumps(numbers)) > MAX_JSON:
         raise ValueError(f"the set is larger than {MAX_JSON >> 10} KB")
 
@@ -238,7 +256,7 @@ def tidy(numbers, of_game=None):
         for key in sorted(numbers.get(part) or {}, key=int):
             record = dict(numbers[part][key])
             if of_game:
-                own = of_game[part].get(int(key), {}) if part == "toys" else of_game[part][int(key)]
+                own = of_game[part].get(int(key), {}) if part == "toys" else dict(enumerate(of_game[part])).get(int(key), {})      # a new one: all of it is its own
                 record = {f: v for f, v in record.items() if own.get(f) != v}
             if record:
                 kept[str(int(key))] = record
