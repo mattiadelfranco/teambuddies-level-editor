@@ -285,7 +285,7 @@ def try_it(run, folder, weapon, game):
             _trying.kill()
             _trying.wait(5)
     with open(os.path.join(folder, "try.log"), "wb") as log:
-        _trying = subprocess.Popen([*run["args"], "--battle-now", "players=1", "cpus=1", "map=0", "type=0", "toys=0",
+        _trying = subprocess.Popen([*run["args"], "--battle-now", "players=1", "cpus=1", "map=0", "type=0", "toys=0", "limit=0",
                                 f"give={TRY_PLACE}"], cwd=run.get("cwd") or None, stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=log, env={**os.environ, "TB_WEAPONS": path, "TB_INI": ini})
     try:
