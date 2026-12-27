@@ -583,7 +583,8 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 
 /* ---- the Weapon workshop (workshop.js), in the place of the map ---- */
 #ws-switch button { white-space: nowrap; }
-.ws #topbar > :not(#mapname, #ws-switch, .grow, #ws-undo, #ws-export, #ws-save), .ws #body { display: none; }
+.ws #topbar > :not(#mapname, #ws-switch, .grow, #ws-undo, #ws-try, #ws-export, #ws-save), .ws #body { display: none; }
+.ws #topbar #ws-try:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
 #workshop { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr) 400px; }
 #ws-left { display: flex; flex-direction: column; padding: 16px; overflow-y: auto; background: var(--bg); border-right: 1px solid var(--line); }
 #ws-left .add { flex: none; margin: 0 0 10px; padding: 12px; border-radius: 12px; }

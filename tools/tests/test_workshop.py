@@ -146,6 +146,42 @@ class FilesTest(unittest.TestCase):
                 tb_workshop.delete(sets, "../sets")
 
 
+class TryTest(unittest.TestCase):
+    GAME = "import json, os, sys, time; json.dump([sys.argv[1:], os.environ['TB_WEAPONS'], open(os.environ['TB_INI']).read()], open('ran.json', 'w')); time.sleep(20)"
+
+    def run_of(self, d, code, hd):
+        with open(os.path.join(d, "game.ini"), "w") as f:
+            f.write(f"volume = 3\nhd_graphics = {hd}\nrenderer = software\n")
+        return {"args": [sys.executable, "-c", code, "my disc.cue"], "ini": os.path.join(d, "game.ini"), "cwd": d}
+
+    def test_a_battle_with_it_in_hand(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = self.run_of(d, self.GAME, "false")
+            self.assertTrue(tb_workshop.hd_off(run))
+            tb_workshop.try_it(run, os.path.join(d, "try"), mine(id="x"), game())
+            first = tb_workshop._trying
+            tb_workshop.try_it(run, os.path.join(d, "try"), mine(id="x"), game())      # the one before is closed
+            self.assertIsNotNone(first.poll())
+            tb_workshop._trying.kill()
+            tb_workshop._trying.wait()
+            with open(os.path.join(d, "ran.json")) as f:
+                args, path, ini = json.load(f)
+            self.assertEqual(args[:2], ["my disc.cue", "--battle-now"])
+            self.assertIn("give=1", args)                     # the weapon whose place it has here
+            with open(path, "rb") as f:
+                self.assertEqual(tb_weapons.unpack(f.read())[1]["toys"]["31"]["name_en"], "Doom Cannon")
+            self.assertEqual(ini.split("\n"), ["volume = 3", "hd_graphics = true", "renderer = hardware", "skip_intro = true", ""])
+            with open(run["ini"]) as f:
+                self.assertIn("hd_graphics = false", f.read())      # the player's own settings stay
+
+    def test_a_game_that_does_not_start_says_so(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = self.run_of(d, "raise SystemExit(1)", "true")
+            self.assertFalse(tb_workshop.hd_off(run))
+            with self.assertRaisesRegex(ValueError, "closed at once"):
+                tb_workshop.try_it(run, os.path.join(d, "try"), mine(id="x"), game())
+
+
 class ModelTest(unittest.TestCase):
     def test_a_model_becomes_a_drawing_the_set_takes(self):
         r = tb_workshop.model({"mesh": "0563BC16", "obj": base64.b64encode(CUBE).decode(), "mtl": base64.b64encode(b"newmtl a\nKd 1 0 0\n").decode()})

@@ -434,6 +434,11 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
 - `/api/workshop`, and by POST `/api/workshop_save`, `_delete`, `_model` (an .obj to an HD drawing, by
   `tools/hd_arm_obj.py`), `_build` (the pieces' faces to one), `_map` (into a map's set) and `_file` (a `.tbweapons`).
 - `TB_EDITOR_WEAPONS=1` opens the workshop alone, with no map.
+- `TB_GAME_RUN`, set by the launcher, is how to start the game: JSON `{"args": [the game, its disc], "ini": its settings,
+  "cwd": its folder}`. With it the workshop has "Try it in the game" (POST `/api/workshop_try`): the game starts with
+  `--battle-now players=1 cpus=1 map=0 type=0 toys=0 give=<weapon>`, `TB_WEAPONS` a set with the weapon alone, in the Uzi 9mm's
+  place, and `TB_INI` a copy of the settings with the HD graphics on. With HD off in the player's settings the answer is
+  `needs_hd`, and the page asks first (`"hd": true` once they said yes). `give` is the weapon player 1's Buddies start with.
 - A weapon in a buddy's hands (`tools/tb_hold.py`, `/api/hold/...`): the weapon folder's `WEAP_n.PAD` holds the buddy's
   poses, in the buddy's skeleton by the bones' names; the two words after a frame's bones are where the weapon's own LOD
   parts go. The first run of frames, up to where every bone is back at its start, is the shot; what follows is not it.

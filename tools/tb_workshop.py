@@ -17,6 +17,7 @@ import json
 import os
 import re
 import struct
+import subprocess
 import tempfile
 import zlib
 
@@ -255,6 +256,54 @@ def set_of(weapons, game):
         numbers = into(numbers, w, game)
         had[toy] = w["name"]
     return numbers
+
+
+# ---- a battle to try one ----
+TRY_PLACE = 1         # UZI 9MM: one red crate builds it with BATTLE SELECT's first toys, so its files are loaded, and one more is easy to make
+_trying = None        # the game started last
+
+
+def hd_off(run):
+    """the game's settings have the HD graphics off, which a weapon of one's own needs"""
+    try:
+        with open(run.get("ini") or "", encoding="utf-8", errors="replace") as f:
+            return not re.search(r"(?m)^\s*hd_graphics\s*=\s*(true|1|on|yes)\b", f.read())
+    except OSError:
+        return True
+
+
+def try_it(run, folder, weapon, game):
+    """Starts a battle on this PC with the weapon in the hands of the player's Buddies. run: what the launcher says of the game
+    (TB_GAME_RUN, JSON): {"args": [the game, its disc...], "ini": its settings, "cwd"}. The battle has a copy of the
+    settings, with the HD graphics on: the player's own stay as they are."""
+    global _trying
+    numbers = into({}, dict(weapon, place=game["weapons"][TRY_PLACE]["toys"][0]), game)
+    os.makedirs(folder, exist_ok=True)
+    path, ini = os.path.join(folder, "try.tbweapons"), os.path.join(folder, "try.ini")
+    with open(path, "wb") as f:
+        f.write(tb_weapons.pack(weapon["name"], "", numbers))
+    lines = []
+    if run.get("ini") and os.path.exists(run["ini"]):
+        with open(run["ini"], encoding="utf-8", errors="replace") as f:
+            lines = [x for x in f.read().splitlines() if not re.match(r"\s*(hd_graphics|renderer|weapon_set|skip_intro)\s*=", x)]
+    with open(ini, "w", encoding="utf-8") as f:
+        f.write("\n".join([*lines, "hd_graphics = true", "renderer = hardware", "skip_intro = true", ""]))
+    if _trying and _trying.poll() is None:      # one at a time: the one before was started here too
+        _trying.terminate()
+        try:
+            _trying.wait(5)
+        except subprocess.TimeoutExpired:
+            _trying.kill()
+            _trying.wait(5)
+    with open(os.path.join(folder, "try.log"), "wb") as log:
+        _trying = subprocess.Popen([*run["args"], "--battle-now", "players=1", "cpus=1", "map=0", "type=0", "toys=0",
+                                f"give={TRY_PLACE}"], cwd=run.get("cwd") or None, stdin=subprocess.DEVNULL,
+                                   stdout=log, stderr=log, env={**os.environ, "TB_WEAPONS": path, "TB_INI": ini})
+    try:
+        _trying.wait(2)
+    except subprocess.TimeoutExpired:
+        return
+    raise ValueError("The game closed at once. Start a battle from the launcher to see why, then try again.")
 
 
 # ---- a 3D model of the player's ----

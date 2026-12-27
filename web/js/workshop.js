@@ -123,6 +123,21 @@ async function intoMap(m, without = null, from = cur.now.base) {
     return true;
   } catch (e) { store.say('⚠ ' + e.message); return false; }
 }
+async function tryIt() {      // a battle at once with the weapon in hand, as it is now, saved or not
+  const m = cur, b = $('ws-try');
+  b.disabled = true;
+  store.say('Starting the game with your weapon in hand…');
+  try {
+    await settle(m);
+    const r = await api.workshopDo('try', { weapon: m.now });
+    if (r.needs_hd) {
+      if (!confirm('Your own weapons need the HD graphics, and they are off in your settings.\n\nTurn HD on for this test battle only? Your settings stay as they are.')) { store.say('No battle started.'); b.disabled = !cur; return; }
+      await api.workshopDo('try', { weapon: m.now, hd: true });
+    }
+    store.say(`The battle is starting: your Buddies have ${m.now.name} in hand. Close the game to come back here.`);
+  } catch (e) { store.say('⚠ ' + e.message); }
+  b.disabled = !cur;
+}
 async function exportIt() {
   if (dirty(cur)) await save();
   if (dirty(cur)) return;
@@ -212,7 +227,7 @@ function list() {
 function top() {
   $('ws-save').disabled = !cur || !dirty(cur);
   $('ws-undo').disabled = !cur || !cur.past.length;
-  $('ws-export').disabled = !cur;
+  $('ws-export').disabled = $('ws-try').disabled = !cur;
 }
 const TABS = [['look', 'Look'], ['shot', 'What it fires'], ['does', 'Power'], ['sound', 'Sound'], ['name', 'Icon & use']];
 function render() {
@@ -664,6 +679,7 @@ async function show_(yes) {
   document.body.classList.toggle('ws', yes);
   $('workshop').hidden = !yes;
   for (const id of ['ws-undo', 'ws-export', 'ws-save']) $(id).hidden = !yes;
+  $('ws-try').hidden = !yes || !cfg.try;
   $('ws-map').classList.toggle('on', !yes); $('ws-open').classList.toggle('on', yes);
   $('ws-map').setAttribute('aria-pressed', String(!yes)); $('ws-open').setAttribute('aria-pressed', String(yes));
   $(yes ? 'ws-stage' : 'viewport').append($('toast'));
@@ -714,6 +730,9 @@ export function init() {
   $('ws-save').onclick = save;
   $('ws-undo').onclick = undo;
   $('ws-export').onclick = exportIt;
+  $('ws-try').append(icon(FIRE), 'Try it in the game');
+  $('ws-try').title = 'Starts a battle on this computer with this weapon already in hand';
+  $('ws-try').onclick = tryIt;
   $('ws-map').onclick = () => show_(false);
   $('ws-open').onclick = () => show_(true);
   $('ws-map').classList.add('on');

@@ -1504,6 +1504,9 @@ def take_key(given):
 
 PORT = 8787
 
+# TB_GAME_RUN, from the launcher: how to start the game, for the workshop's Try it (tb_workshop.try_it)
+GAME_RUN = json.loads(os.environ.get("TB_GAME_RUN") or "null")
+
 # TB_EDITOR_WEAPONS=1: the launcher opened the Weapon workshop on its own, with no map (the page shows nothing else)
 
 # The launcher's editor (TB_EDITOR_WORK + TB_EDIT_LEVEL): one custom map per server. A page left open from an earlier
@@ -1550,6 +1553,14 @@ def workshop_post(path, body):
         return {"ok": True, "weapon": tb_workshop.save(sets, body.get("weapon") or {}, game)}
     if path == "/api/workshop_delete":
         tb_workshop.delete(sets, body.get("id", ""))
+        return {"ok": True}
+    if path == "/api/workshop_try":          # a battle with it in hand, saved or not
+        if not GAME_RUN:
+            raise ValueError("Open the workshop from the game's launcher to try a weapon.")
+        tb_workshop.check(body.get("weapon"), game)
+        if tb_workshop.hd_off(GAME_RUN) and not body.get("hd"):      # never on by itself: the page asks
+            return {"ok": False, "needs_hd": True}
+        tb_workshop.try_it(GAME_RUN, os.path.join(CACHE, "try"), body["weapon"], game)
         return {"ok": True}
     if path == "/api/workshop_model":        # a 3D file of the player's as a drawing of the game's HD look
         return {"ok": True, **tb_workshop.model(body)}
@@ -1756,7 +1767,7 @@ class H(BaseHTTPRequestHandler):
 
     def _get_level(self):
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
-            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map(), "weapons": bool(os.environ.get("TB_EDITOR_WEAPONS"))})
+            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map(), "weapons": bool(os.environ.get("TB_EDITOR_WEAPONS")), "try": bool(GAME_RUN)})
         if self.path.startswith("/api/tbmap/"):   # the package this level was imported from / exported as ({} none)
             entry = self.path.split("/")[-1]
             if not entry.isdigit():
