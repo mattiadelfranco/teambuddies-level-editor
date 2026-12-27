@@ -19,6 +19,7 @@ import zipfile
 from tb_statics import VEHICLE_CLASS, parse_toys
 
 WEAPONS, SHOTS, TOYS = 89, 82, 180
+FREE = {"weapons": (29, 34, 35, 47), "shots": (35, 44, 45, 71), "toys": (36, 45, 49, 55)}      # where the game keeps the new ones: no set names them
 NEW = 4                      # weapons a set can add to a battle, each with its shot and its toy: numbered on from the game's
 WEAPON_CLASS = 2
 # field: (the word of its record, lowest, highest); word None: not a number of the record (see _weapon and _shot)
@@ -210,9 +211,16 @@ def check(numbers):
     for key in numbers:
         if key not in ("weapons", "shots", "toys"):
             raise ValueError(f'no part "{str(key)[:32]}" in a set')
-    _check_records(numbers.get("weapons", {}), WEAPON_FIELDS, WEAPONS + NEW, "weapons")
     shots = numbers.get("shots", {})
-    _check_records(shots, SHOT_FIELDS, SHOTS + NEW, "shots")
+    for part, records, fields, count in (("weapons", numbers.get("weapons", {}), WEAPON_FIELDS, WEAPONS), ("shots", shots, SHOT_FIELDS, SHOTS)):
+        _check_records(records, {**fields, "like": (None, 0, count - 1)}, count + NEW, part)
+        for key, r in records.items():
+            if ("like" in r) != (int(key) >= count):
+                raise ValueError(f'{part} {key}: "like", the one of the game it starts as, is for a new one, and a new one needs it')
+    for part, places in FREE.items():
+        taken = [k for k in (numbers.get(part) or {}) if str(k).isdigit() and int(k) in places]
+        if taken:
+            raise ValueError(f"{part} {taken[0]}: the game keeps a new one there")
     child = {int(k): v["child_shot"] for k, v in shots.items() if "child_shot" in v}
     for first in child:
         at, steps = child[first], 0
@@ -241,8 +249,8 @@ def check(numbers):
                     raise ValueError(f'toys {key}: "icon_png" must be a PNG of {ICON_SIDE} x {ICON_SIDE}, RGBA, of at most {MAX_ICON >> 10} KB')
             else:
                 raise ValueError(f'toys {key}: no field "{str(name)[:32]}"')
-        if int(key) >= TOYS and str(toy.get("weapon")) not in (numbers.get("weapons") or {}):
-            raise ValueError(f"toys {key}: a new one needs its weapon")
+        if int(key) >= TOYS and (str(toy.get("weapon")) not in (numbers.get("weapons") or {}) or "name_en" not in toy):
+            raise ValueError(f"toys {key}: a new one needs its weapon and its name")
     if len(json.dumps(numbers)) > MAX_JSON:
         raise ValueError(f"the set is larger than {MAX_JSON >> 10} KB")
 

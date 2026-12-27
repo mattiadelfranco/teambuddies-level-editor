@@ -417,14 +417,14 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
   folder beside `maps/` when the launcher runs the editor, else in the data folder's `weapons/`
   (`tb_paths.WEAPON_SETS`). `/api/weaponsets`, `/api/weaponset/<file>`, `/api/weaponset` (save),
   `/api/weaponset_delete`, `/api/weaponset_file` (the file's bytes, for a download) and `/api/weaponset_import`.
-- A set can add up to 4 weapons to the game's: weapons from 89, shots from 82, toys from 180, each with all of its fields
-  (the game has nothing under them). A map's crate recipes can name those toys; an ISO keeps the disc's toy there.
+- A set can add up to 4 weapons to the game's: weapons from 89, shots from 82, toys from 180, a weapon and a
+  shot with `like`, the game's one they start as, and what changes of it. A map's crate recipes can name those toys; an ISO keeps the disc's toy there.
 - A weapon made in the workshop is `mine/<id>.json` in that same folder (`tools/tb_workshop.py` has its fields): the
   weapon it started from, the game's shot it fires, only what was changed, its looks by model folder ("s" and the folder
   for its shot's), its name and icon. Saving it writes `<id>.tbweapons` beside `mine/` too, the set the launcher lists.
   `into()` writes it into a set as a new weapon, with a shot and a toy of its own; or, when the player wants one of the
-  game's gone (`place`), over the weapon of that toy, its changed shot in that weapon's own record or in one no weapon
-  fires (35, 44, 45, 71).
+  game's gone (`place`), over the weapon of that toy, its changed shot in that weapon's own record when it alone fires it,
+  or else a new one. A shot that is the game's as it is keeps its number: what the game's code ties to it stays.
 - `model_like` (a shot): the game's shot whose model it flies with; without, its own. The models are the `P_*.LOD` of the
   folders of the weapons that fire them; a shot without one is only its light and its trail.
 - `icon_png` (a toy): its picture, a base64 PNG of 64 x 64, RGBA of 8 bits, at most 16 KB.

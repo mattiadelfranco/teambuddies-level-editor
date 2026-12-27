@@ -24,7 +24,6 @@ import zlib
 import hd_arm_obj
 import tb_weapons
 
-FREE_SHOTS = (35, 44, 45, 71)      # shots no weapon of the game fires
 MAX_FILE = 4 << 20
 MAX_MODEL = 8 << 20                # an .obj, its .mtl and its picture, each
 KEYS = {"format", "id", "name", "base", "place", "icon", "icon_png", "fires", "weapon", "shot", "looks"}
@@ -94,12 +93,6 @@ def _shots_of(numbers, game):
     return out
 
 
-def _children(numbers, game):
-    out = {n: s["child_shot"] for n, s in enumerate(game["shots"])}
-    out.update({int(n): r["child_shot"] for n, r in (numbers.get("shots") or {}).items() if "child_shot" in r})
-    return set(out.values())
-
-
 def out_of(numbers, toy, game):
     """the set without the weapon that is in a toy's place"""
     numbers = copy.deepcopy(numbers)
@@ -113,19 +106,17 @@ def out_of(numbers, toy, game):
     shot = _shots_of(numbers, game)[n]
     (numbers.get("weapons") or {}).pop(str(n), None)
     (numbers.get("toys") or {}).pop(str(toy), None)
-    if shot in FREE_SHOTS and shot not in _shots_of(numbers, game).values() or shot == game["weapons"][n]["shot"] and game["shots"][shot]["weapons"] == [n]:
+    if shot >= tb_weapons.SHOTS or shot == game["weapons"][n]["shot"] and game["shots"][shot]["weapons"] == [n]:
         (numbers.get("shots") or {}).pop(str(shot), None)
     return tb_weapons.tidy(numbers, game)
 
 
-def _own_shot(numbers, n, like, game):
-    """a shot only weapon n fires, to change: the one it has, or one nobody has"""
-    fires, children = _shots_of(numbers, game), _children(numbers, game)
-    alone = lambda s: not any(w != n and k == s for w, k in fires.items()) and s not in children and str(s) not in (numbers.get("shots") or {})
-    can = [s for s in (like, game["weapons"][n]["shot"], *FREE_SHOTS) if alone(s)]
-    if not can:
-        raise ValueError("No room for another weapon with a shot of its own here: put its damage, blast and flight back to the game's, or choose another place.")
-    return can[0]      # how it looks as it flies comes with the weapon's model (the P_*.LOD of its folder), not with the shot
+def _own_shot(numbers):
+    """a new shot's number, for a weapon whose shot is not the game's as it is"""
+    free = [n for n in range(tb_weapons.SHOTS, tb_weapons.SHOTS + tb_weapons.NEW) if str(n) not in (numbers.get("shots") or {})]
+    if not free:
+        raise ValueError(f"No room for another weapon with a shot of its own here: a battle has {tb_weapons.NEW}. Take one out first, or put this one's shot back to the game's.")
+    return free[0]
 
 
 def new_of(numbers, name=None):
@@ -148,25 +139,23 @@ def into(numbers, weapon, game, at=None):
         k = at - tb_weapons.TOYS if at is not None else free[0]
         toy, n = tb_weapons.TOYS + k, tb_weapons.WEAPONS + k
     base = game["weapons"][weapon["base"]]
-    record = {f: base[f] for f in tb_weapons.WEAPON_FIELDS if base.get(f) is not None}
-    record.update(weapon.get("weapon") or {})
-    fires, changes = weapon.get("fires", base["shot"]), weapon.get("shot") or {}
-    was = game["shots"][fires]
-    full = {f: was[f] for f in tb_weapons.SHOT_FIELDS if was.get(f) is not None}
-    full.update(changes)
-    if was.get("child_shot") is None and "child_shot" not in changes:
-        full["child_count"] = 0
-    if place is None:
-        shot = tb_weapons.SHOTS + k
-        numbers.setdefault("shots", {})[str(shot)] = full
-    elif any(was.get(f) != v for f, v in changes.items()):
-        shot = _own_shot(numbers, n, fires, game)
-        numbers.setdefault("shots", {})[str(shot)] = full
+    record = {f: base[f] for f in tb_weapons.WEAPON_FIELDS if base.get(f) is not None} if place is not None else {"like": weapon["base"]}
+    record.update({f: v for f, v in (weapon.get("weapon") or {}).items() if place is not None or base.get(f) != v})
+    folder = record.get("model_folder", base["model_folder"])
+    fires, was = weapon.get("fires", base["shot"]), game["shots"][weapon.get("fires", base["shot"])]
+    changes = {f: v for f, v in (weapon.get("shot") or {}).items() if was.get(f) != v}
+    if fires != base["shot"] or folder != base["model_folder"]:      # the model a folder has for its shot is another one
+        changes.setdefault("model_like", fires)
+    if changes and was["weapons"] == [n] and str(fires) not in (numbers.get("shots") or {}) and not any(s["child_shot"] == fires for s in game["shots"]):
+        record["shot"] = fires      # it changes itself: nobody else fires that one
+        numbers.setdefault("shots", {})[str(fires)] = changes
+    elif changes:
+        record["shot"] = _own_shot(numbers)
+        numbers.setdefault("shots", {})[str(record["shot"])] = {"like": fires, **changes}
     else:
-        shot = fires
-    record["shot"] = shot
+        record["shot"] = fires      # the game's own: with all that its code ties to that number, as a rocket's smoke
     looks = weapon.get("looks") or {}
-    look, flies = looks.get(str(record["model_folder"])) or {}, game["shots"][full["model_like"]].get("flies") if "model_like" in full else None
+    look, flies = looks.get(str(folder)) or {}, game["shots"][changes.get("model_like", fires)].get("flies")
     colors = {a: b for a, b in (look.get("colors") or {}).items() if a != b}
     if colors:
         record["hd_colors"] = colors

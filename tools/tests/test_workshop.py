@@ -43,20 +43,17 @@ class IntoTest(unittest.TestCase):
 
     def test_a_shot_of_its_own_when_changed(self):
         s = tb_workshop.into({}, mine(shot={"damage": 90}), self.game)
-        self.assertEqual(s["weapons"]["5"].get("shot", 5), 5)      # the place's own shot, which nobody else fires
-        self.assertEqual(s["shots"]["5"], {"damage": 90, "trail_like": 3, "launch_effect_like": 3, "end_effect_like": 3, "model_like": 3})
+        self.assertEqual((s["weapons"]["5"]["shot"], s["shots"]["82"]), (82, {"like": 3, "damage": 90}))
         self.assertNotIn("3", s["shots"])                 # the game's weapon keeps its own
 
-    def test_a_free_shot_when_the_places_own_is_shared(self):
-        g = self.game
-        g["shots"][35]["weapons"], g["weapons"][35]["shot"] = [], 0      # weapon 0 fires shot 1, and weapon 1 too
-        s = tb_workshop.into({}, mine(base=3, place=30, shot={"damage": 90}), g)
-        self.assertEqual(s["weapons"]["0"]["shot"], 35)
-        self.assertEqual(tb_workshop.out_of(s, 30, g), {})
+    def test_a_shared_shot_stays_as_it_is(self):      # weapons 0 and 1 fire shot 1
+        s = tb_workshop.into({}, mine(base=0, place=30, shot={"damage": 90}), self.game)
+        self.assertEqual((s["weapons"]["0"]["shot"], s["shots"]), (82, {"82": {"like": 1, "damage": 90}}))
+        self.assertEqual(tb_workshop.out_of(s, 30, self.game), {})
 
     def test_no_room_says_so(self):
         with self.assertRaisesRegex(ValueError, "No room"):
-            tb_workshop.into({}, mine(place=30, shot={"damage": 90}), self.game)
+            tb_workshop.set_of([mine(name=f"W{k}", place=t, shot={"damage": 90}) for k, t in enumerate((35, 37, 38, 39, 40))], self.game)
 
     def test_in_its_own_place_it_changes_itself(self):
         s = tb_workshop.into({}, mine(place=33, weapon={"start_ammo": 9}, shot={"damage": 7}), self.game)
@@ -68,10 +65,10 @@ class IntoTest(unittest.TestCase):
         self.assertEqual(tb_workshop.into({}, mine(looks=looks, weapon={"model_folder": 9}), self.game)["weapons"]["5"]["hd_colors"], {"222222": "333333"})
 
     def test_two_of_them(self):
-        a, b = mine(), mine(name="Other", place=36)
+        a, b = mine(), mine(name="Other", place=38)
         s = tb_workshop.set_of([a, b], self.game)
-        self.assertEqual(sorted(s["toys"]), ["35", "36"])
-        self.assertEqual(tb_workshop.out_of(s, 36, self.game), tb_workshop.into({}, a, self.game))
+        self.assertEqual(sorted(s["toys"]), ["35", "38"])
+        self.assertEqual(tb_workshop.out_of(s, 38, self.game), tb_workshop.into({}, a, self.game))
         with self.assertRaisesRegex(ValueError, "same place"):
             tb_workshop.set_of([a, mine(name="Other")], self.game)
         self.assertEqual(tb_workshop.into(s, mine(name="New"), self.game)["toys"]["35"]["name_en"], "New")      # in the place of the first
@@ -86,9 +83,10 @@ class IntoTest(unittest.TestCase):
         s = tb_workshop.into({}, new, self.game)
         self.assertEqual((list(s["weapons"]), list(s["shots"]), list(s["toys"])), (["89"], ["82"], ["180"]))
         w, shot, toy = s["weapons"]["89"], s["shots"]["82"], s["toys"]["180"]
-        self.assertEqual(set(tb_weapons.WEAPON_FIELDS) - set(w), set())      # whole: the game has nothing under it
-        self.assertEqual(set(tb_weapons.SHOT_FIELDS) - set(shot), {"child_shot"})
-        self.assertEqual((w["shot"], w["start_ammo"], shot["damage"], shot["model_like"], toy["weapon"], toy["icon"]), (82, 9, 7, 3, 89, 39))
+        self.assertEqual((w, shot), ({"like": 3, "start_ammo": 9, "shot": 82}, {"like": 3, "damage": 7}))
+        self.assertEqual((toy["weapon"], toy["icon"]), (89, 39))
+        self.assertEqual(tb_workshop.into({}, mine(place=None), self.game)["weapons"], {"89": {"like": 3, "shot": 3}})      # the game's own shot, as it is
+        self.assertEqual(tb_workshop.into({}, mine(place=None, weapon={"model_folder": 7}), self.game)["shots"]["82"], {"like": 3, "model_like": 3})
         self.assertEqual(tb_workshop.out_of(s, 180, self.game), {})
 
     def test_room_for_four(self):
@@ -106,9 +104,9 @@ class IntoTest(unittest.TestCase):
         looks = {"s12": {"models": {"0563BC16": base64.b64encode(struct.pack("<I", 0x0563BC16) + bytes(20)).decode()}}, "s3": {"models": {"x": ""}}}
         self.game["shots"][9]["flies"] = 12
         s = tb_workshop.into({}, mine(place=None, fires=9, looks=looks), self.game)
-        self.assertEqual((s["shots"]["82"]["damage"], s["shots"]["82"]["model_like"], s["shots"]["82"]["trail_like"]), (9, 9, 9))
+        self.assertEqual(s["shots"]["82"], {"like": 9, "model_like": 9})
         self.assertEqual(list(s["weapons"]["89"]["hd_models"]), ["0563BC16"])      # the look of what it fires, and only of that
-        self.assertEqual(tb_workshop.into({}, mine(fires=9), self.game)["weapons"]["5"]["shot"], 9)
+        self.assertEqual(tb_workshop.into({}, mine(fires=9), self.game)["shots"]["82"]["like"], 9)
 
     def test_a_picture_of_its_own(self):
         def png(kind, n):
