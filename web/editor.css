@@ -610,6 +610,9 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 #ws-name:hover, #ws-name:focus { background: var(--deep); border-color: var(--edge); }
 #ws-from { color: var(--y); font-size: 13px; white-space: nowrap; }
 #ws-empty { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); width: min(430px, 90%); text-align: center; }
+#ws-busy { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); padding: 7px 16px; background: #2a2c34; border: 1px solid var(--edge); border-radius: 99px; }
+.ws-lay { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
+.ws-size { display: grid; grid-template-columns: 40px 1fr; align-items: center; margin-top: 10px; color: var(--dim); font-size: 13px; }
 .empty #ws-title, .empty #ws-fire { display: none; }
 #ws-bar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 16px; background: #17181de0; border: 1px solid var(--line); border-radius: 99px; color: var(--dim); font-size: 13px; white-space: nowrap; }
 #ws-teams { display: flex; gap: 8px; }

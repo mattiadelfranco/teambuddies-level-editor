@@ -195,8 +195,23 @@ def set_of(weapons, game):
 
 
 # ---- a 3D model of the player's ----
+def _lay(parts, box):
+    """how a model lies where the game's drawing does, to begin with: its longest side along that one's longest, never as
+    in a mirror. [[axis, 1 or -1] x 3]"""
+    pts = [v for _, tris in parts for t in tris for v in t]
+    if not pts:
+        raise ValueError("The model has no faces.")
+    size = [max(p[k] for p in pts) - min(p[k] for p in pts) for k in range(3)]
+    axes = [None] * 3
+    for a, b in zip(sorted(range(3), key=lambda k: size[k]), sorted(range(3), key=lambda k: box[1][k] - box[0][k])):
+        axes[b] = [a, 1]
+    if [a for a, _ in axes] not in ([0, 1, 2], [1, 2, 0], [2, 0, 1]):
+        axes[max(range(3), key=lambda k: box[1][k] - box[0][k])][1] = -1
+    return axes
+
+
 def model(body):
-    """the drawing's record (base64) of an .obj for a mesh of the game's: {"mesh", "obj", "mtl", "png" (base64), "axes": [[axis,
+    """{"model": the drawing's record (base64), "axes", "long": the drawing's longest axis} of an .obj for a mesh of the game's: {"mesh", "obj", "mtl", "png" (base64), "axes": [[axis,
     1 or -1] x 3] or null, "scale", "ink"}, by the game's own tool"""
     mesh = int(str(body.get("mesh", "")), 16)
     files = {}
@@ -211,7 +226,7 @@ def model(body):
         raise ValueError("The game has no HD drawing of this model, so yours has no place to go. Choose another model first.")
     axes, scale, ink = body.get("axes"), float(body.get("scale") or 1), body.get("ink") is not False
     if axes is not None:
-        axes = [(int(a), -1 if s == -1 else 1) for a, s in axes]
+        axes = [[int(a), -1 if s == -1 else 1] for a, s in axes]
         if sorted(a for a, _ in axes) != [0, 1, 2]:
             raise ValueError("each axis once")
     if not 0.2 <= scale <= 3:
@@ -224,8 +239,12 @@ def model(body):
         with open(os.path.join(tmp, "model.mtl"), "wb") as f:
             f.write(files["mtl"])
         try:
+            parts = hd_arm_obj.read_obj(path)
+            axes = axes or _lay(parts, box)
+            made = lambda parts: {"model": base64.b64encode(hd_arm_obj.drawing(parts, mesh, box, axes, scale, ink)).decode(),
+                                  "axes": axes, "long": max(range(3), key=lambda k: box[1][k] - box[0][k])}
             if not files["png"]:
-                return base64.b64encode(hd_arm_obj.drawing(hd_arm_obj.read_obj(path), mesh, box, axes, scale, ink)).decode()
+                return made(parts)
             with open(os.path.join(tmp, "model.png"), "wb") as f:
                 f.write(files["png"])
             picture, tris = hd_arm_obj.read_png(os.path.join(tmp, "model.png")), []
@@ -234,7 +253,7 @@ def model(body):
             step = side / 16.0
             while True:      # as the tool does: coarser until it fits
                 try:
-                    return base64.b64encode(hd_arm_obj.drawing(hd_arm_obj.painted(tris, picture, step, 32), mesh, box, axes, scale, ink)).decode()
+                    return made(hd_arm_obj.painted(tris, picture, step, 32))
                 except ValueError as e:
                     if ("bytes" not in str(e) and "pieces" not in str(e)) or step > 4 * side:
                         raise

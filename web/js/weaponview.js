@@ -96,7 +96,11 @@ export async function colorsOf(folder, models = {}) {
   const sum = Object.values(area).reduce((a, b) => a + b, 0);
   return any ? Object.entries(area).sort((a, b) => b[1] - a[1]).map(([color, s]) => ({ color, share: s / sum })) : null;
 }
-export const meshesOf = async folder => (await hold(folder, 0)).parts.filter(p => p.hash).map(p => ({ hash: p.hash, bone: p.name }));
+// the mesh a model of the player's goes in the place of, the one in the right hand if there is; null: the game has no HD drawing there
+export async function handOf(folder) {
+  const [w, all] = await Promise.all([hold(folder, 0), known()]), can = w.parts.filter(p => all.has(p.hash));
+  return (can.find(p => p.name === 'bone_palm_r') || can[0] || { hash: null }).hash;
+}
 
 // ---- drawing ----
 const VS = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aU;attribute vec4 aC;

@@ -4,7 +4,7 @@
 import { api, cfg } from './api.js';
 import { store } from './store.js';
 import { title } from './statics.js';
-import { TEAMS, WeaponView, colorsOf, meshesOf, weaponPicture } from './weaponview.js';
+import { TEAMS, WeaponView, colorsOf, handOf, weaponPicture } from './weaponview.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -241,7 +241,7 @@ function lookTab() {
   const all = models(), now = all.find(m => m.id === folder()), row = el('div', 'ws-now model');
   const theirs = (cur.now.looks[folder()] || {}).from || {}, names = Object.values(theirs);
   const t = el('div', 'grow');
-  t.append(el('b', '', names[0] || (now ? now.name : 'Model ' + folder())), el('small', '', names.length ? `Your own model, held like the ${now.name}` : 'A model of the game. The Buddy holds it the same way.'));
+  t.append(el('b', '', names[0] || (now ? now.name : 'Model ' + folder())), el('small', '', names.length ? `Your own, held like the ${now.name}` : 'A model of the game. The Buddy holds it the same way.'));
   row.append(pic({ look: lookOf(cur.now) }), t);
   const act = el('div', 'ws-row');
   act.append(button('Choose another…', 'pill', async () => {
@@ -251,9 +251,58 @@ function lookTab() {
   const colors = box('Colours', 'Point at a colour to see where it is. Click it to change it.', el('p', 'hint', 'Reading the colours…'));
   colors.classList.add('ws-colors');
   fillColors(colors);
+  const f = folder(), mineToo = cur.now.looks[f] && cur.now.looks[f].models, src = (source.get(cur) || {})[f], own_ = button(mineToo ? 'Import again…' : 'Import my own 3D model…', 'pill', bring);
+  act.append(own_);
+  if (mineToo) act.append(button('Back to the game’s', 'pill', () => { change(w => { const l = w.looks[f]; delete l.models; delete l.from; delete l.colors; tidyLook(w); }); const had = source.get(cur); if (had) delete had[f]; render(); }));
+  handOf(f).then(h => { if (!h) { own_.disabled = true; own_.title = 'This model has no HD drawing yet, so yours has no place to go. Choose another model first.'; } }).catch(() => {});
+  const help = el('p', 'hint', mineToo ? '' : 'Your own: an .obj file, with its .mtl for the colours or a .png texture. Choose them together.');
   if (game.flying.includes(base().model_folder) && !game.flying.includes(folder())) act.append(el('div', 'rc-warn', 'This model has nothing for its shot: players don’t see what it fires fly.'));
-  return [box('Model', '', row, act), colors, glance()];
+  return [box('Model', '', row, act, mineToo && src ? layBox(cur, f, src) : help), colors, glance()];
 }
+// ---- a 3D model of the player's ----
+const source = new WeakMap();      // of a weapon, by folder: {mesh, obj, mtl, png, name, axes, long, scale, ink}, while the page is open: turned and sized by making it again
+const bytes = async f => { const u = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+function bring() {
+  const m = cur, f = folder(), pick = Object.assign(el('input'), { type: 'file', multiple: true, accept: '.obj,.mtl,.png' });
+  pick.onchange = async () => {
+    const by = Object.fromEntries([...pick.files].map(x => [x.name.toLowerCase().split('.').pop(), x]));
+    if (!by.obj) { store.say('⚠ Choose the .obj file of the model. Its .mtl (colours) and its .png (texture) can come with it.'); return; }
+    if (Object.values(by).some(x => x.size > 8 << 20)) { store.say('⚠ A file is larger than 8 MB. A weapon needs a much simpler model.'); return; }
+    const src = { mesh: await handOf(f), name: by.obj.name, axes: null, scale: 1, ink: true };
+    for (const k of ['obj', 'mtl', 'png']) src[k] = by[k] ? await bytes(by[k]) : '';
+    await lay(m, f, src);
+  };
+  pick.click();
+}
+let laying = 0;
+async function lay(m, f, src) {
+  const n = ++laying;
+  $('ws-busy').hidden = false;
+  try {
+    const r = await api.workshopDo('model', src);
+    if (n !== laying) return;
+    const fresh = !source.has(m) || !source.get(m)[f];
+    Object.assign(src, { axes: r.axes, long: r.long });
+    source.set(m, { ...source.get(m), [f]: src });
+    if (m === cur) change(w => { const l = w.looks[f] = w.looks[f] || {}; l.models = { [src.mesh]: r.model }; l.from = { [src.mesh]: src.name }; if (fresh) delete l.colors; });
+    if (fresh) store.say(src.png ? 'Your model is in, painted with its texture. Turn it until it sits well in the hand.' : src.mtl ? 'Your model is in. Turn it until it sits well in the hand.' : 'Your model is in, in grey: choose its .mtl too for its colours, or its .png for a texture.');
+  } catch (e) { if (n === laying) store.say('⚠ ' + e.message); }
+  if (n === laying) { $('ws-busy').hidden = true; if (m === cur) render(); }
+}
+function layBox(m, f, src) {      // how the model lies in the hand
+  const b = el('div', 'ws-lay'), again = more => lay(m, f, { ...src, ...more }), row = el('div', 'ws-row');
+  const quarter = k => { const a = src.axes.map(x => x.slice()), i = (k + 1) % 3, j = (k + 2) % 3; [a[i], a[j]] = [[a[j][0], -a[j][1]], a[i]]; return a; };
+  for (const [name, k] of [['Turn', (src.long + 1) % 3], ['Tilt', (src.long + 2) % 3], ['Roll', src.long]]) row.append(Object.assign(button(name, 'pill', () => again({ axes: quarter(k) })), { title: 'A quarter turn each time' }));
+  const size = Object.assign(el('input'), { type: 'range', min: 0.5, max: 2, step: 0.05, value: src.scale, id: 'ws-size' }), s = el('div', 'ws-size'), lab = Object.assign(el('label', '', 'Size'), { htmlFor: 'ws-size' });
+  size.onchange = () => again({ scale: +size.value });
+  const ink = el('label', 'tick'), c = Object.assign(el('input'), { type: 'checkbox', checked: src.ink });
+  c.onchange = () => again({ ink: c.checked });
+  ink.append(c, el('span', '', 'Black line around it, like the game’s HD drawings'));
+  s.append(lab, size);
+  b.append(row, s, ink, el('small', '', 'You can turn and size it while this page is open. Later, import it again.'));
+  return b;
+}
+
 async function fillColors(at) {
   const m = cur, f = folder(), n = ++asked;
   let all;
@@ -514,6 +563,7 @@ export function init() {
     <main id="ws-stage">
       <canvas id="ws-cv" tabindex="0" role="img" aria-label="Your weapon in a Buddy’s hands. Drag, or use the arrow keys, to turn it."></canvas>
       <div id="ws-title"><input id="ws-name" type="text" maxlength="28" spellcheck="false" aria-label="Name of the weapon"><span id="ws-from"></span></div>
+      <div id="ws-busy" role="status" hidden>Making your model…</div>
       <div id="ws-empty" hidden><h2>Make your first weapon</h2><p class="lead">Start from one of the game’s and make it yours: its colours, its damage, its sound, its name.</p><button type="button" class="pill main" id="ws-first">+ New weapon</button></div>
       <div id="ws-bar"><span>Team</span><span id="ws-teams" role="group" aria-label="The Buddy’s team"></span><span class="ws-hint">Drag to turn</span><button type="button" class="round" id="ws-spin" title="See it from the other side" aria-label="See it from the other side"></button><button type="button" class="pill" id="ws-fire"></button></div>
     </main>

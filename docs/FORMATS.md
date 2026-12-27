@@ -400,7 +400,7 @@ Note the clut index goes well past 120 on the biggest levels (COUNTRYVILE uses
 
 ---
 
-## Weapon sets (BIND 0953, the Weapons section)
+## Weapon sets (BIND 0953) and the Weapon workshop
 
 A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {number: {field: value}}, "shots": {...},
 "toys": {...}}` with only what differs from the game, by the port's field names and inside its ranges
@@ -417,6 +417,16 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
   folder beside `maps/` when the launcher runs the editor, else in the data folder's `weapons/`
   (`tb_paths.WEAPON_SETS`). `/api/weaponsets`, `/api/weaponset/<file>`, `/api/weaponset` (save),
   `/api/weaponset_delete`, `/api/weaponset_file` (the file's bytes, for a download) and `/api/weaponset_import`.
+- A weapon made in the workshop is `mine/<id>.json` in that same folder (`tools/tb_workshop.py` has its fields): the
+  weapon it started from, only what was changed, its looks by model folder, its name. The game has 89 weapons and no
+  room for another, so `into()` writes it over the weapon of the toy it takes the place of; its shot, when changed, goes
+  in that weapon's own shot record or in one no weapon fires (35, 44, 45, 71), so that the game's weapons stay as they are.
+  `/api/workshop`, and by POST `/api/workshop_save`, `_delete`, `_model` (an .obj to an HD drawing, by
+  `tools/hd_arm_obj.py`), `_map` (into a map's set) and `_file` (a `.tbweapons`).
+- A weapon in a buddy's hands (`tools/tb_hold.py`, `/api/hold/...`): the weapon folder's `WEAP_n.PAD` holds the buddy's
+  poses, in the buddy's skeleton by the bones' names; the two words after a frame's bones are where the weapon's own LOD
+  parts go. The first run of frames, up to where every bone is back at its start, is the shot; what follows is not it.
+- How a shot looks as it flies comes with the weapon's folder (its `P_*.LOD`), not with the shot's record.
 
 ## Crate recipes (BIND 0953)
 

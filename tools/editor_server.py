@@ -1547,7 +1547,7 @@ def workshop_post(path, body):
         tb_workshop.delete(sets, body.get("id", ""))
         return {"ok": True}
     if path == "/api/workshop_model":        # a 3D file of the player's as a drawing of the game's HD look
-        return {"ok": True, "model": tb_workshop.model(body)}
+        return {"ok": True, **tb_workshop.model(body)}
     if path == "/api/workshop_map":          # a map's own set with a weapon in it, or without what is in a toy's place
         numbers = body.get("numbers") or {}
         tb_weapons.check(numbers)
