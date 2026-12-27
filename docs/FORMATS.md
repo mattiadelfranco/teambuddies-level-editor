@@ -426,6 +426,8 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
 - A weapon in a buddy's hands (`tools/tb_hold.py`, `/api/hold/...`): the weapon folder's `WEAP_n.PAD` holds the buddy's
   poses, in the buddy's skeleton by the bones' names; the two words after a frame's bones are where the weapon's own LOD
   parts go. The first run of frames, up to where every bone is back at its start, is the shot; what follows is not it.
+- The game loads a model folder once for all the weapons of a battle that use it. A weapon of a set that shares one keeps
+  its own look in a buddy's hands (team-buddies-online #142); on the ground, in flight and on a vehicle it has the game's.
 - How a shot looks as it flies comes with the weapon's folder (its `P_*.LOD`), not with the shot's record.
 
 ## Crate recipes (BIND 0953)

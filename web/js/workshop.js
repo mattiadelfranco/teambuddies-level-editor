@@ -488,6 +488,8 @@ function nameTab() {
     act.append(button('Change…', 'pill', ask), button('Take it out', 'pill', () => { change(x => { x.place = null; }); render(); }));
     if (other) act.append(el('div', 'rc-warn', `${other} too: only one of the two can be in the same map.`));
     const n = game.weapons[game.toys[w.place].weapon];
+    const twin = w.looks[folder()] && game.weapons.findIndex((x, i) => x.model_folder === folder() && x.toys.length && i !== game.toys[w.place].weapon);
+    if (twin >= 0) act.append(el('p', 'hint', `In a Buddy’s hands it always has your look. On the ground, it looks like the ${gameName(twin)} in battles that have both.`));
     if (n.vehicles.length && game.toys[w.place].weapon !== w.base) act.append(el('div', 'rc-warn', `Some vehicles fire the ${p} too: they would fire yours.`));
   }
   out.push(box('Crates', '', pick, act));
