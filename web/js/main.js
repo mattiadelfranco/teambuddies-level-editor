@@ -17,7 +17,7 @@ import { brush, strokeActive } from './terrain.js';
 import { mapName } from './statics.js';
 import * as HDG from './hdground.js';
 import * as LOOK from './look.js';
-import * as WEAPONS from './weapons.js';
+import * as WORKSHOP from './workshop.js';
 
 const $ = id => document.getElementById(id);
 
@@ -40,6 +40,7 @@ function keys() {
   window.addEventListener('keyup', e => { if (e.key === ' ') store.space = false; });
   window.addEventListener('blur', () => { store.space = false; });
   window.addEventListener('keydown', e => {
+    if (WORKSHOP.on()) return;       // its own keys
     const el = document.activeElement, k = e.key.toLowerCase(), cmd = e.metaKey || e.ctrlKey, is3d = STAGE.is3d();
     const writing = /SELECT|TEXTAREA/.test(el.tagName) || el.tagName === 'INPUT' && !/checkbox|range|file/.test(el.type);
     if (cmd && k === 's') { e.preventDefault(); if (writing) el.blur(); INFO.save(); return; }
@@ -114,7 +115,7 @@ async function boot() {
   });
 
   // outside the launcher nothing asks before the page is closed with changes in it
-  window.addEventListener('beforeunload', e => { if (store.dirty || INFO.touched() || WEAPONS.unsaved()) e.preventDefault(); });
+  window.addEventListener('beforeunload', e => { if (store.dirty || INFO.touched() || WORKSHOP.unsaved()) e.preventDefault(); });
 
   let view = '3d';
   try { view = localStorage.tbView === '2d' ? '2d' : '3d'; } catch (e) {}
@@ -136,7 +137,7 @@ async function boot() {
   }
   STAGE.setMode(view);
   start();
-  WEAPONS.init();
+  WORKSHOP.init();
   LOOK.ask();
 }
 

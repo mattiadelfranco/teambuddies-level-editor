@@ -8,6 +8,9 @@
 <body>
 <header id="topbar">
   <h1 id="mapname">Team Buddies</h1>
+  <div class="seg" id="ws-switch" role="group" aria-label="What to make">
+    <button id="ws-map" aria-pressed="true">Map editor</button><button id="ws-open" aria-pressed="false">Weapon workshop</button>
+  </div>
   <select id="level" aria-label="Level"></select>
   <span id="hd-mark" title="This map is made for the HD graphics" hidden>HD <i>BETA</i></span>
   <span id="dirty" role="status"></span>
@@ -21,6 +24,9 @@
   <button id="build" class="pill">Build ISO</button>
   <button id="export" class="pill" title="Make a .tbmap package of the saved level, for the PC game">Export .tbmap</button>
   <button id="save" class="pill main">Save level</button>
+  <button id="ws-undo" class="pill" hidden>Undo</button>
+  <button id="ws-export" class="pill" title="A file for the PC game with this weapon in it" hidden>Export .tbweapons</button>
+  <button id="ws-save" class="pill main" hidden>Save weapon</button>
   <button id="help" class="round" title="How it works" aria-label="How it works"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.7-.9 1.4v.3M12 16.5v.1"/></svg></button>
 </header>
 
@@ -29,7 +35,6 @@
     <button class="nav" data-go="ai" id="nav-ai" hidden><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM19 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>AI</button>
     <button class="nav" data-go="teams"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.5 2.6-5.6 6-5.6s6 2.1 6 5.6M16 5.2a3.2 3.2 0 0 1 0 5.8M17.5 14c2.2.8 3.5 2.6 3.5 5"/></svg>Teams</button>
     <button class="nav" data-go="crates"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 4l16 16M20 4L4 20"/></svg>Crates</button>
-    <button class="nav" data-go="weapons"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h14l4 2v3H11l-1 3H6l1-3H3zM14 13v3"/></svg>Weapons</button>
     <button class="nav" data-go="things"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-6M12 15c-4 0-6-2.4-6-5.2C6 6 9 3 12 3s6 3 6 6.8C18 12.6 16 15 12 15z"/></svg>Things</button>
     <button class="nav" data-go="paths"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><path d="M8 18.5h8a3.5 3.5 0 000-7H8a3.5 3.5 0 010-7h8"/></svg>Paths</button>
     <button class="nav" data-go="ground"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19l6.5-11 4.5 7 2.5-4L22 19z"/></svg>Ground</button>
@@ -134,12 +139,6 @@
         <div id="tab-recipes"></div>
       </div>
       <div id="cr-extras"></div>
-    </section>
-
-    <section id="sec-weapons" class="sec">
-      <h2>Weapons</h2>
-      <p class="lead">Change what the weapons do: ammo, damage, sounds, effects, names.</p>
-      <div id="wp-root"></div>
     </section>
 
     <section id="sec-things" class="sec">
@@ -346,6 +345,7 @@
     <div id="st-pos" hidden></div>
   </main>
 </div>
+<div id="workshop" hidden></div>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

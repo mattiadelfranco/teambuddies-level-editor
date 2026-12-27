@@ -8,6 +8,7 @@ The game's own values are read from the player's disc while the editor runs (WEA
 and VEHICLES.BIN of DAT entry 953; the toys' names of entries 15 to 17), so the page can show what a field is before
 it is changed. The checks are the port's (runtime/weapon_set.cpp): the same names and ranges.
 """
+import base64
 import io
 import json
 import os
@@ -42,6 +43,7 @@ SHOT_FIELDS = {
 }
 TOY_NUMBERS = {"weapon": (0, WEAPONS - 1), "icon": (36, 62)}
 TOY_NAMES = ("name_en", "name_it", "name_es")
+MAX_COLORS, MAX_MODELS, MAX_MODEL = 32, 8, 64 << 10      # of a weapon's own HD look: "hd_colors", "hd_models" (a drawing's bytes)
 MAX_BYTES = 1 << 20          # a .tbweapons file
 MAX_JSON = 256 << 10         # its weapons.json: what the port sends to the players of an online battle
 # what the game decides by the weapon's number, in its code: the sound that lasts while it fires, the mark of an
@@ -91,11 +93,16 @@ def _names(raw, lang):
     return {i: re.sub(r"^_C", "", x).strip() for i, x in enumerate(lines[1:1 + TOYS])}
 
 
+def _flies(folder):
+    """whether a weapon's files have a model for what it fires; without, the shot is only its trail and its light"""
+    return os.path.isdir(folder) and any(n.startswith("P_") and n.endswith(".LOD") for n in os.listdir(folder))
+
+
 def game(bind, raw=None):
     """The game's own weapons, as the page shows them:
     {"weapons": [{field: value, "folder": has files, "toys": [toy], "vehicles": [vehicle], "own_code"}],
      "shots": [{field: value, "weapons": [weapon]}], "toys": {toy: {"weapon", "icon", "name_en", ...}},
-     "fields": {"weapons": {field: [lowest, highest]}, "shots": {...}}, "folders": {folder: name of a spare one}}"""
+     "fields": {"weapons": {field: [lowest, highest]}, "shots": {...}}, "folders": {folder: name of a spare one}, "flying": [folder with a model for its shot]}"""
     def read(name):
         with open(os.path.join(bind, "0953", name), "rb") as f:
             return f.read()
@@ -136,11 +143,32 @@ def game(bind, raw=None):
     return {"weapons": weapons, "shots": shots, "toys": out_toys,
             "fields": {"weapons": {f: [lo, hi] for f, (_, lo, hi) in WEAPON_FIELDS.items()},
                        "shots": {f: [lo, hi] for f, (_, lo, hi) in SHOT_FIELDS.items()}},
-            "folders": SPARE_FOLDERS}
+            "folders": SPARE_FOLDERS,
+            "flying": [f for f in range(62) if _flies(os.path.join(bind, f"{FIRST_FOLDER + f:04d}"))]}
 
 
 def _whole(value, low, high):
     return type(value) is int and low <= value <= high
+
+
+def _check_look(name, value, what):
+    """a weapon's own HD look: colours of its drawing and what they become, drawings by the hash of the mesh they stand for"""
+    size, most = (6, MAX_COLORS) if name == "hd_colors" else (8, MAX_MODELS)
+    if not isinstance(value, dict) or len(value) > most:
+        raise ValueError(f'{what}: "{name}" is at most {most} of them, by name')
+    for key, to in value.items():
+        if not re.fullmatch(f"[0-9A-Fa-f]{{{size}}}", str(key)) or not isinstance(to, str):
+            raise ValueError(f'{what}: "{name}" has no {str(key)[:16]}')
+        if name == "hd_colors":
+            if not re.fullmatch("[0-9A-Fa-f]{6}", to):
+                raise ValueError(f'{what}: "{str(to)[:16]}" is not a colour')
+            continue
+        try:
+            record = base64.b64decode(to, validate=True)
+        except ValueError:
+            record = b""
+        if not 18 <= len(record) <= MAX_MODEL or struct.unpack_from("<I", record)[0] != int(key, 16):
+            raise ValueError(f"{what}: the drawing {key} can't be read, or is larger than {MAX_MODEL >> 10} KB")
 
 
 def _check_records(records, fields, count, what):
@@ -152,6 +180,9 @@ def _check_records(records, fields, count, what):
         if not isinstance(record, dict):
             raise ValueError(f"{what} {key} is not an object")
         for name, value in record.items():
+            if what == "weapons" and name in ("hd_colors", "hd_models"):
+                _check_look(name, value, f"{what} {key}")
+                continue
             if name not in fields:
                 raise ValueError(f'{what} {key}: no field "{str(name)[:32]}"')
             _, low, high = fields[name]
