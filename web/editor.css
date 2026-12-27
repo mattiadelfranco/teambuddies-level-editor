@@ -673,4 +673,4 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 .ws-card b { font-size: 13px; font-weight: 600; text-align: center; }
 .ws-pick > .hint { padding: 0 20px; }
 .ws-ask { width: 440px; }
-@media (max-width: 1180px) { #workshop { grid-template-columns: 230px minmax(0, 1fr) 350px; } .ws-hint { display: none; } #ws-name { width: 180px; } }
+@media (max-width: 1180px) { #workshop { grid-template-columns: 230px minmax(0, 1fr) 350px; } .ws-hint { display: none; } #ws-name { width: 180px; } .ws-tabs { padding: 0 4px; } .ws-tabs button { padding: 12px 4px; font-size: 12px; } }

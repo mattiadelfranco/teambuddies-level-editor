@@ -175,7 +175,7 @@ function list() {
   const at = $('ws-list');
   at.replaceChildren(...mine.map(m => {
     const w = m.now, b = button('', 'ws-item' + (m === cur ? ' on' : ''), () => { cur = m; step = ''; render(); }), t = el('span');
-    t.append(el('b', '', w.name || 'No name yet'), el('small', '', `from ${gameName(w.base)}`), el('small', dirty(m) ? 'warn' : '', dirty(m) ? 'Not saved yet' : inMap(m) ? 'In this map' : w.place === null ? 'Not in the crates yet' : 'Saved'));
+    t.append(el('b', '', w.name || 'No name yet'), el('small', '', `from ${gameName(w.base)}`), el('small', dirty(m) ? 'warn' : '', dirty(m) ? 'Not saved yet' : inMap(m) ? 'In this map' : w.place === null ? 'Not in the crates yet' : `In place of the ${title(game.toys[w.place].name_en)}`));
     if (m === cur) b.setAttribute('aria-current', 'true');
     b.append(pic({ look: lookOf(w) }), t);
     return b;
@@ -255,7 +255,7 @@ function lookTab() {
   act.append(own_);
   if (mineToo) act.append(button('Back to the game’s', 'pill', () => { change(w => { const l = w.looks[f]; delete l.models; delete l.from; delete l.colors; tidyLook(w); }); const had = source.get(cur); if (had) delete had[f]; render(); }));
   handOf(f).then(h => { if (!h) { own_.disabled = true; own_.title = 'This model has no HD drawing yet, so yours has no place to go. Choose another model first.'; } }).catch(() => {});
-  const help = el('p', 'hint', mineToo ? '' : 'Your own: an .obj file, with its .mtl for the colours or a .png texture. Choose them together.');
+  const help = el('p', 'hint', mineToo ? 'To turn it or change its size, import it again.' : 'Your own: an .obj file, with its .mtl for the colours or a .png texture. Choose them together.');
   if (game.flying.includes(base().model_folder) && !game.flying.includes(folder())) act.append(el('div', 'rc-warn', 'This model has nothing for its shot: players don’t see what it fires fly.'));
   return [box('Model', '', row, act, mineToo && src ? layBox(cur, f, src) : help), colors, glance()];
 }
