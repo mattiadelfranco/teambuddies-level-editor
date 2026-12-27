@@ -127,8 +127,8 @@ export function pickWindow({ title, sub, picture, extra }) {
     place();
     d.showModal();
     const on = grid.querySelector('.toy.on, .kit.on') || extra || grid.querySelector('.toy');
-    if (on !== extra) on.scrollIntoView({ block: 'center' });
-    on.focus();
+    if (on && on !== extra) on.scrollIntoView({ block: 'center' });
+    (on || x).focus();        // a window without toys (a weapon's, weapons.js)
   });
   return { top, grid, side, close, open };
 }

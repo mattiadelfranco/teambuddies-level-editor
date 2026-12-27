@@ -76,6 +76,7 @@ export const store = {
       scripts: JSON.stringify(ed.scripts),
       crates: copyPairs(ed.crates), cratesTouched: ed.cratesTouched,
       padSize: ed.padSize, bigCrates: copyPairs(ed.bigCrates),
+      weapons: JSON.stringify(ed.weapons), weaponsTouched: ed.weaponsTouched,
       sel: this.sel ? { ...this.sel } : null, group: (this.group || []).map(g => ({ ...g })), dirty: this.dirty,
       entry: this.entry,
     };
@@ -107,6 +108,8 @@ export const store = {
       .concat(ed.addModels.map(m => m.name));
     ed.crates = copyPairs(s.crates); ed.cratesTouched = s.cratesTouched;
     ed.padSize = s.padSize; ed.bigCrates = copyPairs(s.bigCrates);
+    ed.weapons = JSON.parse(s.weapons);
+    ed.weaponsTouched = s.weaponsTouched || s.weapons !== JSON.stringify(this.lvl.weapons || {});   // back over a save: to be saved again
     const l = this.lvl, same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);   // back over a save: to be saved again
     if (ed.padSize !== l.padSize || !same(ed.crates, l.crates) || !same(ed.bigCrates, l.bigCrates)) ed.cratesTouched = true;
     this.sel = s.sel ? { ...s.sel } : null;
@@ -243,6 +246,8 @@ export const store = {
         cratesTouched: false,
         padSize: l.padSize || 2,          // how many crates wide every team's pad is, 2 or 3 (then crates has 12 pairs)
         bigCrates: copyPairs(l.bigCrates),   // with 2: the recipes of the piles only the larger pads have, kept aside
+        weapons: JSON.parse(JSON.stringify(l.weapons || {})),   // the map's own weapon set: what differs from the game (weapons.js)
+        weaponsTouched: false,
         smallPads: {},                    // where a pad of 3 x 3 (its first tile) stood when it was of 2 x 2: its record
       };
     }
@@ -328,6 +333,7 @@ export const store = {
     if (pt.timersTouched) edits.powerups = pt.timers.filter(t => t);
     if (ed.zcfgTouched) edits.zoneCfg = ed.zcfg;
     if (ed.cratesTouched) Object.assign(edits, { crates: ed.crates, padSize: ed.padSize, bigCrates: ed.padSize === 2 ? ed.bigCrates : null });
+    if (ed.weaponsTouched) edits.weapons = ed.weapons;
     if (ed.extra) edits.extra = ed.extra;
     if (ed.hmTouched) edits.hm = u8b64(new Uint8Array(ed.hm.buffer.slice(0)));
     if (ed.tilesTouched) edits.tiles = u8b64(ed.tiles);
@@ -342,6 +348,7 @@ export const store = {
         this.cat.powerups[this.mission()] = edits.powerups.map(t => ({ ...t, items: t.items.slice() }));
       }
       ed.cratesTouched = false;
+      ed.weaponsTouched = false;
       ed.hmTouched = false;
       ed.tilesTouched = false;
       ed.pthTouched = false;

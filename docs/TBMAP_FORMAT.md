@@ -32,7 +32,8 @@ my-level.tbmap                 a zip archive (stored or deflated)
 ├── rules/<type>.bin           a battle type's own rules (mission script)
 ├── units/ST<NAME>.BIN         unit stats in place of the base map's
 ├── loading.png                the battle's loading picture
-└── music.mp3                  the battle's own music, in place of the game's track
+├── music.mp3                  the battle's own music, in place of the game's track
+└── weapons.json               the level's own weapon set (the port's docs/TBWEAPONS_FORMAT.md)
 ```
 
 Nothing in a package runs as code: the game reads the level as one of its own, and the pictures are only drawn.

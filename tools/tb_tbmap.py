@@ -10,9 +10,10 @@ folder and offers it in BATTLE SELECT in place of a base map, at any size: no IS
                               [--modes deathmatch,capture] [--description ...] [--textures DIR]
     python3 tools/tb_tbmap.py --import <file.tbmap>      (prints the entry it went to)
 
-Format 2 (battles, crates, music, rules/, units/, loading.png, music.mp3) comes from the level's folder: tbmap.json's
-"battles", "crates" and "music" keys and the files mods/<entry>/rules/<type>.bin, units/ST*.BIN, loading.png and
-music.mp3 (the level's own battle music, played by the port in place of the game's track).
+Format 2 (battles, crates, music, rules/, units/, loading.png, music.mp3, weapons.json) comes from the level's folder:
+tbmap.json's "battles", "crates" and "music" keys and the files mods/<entry>/rules/<type>.bin, units/ST*.BIN,
+loading.png, music.mp3 (the level's own battle music, played by the port in place of the game's track) and
+weapons.json (the level's own weapon set, tb_weapons.py).
 
 Import puts a package's level back into the editor as the edit of its base map (mods/<entry>/, with the package's
 manifest as tbmap.json and its textures/): the next export keeps its id, name and author, so it replaces the same
@@ -38,6 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tb_padart  # noqa: E402
 import tb_pld  # noqa: E402
+import tb_weapons  # noqa: E402
 import tb_toys  # noqa: E402
 import tb_teams  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
@@ -217,7 +219,7 @@ def import_(path):
         pics = [(n.split("/", 1)[1], z.read(n)) for n in names if re.fullmatch(r"textures/[0-9a-f]{16}\.png", n)]
         # format 2: the battles' rules, the unit stats and the loading picture travel with the level
         extra = [(n, z.read(n)) for n in names
-                 if re.fullmatch(r"(rules/[a-z]+\.bin|units/[A-Za-z0-9_]+\.BIN|loading\.png|music\.mp3)", n)]
+                 if re.fullmatch(r"(rules/[a-z]+\.bin|units/[A-Za-z0-9_]+\.BIN|loading\.png|music\.mp3|weapons\.json)", n)]
     for f, _ in files:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", f):
             raise ValueError(f"unexpected file in the package: {f}")
@@ -390,6 +392,8 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
             extra.append(("loading.png", os.path.join(folder, "loading.png")))
         if os.path.exists(os.path.join(folder, "music.mp3")):   # its own battle music (stored: an MP3 does not deflate)
             extra.append(("music.mp3", os.path.join(folder, "music.mp3")))
+        if tb_weapons.level_set(folder):   # its own weapon set (the port's docs/TBWEAPONS_FORMAT.md)
+            extra.append(("weapons.json", os.path.join(folder, "weapons.json")))
     if extra:
         manifest["format"] = 2
     warnings = []
@@ -418,6 +422,8 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
                     pics += 1
     if pics:
         warnings.append(f"{pics} texture pictures included")
+    if any(arc == "weapons.json" for arc, _ in extra):
+        warnings.append("its own weapons (weapons.json) included")
     if any(arc == "music.mp3" for arc, _ in extra):
         warnings.append("its own music (music.mp3) included")
     if os.path.getsize(out_path) > 32 << 20:

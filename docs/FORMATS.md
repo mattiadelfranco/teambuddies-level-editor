@@ -400,6 +400,24 @@ Note the clut index goes well past 120 on the biggest levels (COUNTRYVILE uses
 
 ---
 
+## Weapon sets (BIND 0953, the Weapons section)
+
+A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {number: {field: value}}, "shots": {...},
+"toys": {...}}` with only what differs from the game, by the port's field names and inside its ranges
+(`tools/tb_weapons.py` has the same table and the same checks). Nothing of the disc is in one.
+
+- The game's own values come from the player's disc while the editor runs: `WEAPONS.BIN` (89 records of 25 `s32`),
+  `PROJECTILES.BIN` (82 records of 27 `s32`, then 82 `u32` classes), `TOYS.BIN` (class, index, picture) and
+  `VEHICLES.BIN` (176 bytes a record; words 1 to 3 are its weapons), with the toys' names of DAT entries 15 to 17.
+  What the game decides by a weapon's number in its code (the sound that lasts, the upgraded mark, shots thrown like
+  grenades, the weapons with code of their own) is a list in `tb_weapons.py`.
+- A map's own set is `mods/<entry>/weapons.json`, saved with the map (`edits.weapons` of `/api/save`) and put at the
+  top of its `.tbmap`; importing a package brings it back.
+- A set on its own is a `.tbweapons` file (a zip with `manifest.json` and `weapons.json`) in the game's `weapons/`
+  folder beside `maps/` when the launcher runs the editor, else in the data folder's `weapons/`
+  (`tb_paths.WEAPON_SETS`). `/api/weaponsets`, `/api/weaponset/<file>`, `/api/weaponset` (save),
+  `/api/weaponset_delete`, `/api/weaponset_file` (the file's bytes, for a download) and `/api/weaponset_import`.
+
 ## Crate recipes (BIND 0953)
 
 Member layout: ten config files (TOYS, POWERUP, PROJECTILES, WEAPONS, VEHICLES,

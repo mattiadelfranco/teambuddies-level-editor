@@ -18,6 +18,8 @@ PORT_MAPS = os.environ.get("TB_PORT_MAPS", "")
 WORK = os.environ.get("TB_EDITOR_WORK", "")
 MODS = os.path.join(WORK, "mods") if WORK else os.path.join(DATA, "mods")
 CACHE = WORK or DATA   # pictures made from the edit (grounds3d/) and exported packages (export/)
+# weapon sets on their own (.tbweapons, tb_weapons.py): the game's weapons/ folder beside its maps/, or the data's
+WEAPON_SETS = os.path.join(os.path.dirname(os.path.abspath(PORT_MAPS)), "weapons") if PORT_MAPS else os.path.join(DATA, "weapons")
 # TB_EDIT_LEVEL: with TB_EDITOR_WORK, the one level (its base map's entry, 0512-0557) the server lets you change
 EDIT_LEVEL = os.environ.get("TB_EDIT_LEVEL", "")
 

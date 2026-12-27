@@ -17,6 +17,7 @@ import { brush, strokeActive } from './terrain.js';
 import { mapName } from './statics.js';
 import * as HDG from './hdground.js';
 import * as LOOK from './look.js';
+import * as WEAPONS from './weapons.js';
 
 const $ = id => document.getElementById(id);
 
@@ -113,7 +114,7 @@ async function boot() {
   });
 
   // outside the launcher nothing asks before the page is closed with changes in it
-  window.addEventListener('beforeunload', e => { if (store.dirty || INFO.touched()) e.preventDefault(); });
+  window.addEventListener('beforeunload', e => { if (store.dirty || INFO.touched() || WEAPONS.unsaved()) e.preventDefault(); });
 
   let view = '3d';
   try { view = localStorage.tbView === '2d' ? '2d' : '3d'; } catch (e) {}
@@ -135,6 +136,7 @@ async function boot() {
   }
   STAGE.setMode(view);
   start();
+  WEAPONS.init();
   LOOK.ask();
 }
 

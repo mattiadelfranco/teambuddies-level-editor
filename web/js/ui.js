@@ -20,6 +20,7 @@ import * as V3 from './view3d.js';
 import { setSpots } from './spots.js';
 import { dropPics, fillPics } from './hiddenpicker.js';
 import { initRecipes } from './recipes.js';
+import * as WEAPONS from './weapons.js';
 import { crateIcon, GAME_DEFAULT, isOn, sentence } from './zonecard.js';
 
 const $ = id => document.getElementById(id);
@@ -27,7 +28,7 @@ const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', 
 
 // ---- sections: each shows on the map only the things it is about ----
 const SECTIONS = {
-  ai: [[0, 3], 'teams and crate zones'], teams: [[0], 'teams'], crates: [[0, 3, 2, 12, It.SECTION.bc], 'teams and crates'], things: [[0, 6], 'teams and units'],
+  ai: [[0, 3], 'teams and crate zones'], teams: [[0], 'teams'], crates: [[0, 3, 2, 12, It.SECTION.bc], 'teams and crates'], weapons: [[0], 'teams'], things: [[0, 6], 'teams and units'],
   paths: [[0, 6, 10, 16], 'teams, units, routes and tunnels'],
   ground: [[0, It.SECTION.ea], 'teams and areas'], rules: [[0, 3, It.SECTION.bc], 'teams, crate zones, black crates and switches'], info: [[0], 'teams'], advanced: [null, 'what you tick'],
 };
@@ -57,6 +58,7 @@ export function go(name) {
   setSpots(null);
   GROUND.show(name === 'ground');
   AI.show(name === 'ai');
+  if (name === 'weapons') WEAPONS.show();
   if (name === 'rules' && store.ed) MISSION.render();      // the areas may have changed the script
   store.apply(sections, 'layers');
   try { localStorage.tbSection = name; } catch (e) {}

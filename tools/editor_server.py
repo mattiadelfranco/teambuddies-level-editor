@@ -29,6 +29,7 @@ import tb_padart
 import tb_pld
 import tb_tbmap
 import tb_toys
+import tb_weapons
 import tb_teams
 import tb_walls
 import tb_ai
@@ -37,7 +38,7 @@ import tb_aidesk
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS, MODS, CACHE, WORK, EDIT_LEVEL, level_entry  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE, WORK, EDIT_LEVEL, WEAPON_SETS, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 DAT = os.path.join(DATA, "estratto/BUDDIES.DAT")
 DAT_ORIG = DAT + ".orig"
@@ -1503,6 +1504,38 @@ PORT = 8787
 SESSION = os.urandom(8).hex()
 
 
+_GAME_WEAPONS = None
+
+
+def game_weapons():
+    """the game's own weapons, shots and weapon toys, read once from the disc's files (tb_weapons.game)"""
+    global _GAME_WEAPONS
+    if _GAME_WEAPONS is None:
+        _GAME_WEAPONS = tb_weapons.game(BIND, os.path.join(DATA, "dat_estratto/raw"))
+    return _GAME_WEAPONS
+
+
+def weapon_post(path, body):
+    """the requests about weapon sets on their own (.tbweapons files in WEAPON_SETS)"""
+    name, author, numbers = body.get("name", ""), body.get("author", ""), body.get("numbers") or {}
+    if path == "/api/weaponset":             # save one: over the file it was opened from, or as a new file
+        numbers = tb_weapons.tidy(numbers, game_weapons())
+        return {"ok": True, "file": tb_weapons.write_set(WEAPON_SETS, name, author, numbers, body.get("file", ""))}
+    if path == "/api/weaponset_delete":
+        tb_weapons.delete_set(WEAPON_SETS, body.get("file", ""))
+        return {"ok": True}
+    if path == "/api/weaponset_file":        # a set as the bytes of its file, for the page to hand to the player
+        numbers = tb_weapons.tidy(numbers, game_weapons())
+        return {"ok": True, "file": tb_weapons.file_name(name),
+                "data": base64.b64encode(tb_weapons.pack(name, author, numbers)).decode()}
+    data = str(body.get("data", ""))         # /api/weaponset_import: a file the player chose, read and checked
+    if len(data) > tb_weapons.MAX_BYTES * 4 // 3 + 4:
+        raise ValueError("larger than 1 MB")
+    manifest, numbers = tb_weapons.unpack(base64.b64decode(data, validate=True))
+    return {"ok": True, "name": str(manifest.get("name", ""))[:64], "author": str(manifest.get("author", ""))[:64],
+            "numbers": numbers}
+
+
 def custom_map():
     """the custom map being edited: {"entry", "id", "name", "author", "base"} ({} when the editor isn't the launcher's)"""
     if not (WORK and EDIT_LEVEL):
@@ -1720,6 +1753,18 @@ class H(BaseHTTPRequestHandler):
             return self._json(tb_level.catalogs())
         if self.path == "/api/toyicons":
             return self._json(tb_toys.icons(BIND))
+        if self.path == "/api/weapons":
+            try:
+                return self._json(game_weapons())
+            except Exception as e:
+                return self._json({"err": str(e)}, 500)
+        if self.path == "/api/weaponsets":
+            return self._json({"sets": tb_weapons.list_sets(WEAPON_SETS), "folder": WEAPON_SETS})
+        if self.path.startswith("/api/weaponset/"):
+            try:
+                return self._json(tb_weapons.read_set(WEAPON_SETS, self.path.split("/")[-1]))
+            except (OSError, ValueError) as e:
+                return self._json({"err": str(e)}, 404)
         if self.path.startswith("/api/level/"):
             entry = self.path.split("/")[-1].split("?")[0]
             if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
@@ -1737,6 +1782,7 @@ class H(BaseHTTPRequestHandler):
                             lvl["padUnder"][int(t)] = k["tiles"]
                             lvl.setdefault("smallPads", {})[t] = k["small"]
                     lvl["s2"] = tb_tbmap.own_hidden(entry, lvl["s2"])
+                    lvl["weapons"] = tb_weapons.level_set(edit) if is_mod else {}
                 return self._json(lvl)
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
@@ -1820,6 +1866,11 @@ class H(BaseHTTPRequestHandler):
     def _post(self, body):
         try:
             entry = ""
+            if self.path in ("/api/weaponset", "/api/weaponset_delete", "/api/weaponset_file", "/api/weaponset_import"):
+                try:
+                    return self._json(weapon_post(self.path, body))
+                except (OSError, ValueError) as e:
+                    return self._json({"ok": False, "err": str(e)}, 400)
             try:   # the level a request changes: one of the game's, its edit in the data folder
                 if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics"):
                     entry = body["entry"] = level_entry(body.get("entry", ""))
@@ -1840,8 +1891,12 @@ class H(BaseHTTPRequestHandler):
                 own = "crates" in body["edits"]
                 crates = body["edits"].pop("crates", None)
                 size, kept = body["edits"].pop("padSize", None), body["edits"].pop("bigCrates", None)
+                weapons = body["edits"].pop("weapons", None)
                 if own:                        # before anything is written
                     tb_tbmap.check_crates(crates, size or 2, kept)
+                if weapons is not None:
+                    weapons = tb_weapons.tidy(weapons, game_weapons())
+                    tb_weapons.check(weapons)
                 tc = body["edits"].pop("teamCount", None)   # the old page's (build_editor.py)
                 teams = body["edits"].pop("teams", None)
                 scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
@@ -1861,6 +1916,8 @@ class H(BaseHTTPRequestHandler):
                     res["recipes"] = apply_recipes(rec["set"], rec["pairs"])
                 if own:
                     apply_crates(body["entry"], crates, size or 2, kept)
+                if weapons is not None:        # the level's own weapon set, in its .tbmap as weapons.json
+                    tb_weapons.save_level_set(tb_tbmap.edit_folder(body["entry"]), weapons)
                 if tc is not None:
                     res["teams"] = apply_teams(int(body["entry"]) - 512, tc)
                 if teams is not None:
