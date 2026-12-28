@@ -35,6 +35,8 @@ WEAPON_FIELDS = {
 }
 SHOT_FIELDS = {
     "class": (None, 1, 7), "acceleration": (1, -32768, 32767), "gravity": (3, -32768, 32767),
+    # these two are named the wrong way round: the first is the speed a shot loses in a step as it follows, the second the
+    # angle it can turn by. The game calls them seek_slowdown and seek_turn now, and still reads these, as older ones do
     "homing_turn": (4, 0, 32767), "homing_speed": (5, 0, 32767), "bounce": (7, 0, 32767), "damage": (8, 0, 255),
     "fuse_ticks": (9, -30, 32767), "blast_radius": (10, 0, 32767), "range": (11, 0, 32767),
     "seek_distance": (12, 0, 32767), "seek_cone": (13, 0, 4096), "retarget_ticks": (14, 0, 32767),

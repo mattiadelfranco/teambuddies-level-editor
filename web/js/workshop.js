@@ -488,7 +488,7 @@ const MORE = [
   ['How the shot flies and hits', [
     ['shot', 'max_speed', 'Top speed', 'n', ''], ['shot', 'acceleration', 'Speeds up by', 'n', ''], ['shot', 'gravity', 'Falls by', 'n', ''], ['shot', 'bounce', 'Bounce', 'n', ''],
     ['shot', 'temperature', 'Heat', 'n', 'Above 0 it burns, below 0 it freezes.'], ['shot', 'fuse_ticks', 'Goes off after', 't', ''],
-    ['shot', 'homing_turn', 'Follows its target: turns by', 'n', ''], ['shot', 'homing_speed', 'Follows its target: speed', 'n', ''], ['shot', 'seek_distance', 'Follows its target: sees as far as', 'n', '']]],
+    ['shot', 'homing_speed', 'Follows its target: how sharply it turns', 'n', ''], ['shot', 'homing_turn', 'Follows its target: speed lost as it does', 'n', ''], ['shot', 'seek_distance', 'Follows its target: sees as far as', 'n', '']]],
   ['Computer players', [
     ['weapon', 'ai_value', 'How much they want it', 'n', ''], ['weapon', 'ai_range', 'They use it from as far as', 'n', '']]],
 ];
