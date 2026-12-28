@@ -430,7 +430,7 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
 - `icon_png` (a toy): its picture, a base64 PNG of 64 x 64, RGBA of 8 bits, at most 16 KB.
 - A model built in the workshop (`web/js/shapes.js`, `builder.js`) is kept as its pieces, and as the HD drawing the server
   makes of their faces (`tools/tb_shapes.py`). The HD look has flat colours, so a picture on a piece is cut in patches
-  of its colours, as fine as a drawing's 64 KB let it.
+  of its colours, as fine as a drawing's 192 KB let it.
 - `/api/workshop`, and by POST `/api/workshop_save`, `_delete`, `_model` (an .obj to an HD drawing, by
   `tools/hd_arm_obj.py`), `_build` (the pieces' faces to one), `_map` (into a map's set) and `_file` (a `.tbweapons`).
 - `TB_EDITOR_WEAPONS=1` opens the workshop alone, with no map.

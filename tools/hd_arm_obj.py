@@ -18,7 +18,7 @@ import base64, json, os, struct, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hd_arms
 
-MAX_BYTES = 64 * 1024  # runtime/weapon_set.cpp
+MAX_BYTES = 192 * 1024  # runtime/weapon_set.cpp
 
 
 def boxes(dat):

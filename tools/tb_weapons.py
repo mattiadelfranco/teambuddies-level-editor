@@ -45,10 +45,10 @@ SHOT_FIELDS = {
 }
 TOY_NUMBERS = {"weapon": (0, WEAPONS + NEW - 1), "icon": (36, 62)}
 TOY_NAMES = ("name_en", "name_it", "name_es")
-MAX_COLORS, MAX_MODELS, MAX_MODEL = 32, 8, 64 << 10      # of a weapon's own HD look: "hd_colors", "hd_models" (a drawing's bytes)
+MAX_COLORS, MAX_MODELS, MAX_MODEL = 32, 8, 192 << 10     # of a weapon's own HD look: "hd_colors", "hd_models" (a drawing's bytes)
 ICON_SIDE, MAX_ICON = 64, 16 << 10      # a toy's own picture, "icon_png": PNG, 64 x 64, RGBA of 8 bits; its bytes
 MAX_BYTES = 1 << 20          # a .tbweapons file
-MAX_JSON = 256 << 10         # its weapons.json: what the port sends to the players of an online battle
+MAX_JSON = 1 << 20             # its weapons.json: what the port sends to the players of an online battle
 # what the game decides by the weapon's number, in its code: the sound that lasts while it fires, the mark of an
 # upgraded weapon, shots thrown like grenades
 LASTING_SOUND = {8, 9, 10, 14, 19, 37, 42, 45, 46, 60, 66, 69, 77, 82, 87}

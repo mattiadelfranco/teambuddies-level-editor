@@ -7,7 +7,7 @@ import { api } from './api.js';
 import { KINDS, angles, build, fresh, pulled, reduced, rotation } from './shapes.js';
 import { asNumbers, inPage, partsOf, pieceOf } from './weaponview.js';
 
-const MOST_FACES = 1100, MOST_PIECES = 40, SIDE = 128, STEPS = [44, 36, 30, 24, 19, 15, 11, 8, 5, 0];
+const MOST_FACES = 3000, MOST_PIECES = 40, SIDE = 128, STEPS = [72, 60, 52, 44, 36, 30, 24, 19, 15, 11, 8, 5, 0];
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const button = (label, cls, onclick) => Object.assign(el('button', cls, label), { type: 'button', onclick });
 const svg = d => { const b = el('span'); b.innerHTML = `<svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`; return b.firstChild; };
@@ -96,7 +96,7 @@ export async function bake(w) {      // every look of a weapon whose drawing is 
               const n = /(\d+) bytes: more/.exec(e.message);
               if (!/bytes/.test(e.message)) throw e;
               if (i + 1 >= STEPS.length) throw new Error('The model has more faces than the game takes. Take away a piece, or a picture.');
-              if (n) most = faces.length * 62000 / n[1];
+              if (n) most = faces.length * 190000 / n[1];
             }
           }
         })());
