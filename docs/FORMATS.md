@@ -875,7 +875,7 @@ How many teams a level has is the number of its pads (PLD s0), in order: team n 
   `8007075C`), at most 4. DAT 956 gives the first units; the map has 4 slots, but maps 0, 34, 37 and 45 have 2. It is not
   part of a `.tbmap`: the PC port gives every team of a custom map first units, and plays up to 8 teams, on one PC and
   online (its `runtime/six.cpp`: 5 and 6 from protocol 32, an older one plays the first 4, or 2 on a map made from those
-  four; 7 and 8 from protocol 75, an older one refuses the map). The game keeps 8 teams, the groups of animals and guards
+  four; 7 and 8 from protocol 76, an older one refuses the map). The game keeps 8 teams, the groups of animals and guards
   a map places (PLD s6) included: beside 7 teams there is room for one group, beside 8 for none, and the others stay
   out. Capture needs two of those places for its animals, so it has 6 teams at most.
 - **Most players** of a battle: its record in DAT 3, or `battles[].players` in a `.tbmap`. The export writes the number
