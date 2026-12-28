@@ -6,11 +6,13 @@
 using Give = std::function<void(const float (&p)[3], const float (&n)[3], const float (&out)[3], const u8 (&rgb)[3], float low, bool ink)>;
 
 int tb_buddy_look(const char* name) { // -1: not a buddy
-    static const struct { const char* name; int look; } K[] = {{"BUDDY", K_TROOPER}, {"COMMANDO", K_COMMANDO}, {"MEDIC", K_MEDIC}, {"STEALTH", K_STEALTH}, {"SUPER", K_SUPERB}, {"CYBORG", K_CYBORG}, {"NINJA", K_NINJA}};
+    static const struct { const char* name; int look; } K[] = {{"BUDDY", K_TROOPER}, {"COMMANDO", K_COMMANDO}, {"MEDIC", K_MEDIC}, {"STEALTH", K_STEALTH}, {"SUPER", K_SUPERB}, {"CYBORG", K_CYBORG}, {"NINJA", K_NINJA},
+        {"ESKIMO", K_ESKIMO}, {"LEGION", K_LEGION}, {"FARMER", K_FARMER}, {"SHEPHERD", K_SHEPHERD}, {"YETI", K_YETI}, {"BAYWATCH", K_BAYWATCH}, {"TARZAN", K_TARZAN}, {"HIKER", K_HIKER}, {"HOSTAGE", K_HOSTAGE}, {"SCIENTIST", K_SCIENTIST}};
     for (const auto& k : K) if (!strcmp(name, k.name)) return k.look;
     return -1;
 }
-int tb_buddy_part(u32 hash, int look, int team, const Give& give) { // three corners at a time; 0: the game's own stays, 1: drawn, 2: the drawing has it elsewhere
+namespace { // where hd_buddy.cpp's own names are, before those of game_records.h
+int give_part(u32 hash, int look, int team, const Give& give) { // three corners at a time; 0: the game's own stays, 1: drawn, 2: the drawing has it elsewhere
     s_unit = HdBuddy();
     s_unit.unit = 1;
     const HdBuddy::Part part = hd_buddy_part(hash).part;
@@ -23,8 +25,8 @@ int tb_buddy_part(u32 hash, int look, int team, const Give& give) { // three cor
             for (int pass = 0; pass < 2; pass++) for (int k : t.t[i]) send(t.v[(size_t)k], t.n[i], t.out[(size_t)k], c, t.low, pass);
         }
     };
-    if (part != HdBuddy::BODY) { things(limb(part), true); return 1; }
-    things(worn(look), false);
+    if (part != HdBuddy::BODY) { things(limb(part).all, true); return 1; }
+    things(worn(look).all, false);
     const Grid& g = grid();
     for (int j = 0; j < ROWS; j++) for (int i = 0; i < AROUND; i++) for (int k : {0, 1, 2, 1, 3, 2}) { const int n = (j + (k >> 1)) * LINE + i + (k & 1); send(g.p[n], g.n[n], g.n[n], {13, 13, 14}, 1, true); }
     const u16 (&pic)[2] = PICS[look * MOODS + rest_of(look)];
@@ -48,3 +50,5 @@ int tb_buddy_part(u32 hash, int look, int team, const Give& give) { // three cor
     }
     return 1;
 }
+}
+int tb_buddy_part(u32 hash, int look, int team, const Give& give) { return give_part(hash, look, team, give); }

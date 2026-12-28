@@ -17,6 +17,6 @@ make() { # <file> <source>...
   ls -l "$WEB/$out"
 }
 make hd.wasm "$HERE/painter.cpp" "$RUNTIME/hd_neon.cpp" "$RUNTIME/hd_net.cpp" "$RUNTIME/hd_tone.cpp"
-make hdmodels.wasm "$HERE/models.cpp" "$HERE/sheets.cpp" "$HERE/buddies.cpp" "$RUNTIME/hd_tone.cpp"
+make hdmodels.wasm "$HERE/models.cpp" "$HERE/sheets.cpp" "$HERE/buddies.cpp" "$RUNTIME/hd_kept.cpp" "$RUNTIME/hd_tone.cpp"
 make hdsimpler.wasm "$HERE/simpler.cpp" "$RUNTIME/hd_simpler.cpp"
 cp "$1/hd/hd_arms.dat" "$WEB/hd_arms.dat"

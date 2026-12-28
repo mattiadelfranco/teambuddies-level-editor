@@ -9,6 +9,10 @@ static u16* const s_table = s_ram + T / 2; static u16* const s_vertex = s_ram + 
 u8 g_scratch[1024]; u16 io_read16(u32) { return 0; }
 u8* g_ram = (u8*)s_ram; // the two tables the game keeps in its RAM
 u16* gpu_vram() { return s_vram; }
+// how often the page has given it pictures: hd_land.cpp keeps what it has read of them until then
+static u32 s_vram_written = 1;
+u32 gpu_vram_now() { return s_vram_written; }
+u32 gpu_vram_changed(int, int, int, int) { return s_vram_written; }
 void plog(const char* f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); }
 struct Tree { float x, z, size; };
 static std::vector<Tree> s_wood;
@@ -25,6 +29,7 @@ API void* tb_alloc(int n) { return malloc((size_t)n); }
 API void tb_free(void* p) { free(p); }
 API void tb_atlas(const u8* idx, int w, int h, const u8* rgb, int cluts) { // one byte a texel, up to 512 words wide below row 256, where the palettes lie beside them; 16 colours of 3 bytes each
     std::memset(s_vram, 0, sizeof s_vram);
+    s_vram_written++;
     for (int y = 0; y < h && y < 512; y++) for (int x = 0; x < w && x < 2048; x++) s_vram[y * 1024 + x / 4] |= (u16)(idx[y * w + x] << (x & 3) * 4);
     for (int c = 0; c < cluts; c++) for (int i = 0; i < 16; i++) { const u8* q = rgb + (c * 16 + i) * 3; s_vram[(256 + c / 32) * 1024 + 512 + (c % 32) * 16 + i] = (u16)(q[0] >> 3 | q[1] >> 3 << 5 | q[2] >> 3 << 10); }
 }
