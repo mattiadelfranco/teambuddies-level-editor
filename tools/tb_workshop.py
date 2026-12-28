@@ -5,8 +5,8 @@ changed of it and of its shot, its looks and its name. into() writes it into a w
 docs/TBWEAPONS_FORMAT.md): a new weapon, with its shot and its toy, on from the game's numbers (at most tb_weapons.NEW in
 a battle), or, only when the player wants so, in the place of one that crates build (`place`, that one's toy).
 
-    {"format": 1, "id": "doom-cannon", "name": "Doom Cannon", "base": 0, "place": null or 9, "icon": 36 or null,
-     "icon_png": the player's own picture (base64), "fires": the game's shot it fires, when not the base's,
+    {"format": 1, "id": "doom-cannon", "name": "Doom Cannon", "base": 0, "place": null or 9, "icon": 36 or null (none chosen),
+     "icon_png": its own picture (base64), "icon_made": true when the page made that from the model and not the player, "fires": the game's shot it fires, when not the base's,
      "weapon": {field: value}, "shot": {field: value},
      "looks": {folder, or "s" and the folder of what it fires: {"colors": {"RRGGBB": "RRGGBB"}, "models": {mesh: record},
                "pieces", "pics", "data": what the models were built from (web/js/builder.js)}}}
@@ -27,7 +27,7 @@ import tb_weapons
 
 MAX_FILE = 4 << 20
 MAX_MODEL = 8 << 20                # an .obj, its .mtl and its picture, each
-KEYS = {"format", "id", "name", "base", "place", "icon", "icon_png", "fires", "weapon", "shot", "looks"}
+KEYS = {"format", "id", "name", "base", "place", "icon", "icon_png", "icon_made", "fires", "weapon", "shot", "looks"}
 ARMS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "hd_arms.dat")
 
 
