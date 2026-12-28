@@ -914,7 +914,7 @@ timed power-ups (PLD s12) are off. Then the start actions (u32, type 4 records r
 | Type | Record | Read by |
 |---|---|---|
 | 1 | **rule** | GAME `800EDE64`, tick `800EE6D8`, effects `800EE834` |
-| 2 | **unit health**: unit type, health, one word not read | ENG `80071920` |
+| 2 | **when a unit comes back**, in Capture: unit type, how many steps after it died (25 a second), one word not read. The tools call the second one `health` | ENG `80071920` |
 | 3 | **sensor** | GAME `800EC1C4`, `800EC638`, `800ED204`, tick `800EC2E0` |
 | 4 | **condition or action**: sensor A, op, value, sensor B (-1 none) | ENG `80072528` tests, `80072788` acts |
 | 5, 6 | **ending**: the listed teams win (5) or lose (6) | GAME `800F06F0`, `800F09E0` |
@@ -943,7 +943,7 @@ civilians, 3 only the buddy a player controls), `+0x10` n unit types, `+0x14` n 
 | 5 | a clock, ms |
 | 6 | a goal: capture's pens, bomb ball's goals (owner = its team) |
 | 7 | the listed items (one script; whether lying or carried is *open*) |
-| 8 | the health of the listed props |
+| 8 | how many are riding the listed props (vehicles) |
 
 **Ops**: 0 `==`, 1 `<`, 2 `>` the value; 7, 9, 11 the same against sensor B; 8, 10, 12 against B's on count; 13 the
 zone was just taken (1) or left (0); 14 the zone belongs to team *value*. Actions: 3 take from, 4 add to the sensor; 5

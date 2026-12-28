@@ -12,7 +12,7 @@ export const BATTLE_NAMES = {
   story: 'Story mission', deathmatch: 'Death Match', capture: 'Capture', domination: 'Domination', bombball: 'Bomb Ball',
 };
 export const TYPE_NAMES = {
-  1: 'Rule', 2: 'Unit health', 3: 'Sensor', 4: 'Condition or action', 5: 'Ending: win', 6: 'Ending: lose', 7: 'Craters',
+  1: 'Rule', 2: 'Unit comes back', 3: 'Sensor', 4: 'Condition or action', 5: 'Ending: win', 6: 'Ending: lose', 7: 'Craters',
   8: 'Alliances', 9: 'Turned object', 10: 'Ground animation', 11: 'Object colour and health', 12: 'Smoke',
   13: 'Ending: bonus goal', 14: 'Ending: most points win', 15: 'Ending: fewest points lose',
 };
@@ -123,7 +123,7 @@ export function describe(m, ctx) {
   // each sensor's kind and number within it ("zone 2", "clock 1", "counter 3")
   const groups = counted(m), nth = {}, info = sensors.map(({ r }, i) => {
     const none = l => l !== null && !l.length;
-    const kind = r.mode === TIMER ? 'clock' : r.mode === 7 ? 'items' : r.mode === 8 ? 'health'
+    const kind = r.mode === TIMER ? 'clock' : r.mode === 7 ? 'items' : r.mode === 8 ? 'riders'
       : none(r.units) && none(r.teams) && none(r.props) && none(r.items) ? 'counter'
         : ZONES.includes(r.mode) ? 'zone' : 'count';
     if (groups[i] && groups[i].whole) return { r, kind, n: 0 };      // it needs no name: the page never shows it
@@ -150,7 +150,7 @@ export function describe(m, ctx) {
     if (s.kind === 'counter' || s.kind === 'clock') return `<b>${s.kind} ${s.n}</b>`;
     if (s.kind === 'zone') return zoneOf(s);
     if (s.kind === 'items') return 'the listed items';
-    if (s.kind === 'health') return 'the health of the listed objects';
+    if (s.kind === 'riders') return 'how many are riding the listed vehicles';
     if (s.r.props.length && !s.r.units.length) return `the number of props of type ${s.r.props.map(p => p[0]).join(', ')}`;
     return s.r.units.length ? `the number of ${esc(who(s.r))}` : `the teams alive (${esc(who(s.r))})`;
   }
@@ -334,7 +334,7 @@ export function describe(m, ctx) {
       if (!s.r.enabled) out.push(`Off until a rule switches it on: ${sensorName(i)}`);
       if (s.r.mode === 6) out.push(`${zoneOf(s)} is the goal of ${esc(teamName(s.r.owner))}`);
     });
-    for (const { r, ri } of ofType(m, 2)) out.push(`Health of ${pick(`records.${ri}.unit`, r.unit, ctx.units)}: ${num(`records.${ri}.health`, r.health, 5)}`);
+    for (const { r, ri } of ofType(m, 2)) out.push(`In Capture, ${pick(`records.${ri}.unit`, r.unit, ctx.units)} comes back ${num(`records.${ri}.health`, r.health, 5)} steps after it died <span class="hint">25 a second</span>`);
     for (const { r, ri } of ofType(m, 11)) {
       const o = objectSpot(r.x, r.z), near = ctx.nearest && ctx.nearest(o.x, o.z);
       out.push(`${spot(near ? near.label : 'The object here', [o])} starts ` + [
