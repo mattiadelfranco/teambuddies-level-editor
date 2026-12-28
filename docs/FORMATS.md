@@ -425,7 +425,7 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
   `into()` writes it into a set as a new weapon, with a shot and a toy of its own; or, when the player wants one of the
   game's gone (`place`), over the weapon of that toy, its changed shot in that weapon's own record when it alone fires it,
   or else a new one. A shot that is the game's as it is keeps its number: what the game's code ties to it stays.
-- `model_like` (a shot): the game's shot whose model it flies with; without, its own. The models are the `P_*.LOD` of the
+- `model_like` (a shot): the game's shot whose model it flies with; without, its own, or for a new one that of its `like`. The models are the `P_*.LOD` of the
   folders of the weapons that fire them; a shot without one is only its light and its trail.
 - `icon_png` (a toy): its picture, a base64 PNG of 64 x 64, RGBA of 8 bits, at most 16 KB.
 - A model built in the workshop (`web/js/shapes.js`, `builder.js`) is kept as its pieces, and as the HD drawing the server

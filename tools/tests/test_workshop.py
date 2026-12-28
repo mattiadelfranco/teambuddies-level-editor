@@ -86,7 +86,7 @@ class IntoTest(unittest.TestCase):
         self.assertEqual((w, shot), ({"like": 3, "start_ammo": 9, "shot": 82}, {"like": 3, "damage": 7}))
         self.assertEqual((toy["weapon"], toy["icon"]), (89, 39))
         self.assertEqual(tb_workshop.into({}, mine(place=None), self.game)["weapons"], {"89": {"like": 3, "shot": 3}})      # the game's own shot, as it is
-        self.assertEqual(tb_workshop.into({}, mine(place=None, weapon={"model_folder": 7}), self.game)["shots"]["82"], {"like": 3, "model_like": 3})
+        self.assertEqual(tb_workshop.into({}, mine(place=None, weapon={"model_folder": 7}), self.game)["shots"]["82"], {"like": 3})
         self.assertEqual(tb_workshop.out_of(s, 180, self.game), {})
 
     def test_room_for_four(self):
@@ -104,7 +104,7 @@ class IntoTest(unittest.TestCase):
         looks = {"s12": {"models": {"0563BC16": base64.b64encode(struct.pack("<I", 0x0563BC16) + bytes(20)).decode()}}, "s3": {"models": {"x": ""}}}
         self.game["shots"][9]["flies"] = 12
         s = tb_workshop.into({}, mine(place=None, fires=9, looks=looks), self.game)
-        self.assertEqual(s["shots"]["82"], {"like": 9, "model_like": 9})
+        self.assertEqual(s["shots"]["82"], {"like": 9})
         self.assertEqual(list(s["weapons"]["89"]["hd_models"]), ["0563BC16"])      # the look of what it fires, and only of that
         self.assertEqual(tb_workshop.into({}, mine(fires=9), self.game)["shots"]["82"]["like"], 9)
 

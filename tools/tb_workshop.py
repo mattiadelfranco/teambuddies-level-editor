@@ -144,12 +144,11 @@ def into(numbers, weapon, game, at=None):
     folder = record.get("model_folder", base["model_folder"])
     fires, was = weapon.get("fires", base["shot"]), game["shots"][weapon.get("fires", base["shot"])]
     changes = {f: v for f, v in (weapon.get("shot") or {}).items() if was.get(f) != v}
-    if fires != base["shot"] or folder != base["model_folder"]:      # the model a folder has for its shot is another one
-        changes.setdefault("model_like", fires)
-    if changes and was["weapons"] == [n] and str(fires) not in (numbers.get("shots") or {}) and not any(s["child_shot"] == fires for s in game["shots"]):
+    own = fires != base["shot"] or folder != base["model_folder"]      # a shot of its own flies with the model of the one it is like
+    if changes and not own and was["weapons"] == [n] and str(fires) not in (numbers.get("shots") or {}) and not any(s["child_shot"] == fires for s in game["shots"]):
         record["shot"] = fires      # it changes itself: nobody else fires that one
         numbers.setdefault("shots", {})[str(fires)] = changes
-    elif changes:
+    elif changes or own:
         record["shot"] = _own_shot(numbers)
         numbers.setdefault("shots", {})[str(record["shot"])] = {"like": fires, **changes}
     else:
