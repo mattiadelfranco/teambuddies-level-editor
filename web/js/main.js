@@ -17,6 +17,7 @@ import { brush, strokeActive } from './terrain.js';
 import { mapName } from './statics.js';
 import * as HDG from './hdground.js';
 import * as LOOK from './look.js';
+import * as WORKSHOP from './workshop.js';
 
 const $ = id => document.getElementById(id);
 
@@ -39,6 +40,7 @@ function keys() {
   window.addEventListener('keyup', e => { if (e.key === ' ') store.space = false; });
   window.addEventListener('blur', () => { store.space = false; });
   window.addEventListener('keydown', e => {
+    if (WORKSHOP.on()) return;       // its own keys
     const el = document.activeElement, k = e.key.toLowerCase(), cmd = e.metaKey || e.ctrlKey, is3d = STAGE.is3d();
     const writing = /SELECT|TEXTAREA/.test(el.tagName) || el.tagName === 'INPUT' && !/checkbox|range|file/.test(el.type);
     if (cmd && k === 's') { e.preventDefault(); if (writing) el.blur(); INFO.save(); return; }
@@ -113,12 +115,18 @@ async function boot() {
   });
 
   // outside the launcher nothing asks before the page is closed with changes in it
-  window.addEventListener('beforeunload', e => { if (store.dirty || INFO.touched()) e.preventDefault(); });
+  window.addEventListener('beforeunload', e => { if (store.dirty || INFO.touched() || WORKSHOP.unsaved()) e.preventDefault(); });
 
   let view = '3d';
   try { view = localStorage.tbView === '2d' ? '2d' : '3d'; } catch (e) {}
   try { Object.assign(cfg, await api.config()); } catch (e) {}
   if (cfg.port) $('build').hidden = true;     // the PC port's launcher: no ISO to build, the package goes to the game
+  if (cfg.weapons) {      // the Weapon workshop alone: no map is open
+    document.body.classList.add('ws-only');
+    document.title = 'Weapon workshop · Team Buddies';
+    WORKSHOP.init();
+    return;
+  }
   if (cfg.map && cfg.map.entry) {   // one custom map, chosen in the launcher: no other level to pick or change
     const from = String(512 + (cfg.map.madeFrom >= 0 ? cfg.map.madeFrom : cfg.map.base)).padStart(4, '0');
     const base = store.cat.levels.find(l => l.entry === from);
@@ -135,6 +143,7 @@ async function boot() {
   }
   STAGE.setMode(view);
   start();
+  WORKSHOP.init();
   LOOK.ask();
 }
 

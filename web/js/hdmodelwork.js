@@ -45,7 +45,7 @@ async function work(d) {
     e.tb_start(d.plain ? 1 : 0);
     for (const [name, tim] of d.tims) give(text(name), n => give(tim, (p, len) => e.tb_tim(n, p, len)));
   }
-  const how = give(d.model, (p, n) => e.tb_model(p, n, 0)), verts = cut(e.tb_verts(), e.tb_count() * 36), n = e.tb_batch_count();
+  const how = give(d.model, (p, n) => e.tb_model(p, n, d.team || 0)), verts = cut(e.tb_verts(), e.tb_count() * 36), n = e.tb_batch_count();
   const i = new Int32Array(cut(e.tb_batches(), n * 32)), f = new Float32Array(i.buffer), parts = [], pictures = [];
   for (let k = 0; k < n; k++) {
     const [kind, tex, first, count] = i.subarray(k * 8, k * 8 + 4);

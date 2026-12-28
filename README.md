@@ -43,6 +43,8 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
 - **Insertion, deletion and duplication** of records everywhere — the tools
   handle the section shifting and offset-table fixups the formats require
 - Two turrets at every base with one click, teams assigned
+- **Weapon workshop**: make weapons of your own from the game's: build their model from simple shapes, put your pictures on them,
+  choose what they fire and how it looks, what they do, their sound, icon and name, seen in a buddy's hands and tried in a battle with one click; for the PC game's HD graphics, in a map or as a `.tbweapons` file
 
 ## Requirements
 

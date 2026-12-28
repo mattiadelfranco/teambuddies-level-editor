@@ -29,6 +29,10 @@ import tb_padart
 import tb_pld
 import tb_tbmap
 import tb_toys
+import tb_hold
+import tb_weapons
+import tb_shapes
+import tb_workshop
 import tb_teams
 import tb_walls
 import tb_ai
@@ -37,7 +41,7 @@ import tb_aidesk
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS, MODS, CACHE, WORK, EDIT_LEVEL, level_entry  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE, WORK, EDIT_LEVEL, WEAPON_SETS, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 DAT = os.path.join(DATA, "estratto/BUDDIES.DAT")
 DAT_ORIG = DAT + ".orig"
@@ -447,7 +451,9 @@ def apply_crates(entry, pairs, size=2, kept=None):
         if os.path.exists(os.path.join(MODS, "0953", name)):
             shutil.copyfile(os.path.join(BIND, "0953", name), os.path.join(MODS, "0953", name))
     else:
-        apply_recipes(mission, pairs)
+        with open(os.path.join(BIND, "0953", f"{mission}_CRATECONTENTS.BIN"), "rb") as f:
+            own = struct.unpack_from("<12H", f.read(), 4)      # an ISO has no weapons but the disc's: what the disc builds there
+        apply_recipes(mission, [[t if t < 180 else own[i * 2 + j] for j, t in enumerate(p)] for i, p in enumerate(pairs)])
 
 
 RAW = os.path.join(DATA, "dat_estratto/raw")
@@ -1498,9 +1504,84 @@ def take_key(given):
 
 PORT = 8787
 
+# TB_GAME_RUN, from the launcher: how to start the game, for the workshop's Try it (tb_workshop.try_it)
+GAME_RUN = json.loads(os.environ.get("TB_GAME_RUN") or "null")
+
+# TB_EDITOR_WEAPONS=1: the launcher opened the Weapon workshop on its own, with no map (the page shows nothing else)
+
 # The launcher's editor (TB_EDITOR_WORK + TB_EDIT_LEVEL): one custom map per server. A page left open from an earlier
 # one (another map, the same port) has another session and its saves are refused, so it can't write into this map.
 SESSION = os.urandom(8).hex()
+
+
+_GAME_WEAPONS = None
+
+
+def game_weapons():
+    """the game's own weapons, shots and weapon toys, read once from the disc's files (tb_weapons.game)"""
+    global _GAME_WEAPONS
+    if _GAME_WEAPONS is None:
+        _GAME_WEAPONS = tb_weapons.game(BIND, os.path.join(DATA, "dat_estratto/raw"))
+    return _GAME_WEAPONS
+
+
+def weapon_post(path, body):
+    """the requests about weapon sets on their own (.tbweapons files in WEAPON_SETS)"""
+    name, author, numbers = body.get("name", ""), body.get("author", ""), body.get("numbers") or {}
+    if path == "/api/weaponset":             # save one: over the file it was opened from, or as a new file
+        numbers = tb_weapons.tidy(numbers, game_weapons())
+        return {"ok": True, "file": tb_weapons.write_set(WEAPON_SETS, name, author, numbers, body.get("file", ""))}
+    if path == "/api/weaponset_delete":
+        tb_weapons.delete_set(WEAPON_SETS, body.get("file", ""))
+        return {"ok": True}
+    if path == "/api/weaponset_file":        # a set as the bytes of its file, for the page to hand to the player
+        numbers = tb_weapons.tidy(numbers, game_weapons())
+        return {"ok": True, "file": tb_weapons.file_name(name),
+                "data": base64.b64encode(tb_weapons.pack(name, author, numbers)).decode()}
+    data = str(body.get("data", ""))         # /api/weaponset_import: a file the player chose, read and checked
+    if len(data) > tb_weapons.MAX_BYTES * 4 // 3 + 4:
+        raise ValueError("larger than 1 MB")
+    manifest, numbers = tb_weapons.unpack(base64.b64decode(data, validate=True))
+    return {"ok": True, "name": str(manifest.get("name", ""))[:64], "author": str(manifest.get("author", ""))[:64],
+            "numbers": numbers}
+
+
+def workshop_post(path, body):
+    """the requests of the Weapon workshop (tb_workshop.py)"""
+    game, sets = game_weapons(), WEAPON_SETS
+    if path == "/api/workshop_save":
+        return {"ok": True, "weapon": tb_workshop.save(sets, body.get("weapon") or {}, game)}
+    if path == "/api/workshop_delete":
+        tb_workshop.delete(sets, body.get("id", ""))
+        return {"ok": True}
+    if path == "/api/workshop_try":          # a battle with it in hand, saved or not
+        if not GAME_RUN:
+            raise ValueError("Open the workshop from the game's launcher to try a weapon.")
+        tb_workshop.check(body.get("weapon"), game)
+        if tb_workshop.hd_off(GAME_RUN) and not body.get("hd"):      # never on by itself: the page asks
+            return {"ok": False, "needs_hd": True}
+        tb_workshop.try_it(GAME_RUN, os.path.join(CACHE, "try"), body["weapon"], game)
+        return {"ok": True}
+    if path == "/api/workshop_model":        # a 3D file of the player's as a drawing of the game's HD look
+        return {"ok": True, **tb_workshop.model(body)}
+    if path == "/api/workshop_build":        # one built there, from its faces
+        if body.get("png"):                  # with its pictures on one sheet
+            made = tb_shapes.textured(body.get("faces") or [], base64.b64decode(str(body["png"]), validate=True), body.get("low"), body.get("line") is not False)
+            return {"ok": True, "model": base64.b64encode(made).decode()}
+        return {"ok": True, "model": base64.b64encode(tb_shapes.record(int(str(body.get("mesh")), 16), body.get("faces") or [])).decode()}
+    if path == "/api/workshop_map":          # a map's own set with a weapon in it, or without what is in a toy's place
+        numbers = body.get("numbers") or {}
+        tb_weapons.check(numbers)
+        out, weapon = body.get("without"), body.get("weapon")
+        again = weapon and weapon.get("place") is None and out is not None and int(out) >= tb_weapons.TOYS      # the same number: crates build it by that
+        if out is not None and not again:
+            numbers = tb_workshop.out_of(numbers, int(out), game)
+        if weapon:
+            numbers = tb_workshop.into(numbers, weapon, game, int(out) if again else None)
+        return {"ok": True, "numbers": numbers}
+    numbers = tb_workshop.set_of(body.get("weapons") or [], game)      # /api/workshop_file: the bytes of a .tbweapons
+    name = str(body.get("name") or "My weapons")
+    return {"ok": True, "file": tb_weapons.file_name(name), "data": base64.b64encode(tb_weapons.pack(name, "", numbers)).decode()}
 
 
 def custom_map():
@@ -1689,7 +1770,7 @@ class H(BaseHTTPRequestHandler):
 
     def _get_level(self):
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
-            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map()})
+            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map(), "weapons": bool(os.environ.get("TB_EDITOR_WEAPONS")), "try": bool(GAME_RUN)})
         if self.path.startswith("/api/tbmap/"):   # the package this level was imported from / exported as ({} none)
             entry = self.path.split("/")[-1]
             if not entry.isdigit():
@@ -1720,6 +1801,36 @@ class H(BaseHTTPRequestHandler):
             return self._json(tb_level.catalogs())
         if self.path == "/api/toyicons":
             return self._json(tb_toys.icons(BIND))
+        if self.path == "/api/weapons":
+            try:
+                return self._json(game_weapons())
+            except Exception as e:
+                return self._json({"err": str(e)}, 500)
+        if self.path.startswith("/api/hold/"):   # the Weapon workshop's Buddy, and what it holds: buddy, folder/weapon, or shot/folder
+            what = self.path.split("/")[3:]
+            try:
+                if what == ["buddy"]:
+                    return self._json(tb_hold.buddy(BIND))
+                if what[0] == "shot" and len(what) == 2 and what[1].isdigit() and int(what[1]) < 62:
+                    return self._json(tb_hold.shot(BIND, int(what[1])))
+                folder, number = (int(x) if x.isdigit() else -1 for x in what)
+                if not (0 <= folder < 62 and 0 <= number < tb_weapons.WEAPONS):
+                    raise ValueError("no such weapon")
+                return self._json(tb_hold.weapon(BIND, folder, number))
+            except (OSError, ValueError) as e:
+                return self._json({"err": str(e)}, 404)
+        if self.path == "/api/workshop":
+            try:
+                return self._json({"weapons": tb_workshop.all_of(WEAPON_SETS, game_weapons()), **tb_workshop.places(game_weapons())})
+            except Exception as e:
+                return self._json({"err": str(e)}, 500)
+        if self.path == "/api/weaponsets":
+            return self._json({"sets": tb_weapons.list_sets(WEAPON_SETS), "folder": WEAPON_SETS})
+        if self.path.startswith("/api/weaponset/"):
+            try:
+                return self._json(tb_weapons.read_set(WEAPON_SETS, self.path.split("/")[-1]))
+            except (OSError, ValueError) as e:
+                return self._json({"err": str(e)}, 404)
         if self.path.startswith("/api/level/"):
             entry = self.path.split("/")[-1].split("?")[0]
             if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
@@ -1737,6 +1848,7 @@ class H(BaseHTTPRequestHandler):
                             lvl["padUnder"][int(t)] = k["tiles"]
                             lvl.setdefault("smallPads", {})[t] = k["small"]
                     lvl["s2"] = tb_tbmap.own_hidden(entry, lvl["s2"])
+                    lvl["weapons"] = tb_weapons.level_set(edit) if is_mod else {}
                 return self._json(lvl)
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
@@ -1820,6 +1932,16 @@ class H(BaseHTTPRequestHandler):
     def _post(self, body):
         try:
             entry = ""
+            if self.path in ("/api/weaponset", "/api/weaponset_delete", "/api/weaponset_file", "/api/weaponset_import"):
+                try:
+                    return self._json(weapon_post(self.path, body))
+                except (OSError, ValueError) as e:
+                    return self._json({"ok": False, "err": str(e)}, 400)
+            if self.path.startswith("/api/workshop_"):
+                try:
+                    return self._json(workshop_post(self.path, body))
+                except (OSError, ValueError, KeyError, TypeError) as e:
+                    return self._json({"ok": False, "err": str(e)}, 400)
             try:   # the level a request changes: one of the game's, its edit in the data folder
                 if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics"):
                     entry = body["entry"] = level_entry(body.get("entry", ""))
@@ -1840,8 +1962,12 @@ class H(BaseHTTPRequestHandler):
                 own = "crates" in body["edits"]
                 crates = body["edits"].pop("crates", None)
                 size, kept = body["edits"].pop("padSize", None), body["edits"].pop("bigCrates", None)
+                weapons = body["edits"].pop("weapons", None)
                 if own:                        # before anything is written
                     tb_tbmap.check_crates(crates, size or 2, kept)
+                if weapons is not None:
+                    weapons = tb_weapons.tidy(weapons, game_weapons())
+                    tb_weapons.check(weapons)
                 tc = body["edits"].pop("teamCount", None)   # the old page's (build_editor.py)
                 teams = body["edits"].pop("teams", None)
                 scripts = make_scripts(body["entry"], body["edits"].pop("scripts", None) or {})
@@ -1861,6 +1987,8 @@ class H(BaseHTTPRequestHandler):
                     res["recipes"] = apply_recipes(rec["set"], rec["pairs"])
                 if own:
                     apply_crates(body["entry"], crates, size or 2, kept)
+                if weapons is not None:        # the level's own weapon set, in its .tbmap as weapons.json
+                    tb_weapons.save_level_set(tb_tbmap.edit_folder(body["entry"]), weapons)
                 if tc is not None:
                     res["teams"] = apply_teams(int(body["entry"]) - 512, tc)
                 if teams is not None:

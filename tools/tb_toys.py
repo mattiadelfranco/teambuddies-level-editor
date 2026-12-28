@@ -111,7 +111,7 @@ def valid_pairs(pairs, size=2):
     """a map's own recipes: a pair [normal, mega] of toy ids for each pile of its pads"""
     return (isinstance(pairs, list) and len(pairs) == PILES[size]
             and all(isinstance(p, list) and len(p) == 2
-                    and all(type(t) is int and 0 <= t < 180 for t in p) for p in pairs))
+                    and all(type(t) is int and 0 <= t < 184 for t in p) for p in pairs))      # from 180: the map's own weapons (tb_weapons.NEW)
 
 
 def tim_png(d):

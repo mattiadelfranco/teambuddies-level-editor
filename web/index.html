@@ -8,6 +8,9 @@
 <body>
 <header id="topbar">
   <h1 id="mapname">Team Buddies</h1>
+  <div class="seg" id="ws-switch" role="group" aria-label="What to make">
+    <button id="ws-map" aria-pressed="true">Map editor</button><button id="ws-open" aria-pressed="false">Weapon workshop</button>
+  </div>
   <select id="level" aria-label="Level"></select>
   <span id="hd-mark" title="This map is made for the HD graphics" hidden>HD <i>BETA</i></span>
   <span id="dirty" role="status"></span>
@@ -21,6 +24,10 @@
   <button id="build" class="pill">Build ISO</button>
   <button id="export" class="pill" title="Make a .tbmap package of the saved level, for the PC game">Export .tbmap</button>
   <button id="save" class="pill main">Save level</button>
+  <button id="ws-undo" class="pill" hidden>Undo</button>
+  <button id="ws-try" class="pill" hidden></button>
+  <button id="ws-export" class="pill" title="A file for the PC game with this weapon in it" hidden>Export .tbweapons</button>
+  <button id="ws-save" class="pill main" hidden>Save weapon</button>
   <button id="help" class="round" title="How it works" aria-label="How it works"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.7-.9 1.4v.3M12 16.5v.1"/></svg></button>
 </header>
 
@@ -339,6 +346,7 @@
     <div id="st-pos" hidden></div>
   </main>
 </div>
+<div id="workshop" hidden></div>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

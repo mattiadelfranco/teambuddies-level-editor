@@ -15,7 +15,7 @@ const ABOUT = {
   powerup: 'Lands on the ground, for whoever picks it up.',
 };
 
-export const toyName = id => title(store.cat.toyNames[id] || 'Toy ' + id);
+export const toyName = id => ((store.cat.toys[id] || {}).own ? store.cat.toyNames[id] : title(store.cat.toyNames[id] || 'Toy ' + id));
 export const toyGroup = id => (store.cat.toys[id] || {}).group || '';
 
 const el = (tag, cls, text) => {
@@ -51,8 +51,7 @@ function trim(key, picture) {
   return trimmed.get(key);
 }
 
-export function toyPicture(id) {
-  const box = el('span', 'toy-pic');
+export function toyPicture(id, box = el('span', 'toy-pic')) {
   const t = store.cat.toys[id] || {};
   const show = (u, px) => {
     if (!u) { box.textContent = 'no picture'; box.title = 'The game has no picture of it'; return; }
@@ -63,7 +62,9 @@ export function toyPicture(id) {
     box.replaceChildren(im);
   };
   const icon = () => trim('i' + id, () => api.toyIcons().then(all => all[id])).then(u => show(u, true)).catch(() => show(null));
-  if (t.model) trim('m' + t.model, () => globalThumb(String(t.model).padStart(4, '0'))).then(u => (u ? show(u, false) : icon())).catch(icon);
+  if (t.png) show('data:image/png;base64,' + t.png, false);
+  else if (t.own) Promise.all([api.weapons(), api.toyIcons()]).then(([g, all]) => show(all[Object.keys(g.toys).find(i => g.toys[i].icon === t.icon)], true)).catch(() => show(null));
+  else if (t.model) trim('m' + t.model, () => globalThumb(String(t.model).padStart(4, '0'))).then(u => (u ? show(u, false) : icon())).catch(icon);
   else icon();
   return box;
 }
@@ -127,8 +128,8 @@ export function pickWindow({ title, sub, picture, extra }) {
     place();
     d.showModal();
     const on = grid.querySelector('.toy.on, .kit.on') || extra || grid.querySelector('.toy');
-    if (on !== extra) on.scrollIntoView({ block: 'center' });
-    on.focus();
+    if (on && on !== extra) on.scrollIntoView({ block: 'center' });
+    (on || x).focus();
   });
   return { top, grid, side, close, open };
 }

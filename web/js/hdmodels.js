@@ -66,6 +66,11 @@ export function model(entry, name = '') {
   }
   return models.get(key);
 }
+// one model by its own bytes, for the Weapon workshop (weaponview.js): from names its pictures, team is the game's number of a colour
+export async function draw(from, tims, data, team) {
+  try { const w = await (painter = painter || start()); return broken ? null : await ask(w, { from, tims: tims.map(([n, t]) => [n, b64u8(t)]), model: b64u8(data), team }); } catch (e) { stop(); return null; }
+}
+export const picture = id => pictures.get(id);
 function bound(d, f, from) {
   const v = new Float32Array(d.verts), o = [from, from, from];
   for (const q of d.parts) if (q.kind !== INK && q.kind !== HULL) for (let i = q.first; i < q.first + q.n; i++) for (let k = 0; k < 3; k++) o[k] = f(o[k], v[i * 9 + k]);

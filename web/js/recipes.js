@@ -275,6 +275,7 @@ function startFrom(big) {
 
 const div = (cls, html) => { const e = document.createElement('div'); e.className = cls; if (html) e.innerHTML = html; return e; };
 
+export const mapToys = () => store.ed.crates || last[store.entry] || store.cat.toySets[0].pairs;      // what its crates build, or would to begin with
 let shown = null, last = {};   // what is on screen; each map's own recipes, kept while the host's choice is on
 export function render() {
   const own = store.ed.crates, tab = $('tab-recipes'), big = store.ed.padSize === 3, out = big ? leftOut() : [];

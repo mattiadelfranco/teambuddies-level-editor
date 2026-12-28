@@ -400,6 +400,55 @@ Note the clut index goes well past 120 on the biggest levels (COUNTRYVILE uses
 
 ---
 
+## Weapon sets (BIND 0953) and the Weapon workshop
+
+A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {number: {field: value}}, "shots": {...},
+"toys": {...}}` with only what differs from the game, by the port's field names and inside its ranges
+(`tools/tb_weapons.py` has the same table and the same checks). Nothing of the disc is in one.
+
+- The game's own values come from the player's disc while the editor runs: `WEAPONS.BIN` (89 records of 25 `s32`),
+  `PROJECTILES.BIN` (82 records of 27 `s32`, then 82 `u32` classes), `TOYS.BIN` (class, index, picture) and
+  `VEHICLES.BIN` (176 bytes a record; words 1 to 3 are its weapons), with the toys' names of DAT entries 15 to 17.
+  What the game decides by a weapon's number in its code (the sound that lasts, the upgraded mark, shots thrown like
+  grenades, the weapons with code of their own) is a list in `tb_weapons.py`.
+- A map's own set is `mods/<entry>/weapons.json`, saved with the map (`edits.weapons` of `/api/save`) and put at the
+  top of its `.tbmap`; importing a package brings it back.
+- A set on its own is a `.tbweapons` file (a zip with `manifest.json` and `weapons.json`) in the game's `weapons/`
+  folder beside `maps/` when the launcher runs the editor, else in the data folder's `weapons/`
+  (`tb_paths.WEAPON_SETS`). `/api/weaponsets`, `/api/weaponset/<file>`, `/api/weaponset` (save),
+  `/api/weaponset_delete`, `/api/weaponset_file` (the file's bytes, for a download) and `/api/weaponset_import`.
+- A set can add up to 4 weapons to the game's: weapons from 89, shots from 82, toys from 180, a weapon and a
+  shot with `like`, the game's one they start as, and what changes of it. A map's crate recipes can name those toys; an ISO keeps the disc's toy there.
+- A weapon made in the workshop is `mine/<id>.json` in that same folder (`tools/tb_workshop.py` has its fields): the
+  weapon it started from, the game's shot it fires, only what was changed, its looks by model folder ("s" and the folder
+  for its shot's), its name and icon. Saving it writes `<id>.tbweapons` beside `mine/` too, the set the launcher lists.
+  `into()` writes it into a set as a new weapon, with a shot and a toy of its own; or, when the player wants one of the
+  game's gone (`place`), over the weapon of that toy, its changed shot in that weapon's own record when it alone fires it,
+  or else a new one. A shot that is the game's as it is keeps its number: what the game's code ties to it stays.
+- `model_like` (a shot): the game's shot whose model it flies with; without, its own, or for a new one that of its `like`. The models are the `P_*.LOD` of the
+  folders of the weapons that fire them; a shot without one is only its light and its trail.
+- `icon_png` (a toy): its picture, a base64 PNG of 64 x 64, RGBA of 8 bits, at most 16 KB.
+- A model built in the workshop (`web/js/shapes.js`, `builder.js`) is kept as its pieces, and as the HD drawing the server
+  makes of their faces (`tools/tb_shapes.py`), in `hd_models`: flat colours only.
+- `hd_textured` (a weapon, by the mesh's hash like `hd_models`, at most 8 of 192 KB): a model with one picture on it, as
+  `tools/hd_textured_obj.py` writes it. The workshop makes one when a piece has a picture or came as an .obj with its .png:
+  `web/js/sheet.js` puts the pictures and the plain colours of the other faces on one sheet. `hd_models` then has the same
+  model with the pictures as coarse patches of colour, for a computer that can't draw the other. Such a model has no
+  team's colour: when a piece has one, there are only the patches.
+- `/api/workshop`, and by POST `/api/workshop_save`, `_delete`, `_model` (an .obj to an HD drawing, by
+  `tools/hd_arm_obj.py`, or with its .png by `tools/hd_textured_obj.py`), `_build` (the pieces' faces to one, or with `png` to a textured one), `_map` (into a map's set) and `_file` (a `.tbweapons`).
+- `TB_EDITOR_WEAPONS=1` opens the workshop alone, with no map.
+- `TB_GAME_RUN`, set by the launcher, is how to start the game: JSON `{"args": [the game, its disc], "ini": its settings,
+  "cwd": its folder}`. With it the workshop has "Try it in the game" (POST `/api/workshop_try`): the game starts with
+  `--battle-now players=1 cpus=1 map=0 type=0 toys=0 limit=0 give=<weapon>`, `TB_WEAPONS` a set with the weapon alone, a new one
+  that the Uzi 9mm's crate builds, and `TB_INI` a copy of the settings with the HD graphics on. With HD off in the player's settings the answer is
+  `needs_hd`, and the page asks first (`"hd": true` once they said yes). `give` is the weapon player 1's Buddies start with.
+- A weapon in a buddy's hands (`tools/tb_hold.py`, `/api/hold/...`): the weapon folder's `WEAP_n.PAD` holds the buddy's
+  poses, in the buddy's skeleton by the bones' names; the two words after a frame's bones are where the weapon's own LOD
+  parts go. The first run of frames, up to where every bone is back at its start, is the shot; what follows is not it.
+- The game loads a model folder once for all the weapons of a battle that use it. A weapon of a set that shares one keeps
+  its own look in a buddy's hands (team-buddies-online #142); on the ground, in flight and on a vehicle it has the game's.
+
 ## Crate recipes (BIND 0953)
 
 Member layout: ten config files (TOYS, POWERUP, PROJECTILES, WEAPONS, VEHICLES,
