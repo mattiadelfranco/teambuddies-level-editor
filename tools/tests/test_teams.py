@@ -49,6 +49,14 @@ class SidesTest(unittest.TestCase):
         self.assertEqual(endings(ms), [(None, [0, 1, 2, 3], 1)])
         self.assertEqual(len(ms["records"]), len(tb_teams.set_sides(tb_teams.set_sides(script(), [0, 0, 1, 1, 2, 2], 6), None, 6)["records"]))
 
+    def test_eight_teams_and_one_against_seven(self):
+        for sides in ([0, 1] * 4, [0] + [1] * 7, [0, 1, 2, 3] * 2):
+            ms = tb_teams.set_sides(script(), sides, 8)
+            self.assertEqual(endings(ms), [([t for t in range(8) if sides[t] == s], [t for t in range(8) if sides[t] != s], 0)
+                                           for s in sorted(set(sides))])
+            self.assertEqual(tb_teams.get_sides(ms, 8), sides)
+            tb_mission.check_model(tb_mission.to_model(ms))
+
     def test_an_ending_with_unlocks_has_four_teams(self):
         with self.assertRaises(ValueError):
             script(dict(WIN, teams=[0, 1, 2, 3, 4], unlocks=[1]))
@@ -102,17 +110,18 @@ class CountTest(unittest.TestCase):
         self.assertEqual(man["battles"], [{"type": "deathmatch", "players": 3, "rules": 8},
                                           {"type": "capture", "players": 3}])
 
-    def test_five_and_six_teams(self):
+    def test_more_than_four_teams(self):
         man = {"battles": [{"type": "deathmatch", "players": 4}, {"type": "capture", "players": 6}]}
         self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 5)["battles"]], [5, 5])
-        self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 9)["battles"]], [6, 6])
+        self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 12)["battles"]], [12, 12])
+        self.assertEqual([b["players"] for b in tb_teams.set_count(man, 6, 13)["battles"]], [12, 12])
 
     def test_the_most_buddies_a_team(self):
-        self.assertEqual([tb_teams.buddies(m) for m in ({}, {"buddies": 5}, {"buddies": 6}, {"buddies": 7}, {"buddies": "6"})],
+        self.assertEqual([tb_teams.buddies(m) for m in ({}, {"buddies": 5}, {"buddies": 6}, {"buddies": 13}, {"buddies": "6"})],
                          [4, 5, 6, 4, 4])
         self.assertEqual(tb_teams.set_buddies({}, 6), {"buddies": 6})
         self.assertEqual(tb_teams.set_buddies({"buddies": 6}, 4), {})
-        for bad in (3, 7, "5", None, True):
+        for bad in (3, 13, "5", None, True):
             with self.assertRaises(ValueError):
                 tb_teams.set_buddies({}, bad)
 

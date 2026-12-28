@@ -591,9 +591,9 @@ def api_teams(entry):
     n = int(entry) - 512
     man = tb_tbmap.saved_manifest(entry)
     pads = _bases(entry)
+    played = [b for b in mission_battles(entry) if b["mode"] in tb_mission.BATTLES]
     room = tb_teams.MAX_TEAMS if PORT_MAPS else tb_teams.GAME_TEAMS
     counts = [b.get("players", 4) for b in tb_teams.battles(man, n)] if PORT_MAPS else [_mission_teams(n)]
-    played = [b for b in mission_battles(entry) if b["mode"] in tb_mission.BATTLES]
     count = min(pads, room)
     sides = [tb_teams.get_sides(tb_mission.load(b["slot"], b["path"]), count) for b in played] if count > 1 else []
     return {"room": room, "set": max((c for c in counts if c <= tb_teams.GAME_TEAMS), default=None),
