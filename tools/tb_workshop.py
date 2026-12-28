@@ -22,6 +22,7 @@ import tempfile
 import zlib
 
 import hd_arm_obj
+import hd_textured_obj
 import tb_weapons
 
 MAX_FILE = 4 << 20
@@ -54,7 +55,7 @@ def check(weapon, game):
         raise ValueError("no such weapon to start from")
     if weapon.get("place") is not None and (type(weapon["place"]) is not int or weapon["place"] not in can["places"]):
         raise ValueError("that toy can't give its place")
-    if set(weapon.get("weapon") or {}) & {"shot", "hd_colors", "hd_models"}:
+    if set(weapon.get("weapon") or {}) & {"shot", "hd_colors", "hd_models", "hd_textured"}:
         raise ValueError("not a weapon of the workshop")
     looks = weapon.get("looks") or {}
     if not isinstance(looks, dict) or not all(isinstance(v, dict) and re.fullmatch("s?[0-9]{1,2}", str(k)) for k, v in looks.items()):
@@ -158,9 +159,10 @@ def into(numbers, weapon, game, at=None):
     colors = {a: b for a, b in (look.get("colors") or {}).items() if a != b}
     if colors:
         record["hd_colors"] = colors
-    models = {**((looks.get(f"s{flies}") or {}).get("models") or {}), **(look.get("models") or {})}
-    if models:
-        record["hd_models"] = models
+    for field, key in (("hd_models", "models"), ("hd_textured", "textured")):
+        drawings = {**((looks.get(f"s{flies}") or {}).get(key) or {}), **(look.get(key) or {})}
+        if drawings:
+            record[field] = drawings
     numbers.setdefault("weapons", {})[str(n)] = record
     picture = weapon.get("icon")
     toys = numbers.setdefault("toys", {})[str(toy)] = {**dict.fromkeys(tb_weapons.TOY_NAMES, name),
@@ -344,22 +346,15 @@ def model(body):
         try:
             parts = hd_arm_obj.read_obj(path)
             axes = axes or _lay(parts, box)
-            made = lambda parts: {"model": base64.b64encode(hd_arm_obj.drawing(parts, mesh, box, axes, scale, ink)).decode(),
-                                  "axes": axes, "long": max(range(3), key=lambda k: box[1][k] - box[0][k])}
+            made = lambda out: {"model": base64.b64encode(out).decode(), "axes": axes, "long": max(range(3), key=lambda k: box[1][k] - box[0][k])}
             if not files["png"]:
-                return made(parts)
+                return made(hd_arm_obj.drawing(parts, mesh, box, axes, scale, ink))
             with open(os.path.join(tmp, "model.png"), "wb") as f:
                 f.write(files["png"])
-            picture, tris = hd_arm_obj.read_png(os.path.join(tmp, "model.png")), []
-            hd_arm_obj.read_obj(path, tris)
-            side = max(picture[:2])
-            step = side / 16.0
-            while True:      # as the tool does: coarser until it fits
-                try:
-                    return made(hd_arm_obj.painted(tris, picture, step, 32))
-                except ValueError as e:
-                    if ("bytes" not in str(e) and "pieces" not in str(e)) or step > 4 * side:
-                        raise
-                step *= 1.4
+            side = max(hd_arm_obj.read_png(os.path.join(tmp, "model.png"))[:2])
+            tris = hd_textured_obj.laid(hd_textured_obj.with_normals(hd_textured_obj.read_obj(path)), box, axes, scale)
+            if side > 1024:
+                raise ValueError("The picture is larger than 1024 x 1024. Make it smaller first.")
+            return made(hd_textured_obj.record(tris, hd_textured_obj.picture_only(files["png"]), ink))
         except (IndexError, AssertionError, OverflowError, RecursionError):
             raise ValueError("This model could not be read: an .obj with at most a few thousand faces works best.")

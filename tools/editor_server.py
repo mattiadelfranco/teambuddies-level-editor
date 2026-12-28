@@ -1565,6 +1565,9 @@ def workshop_post(path, body):
     if path == "/api/workshop_model":        # a 3D file of the player's as a drawing of the game's HD look
         return {"ok": True, **tb_workshop.model(body)}
     if path == "/api/workshop_build":        # one built there, from its faces
+        if body.get("png"):                  # with its pictures on one sheet
+            made = tb_shapes.textured(body.get("faces") or [], base64.b64decode(str(body["png"]), validate=True), body.get("low"), body.get("line") is not False)
+            return {"ok": True, "model": base64.b64encode(made).decode()}
         return {"ok": True, "model": base64.b64encode(tb_shapes.record(int(str(body.get("mesh")), 16), body.get("faces") or [])).decode()}
     if path == "/api/workshop_map":          # a map's own set with a weapon in it, or without what is in a toy's place
         numbers = body.get("numbers") or {}

@@ -1,13 +1,14 @@
 // The Weapon workshop's model builder: a weapon's model, or its shot's, as pieces that are added, dragged, turned, sized,
 // deformed, coloured and painted with a picture. The shapes are shapes.js's; the page draws them at once, and the server makes the
 // game's drawing of them (/api/workshop_build), kept in the weapon's look with the pieces it came from:
-//   looks[key]: {pieces: {mesh: [piece]}, pics: {id: {w, h, png}}, data: {id: a drawing that was brought in}, models: {mesh: drawing}}
+//   looks[key]: {pieces: {mesh: [piece]}, pics: {id: {w, h, png}}, data: {id: a drawing that was brought in}, models: {mesh: drawing}, textured: {mesh: drawing}}
 // key: the model's folder, or "s" and the folder for the shot that comes with it.
 import { api } from './api.js';
 import { KINDS, angles, build, fresh, pulled, reduced, rotation } from './shapes.js';
-import { asNumbers, inPage, partsOf, pieceOf } from './weaponview.js';
+import { image, imageAt, sheet, weight } from './sheet.js';
+import { asNumbers, inPage, onSheet, partsOf, pieceOf } from './weaponview.js';
 
-const MOST_FACES = 3000, MOST_PIECES = 40, SIDE = 128, STEPS = [72, 60, 52, 44, 36, 30, 24, 19, 15, 11, 8, 5, 0];
+const MOST_FACES = 3000, MOST_PIECES = 40, SIDE = 256, SPARE_FACES = 700, ROOM = 130000, MOST_ROOM = 190000, STEPS = [72, 60, 52, 44, 36, 30, 24, 19, 15, 11, 8, 5, 0];
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const button = (label, cls, onclick) => Object.assign(el('button', cls, label), { type: 'button', onclick });
 const svg = d => { const b = el('span'); b.innerHTML = `<svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`; return b.firstChild; };
@@ -22,29 +23,22 @@ export const sourceOf = key => (key[0] === 's' ? { shot: +key.slice(1) } : { fol
 export const partName = p => (p.name === 'bone_back' ? 'On the back' : p.name === 'bone_palm_l' ? 'In the left hand' : 'In the hand');
 
 // ---- what the pieces are made of: read once, then at hand ----
-const drawings = new Map(), pictures = new Map();
+const drawings = new Map();
 const nameOf = piece => (piece.data ? 'd' + piece.data : `g${piece.of ? piece.of.key + '/' + piece.of.hash : ''}`);
 async function ready(look, key, parts) {      // -> {models, pictures}, as build() asks for them
-  const per = new Map(), pics = new Map(), jobs = [];
+  const per = new Map(), pics = new Map(), images = new Map(), jobs = [];
   for (const [hash, pieces] of Object.entries(look.pieces || {})) for (const p of pieces) {
-    if (p.pic && look.pics[p.pic.id]) jobs.push(readPicture(look.pics[p.pic.id]).then(q => pics.set(p.pic.id, q)));
+    if (p.pic && look.pics[p.pic.id]) jobs.push(image(look.pics[p.pic.id].png).then(q => { images.set(p.pic.id, q); pics.set(p.pic.id, inFew(q)); }));
     if (p.kind !== 'model') continue;
     const data = p.data && look.data[p.data], from = p.of ? p.of.key : key, mesh = p.of ? p.of.hash : hash, name = data ? data + key + hash : `${from}/${mesh}`;
     if (!drawings.has(name)) drawings.set(name, (p.of ? partsOf(sourceOf(from)) : Promise.resolve(parts)).then(all => pieceOf(mesh, data, all.find(a => a.hash === mesh).frame)));
     jobs.push(drawings.get(name).then(d => per.set(hash + nameOf(p), d)));
   }
   await Promise.all(jobs);
-  return { model: hash => p => per.get(hash + nameOf(p)), picture: i => pics.get(i) || null };
+  return { model: hash => p => per.get(hash + nameOf(p)), picture: i => pics.get(i) || null, image: i => images.get(i) || imageAt(i) };
 }
-function readPicture(p) {
-  if (!pictures.has(p.png)) pictures.set(p.png, new Promise((done, fail) => {
-    const im = new Image();
-    im.onload = () => { const c = Object.assign(document.createElement('canvas'), { width: p.w, height: p.h }), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); done(reduced(g.getImageData(0, 0, p.w, p.h).data, p.w, p.h)); };
-    im.onerror = () => fail(new Error('The picture can’t be read.'));
-    im.src = 'data:image/png;base64,' + p.png;
-  }));
-  return pictures.get(p.png);
-}
+const few = new Map();
+const inFew = q => { if (!few.has(q.id)) few.set(q.id, reduced(q.px, q.w, q.h)); return few.get(q.id); };
 export function pictureFile(file, side = SIDE, square = false) {      // a picture of the player's, made small, or put whole in the middle of a square: {w, h, png}
   return new Promise((done, fail) => {
     const im = new Image(), url = URL.createObjectURL(file);
@@ -58,13 +52,16 @@ export function pictureFile(file, side = SIDE, square = false) {      // a pictu
     im.src = url;
   });
 }
-function made(look, hash, frame, has) {      // the faces of a part's pieces, a picture cut as fine as the game takes
-  const pieces = look.pieces[hash], any = pieces.some(p => p.pic);
+// the faces of a part's pieces with the pictures themselves, or null: there are none, or a part has its team's colour, which such a model can't
+const asOne = (look, hash, frame, has) => { const faces = build(look.pieces[hash], has.model(hash), has.picture, 'whole'); return faces.some(f => f.uv) && !faces.some(f => f.team) ? inPage(faces, frame) : null; };
+function made(look, hash, frame, has) {      // {faces, on: their sheet}; without it, a picture is cut as fine as the game takes
+  const pieces = look.pieces[hash], all = asOne(look, hash, frame, has), on = all && sheet(all, has.image);
+  if (on) return { faces: on.faces, on };
   let faces = [];
-  for (const fine of any ? STEPS : [1]) { faces = build(pieces, has.model(hash), has.picture, fine); if (faces.length <= MOST_FACES) break; }
-  return inPage(faces, frame);
+  for (const fine of pieces.some(p => p.pic) ? STEPS : [1]) { faces = build(pieces, has.model(hash), has.picture, fine); if (faces.length <= MOST_FACES) break; }
+  return { faces: inPage(faces, frame), on: null };
 }
-// a look's pieces as the view draws them: {mesh: faces}
+// a look's pieces as the view draws them: {mesh: {faces, on}}
 export async function faces(look, key) {
   if (!look || !look.pieces) return null;
   const parts = await partsOf(sourceOf(key)), has = await ready(look, key, parts), all = {};
@@ -73,6 +70,17 @@ export async function faces(look, key) {
 }
 
 // ---- the game's drawing of the pieces ----
+// with pictures it is two: the pictures themselves on one sheet, and, for a computer that can't show those, patches of their colours
+async function sheeted(mesh, faces, has) {
+  let best = null;
+  for (const scale of [1, 0.75, 0.55, 0.4, 0.3, 0.2]) {      // smaller pictures until it fits, with room for the other weapons of the battle
+    const on = sheet(faces, has.image, scale), png = on.cv.toDataURL('image/png').split(',')[1], n = weight(on, png);
+    if (n <= MOST_ROOM && !best || n <= ROOM) best = { on, png };
+    if (n <= ROOM) break;
+  }
+  if (!best) throw new Error('The model has more faces than the game takes. Take away a piece, or a picture.');
+  return (await api.workshopDo('build', { mesh, faces: onSheet(best.on.faces), png: best.png, low: best.on.low, line: best.on.line })).model;
+}
 const baked = new Map();
 
 const whole = size => ({ ...fresh('model', size, null), at: [0, 0, 0] });
@@ -88,11 +96,12 @@ export async function bake(w) {      // every look of a weapon whose drawing is 
       if (!baked.has(sign)) {
         const has = await ready(look, key, parts);
         baked.set(sign, (async () => {
+          const all = asOne(look, hash, part.frame, has), textured = all && await sheeted(hash, all, has);
           const cut = i => inPage(build(pieces, has.model(hash), has.picture, STEPS[i]), part.frame), any = pieces.some(p => p.pic);
-          for (let i = any ? 0 : STEPS.length - 1, most = MOST_FACES; ; i++) {      // pictures coarser until it fits
+          for (let i = any ? 0 : STEPS.length - 1, most = textured ? SPARE_FACES : MOST_FACES; ; i++) {      // pictures coarser until it fits
             let faces = cut(i);
             while (faces.length > most && i + 1 < STEPS.length) faces = cut(++i);
-            try { return (await api.workshopDo('build', { mesh: hash, faces: asNumbers(faces) })).model; } catch (e) {
+            try { return { model: (await api.workshopDo('build', { mesh: hash, faces: asNumbers(faces) })).model, textured }; } catch (e) {
               const n = /(\d+) bytes: more/.exec(e.message);
               if (!/bytes/.test(e.message)) throw e;
               if (i + 1 >= STEPS.length) throw new Error('The model has more faces than the game takes. Take away a piece, or a picture.');
@@ -102,9 +111,13 @@ export async function bake(w) {      // every look of a weapon whose drawing is 
         })());
         baked.get(sign).catch(() => baked.delete(sign));
       }
-      const model = await baked.get(sign);
-      look.models = look.models || {};
-      if (look.models[hash] !== model) { look.models[hash] = model; any = true; }
+      const now = await baked.get(sign);
+      for (const [k, data] of [['models', now.model], ['textured', now.textured]]) {
+        if ((look[k] || {})[hash] === (data || undefined)) continue;
+        any = true;
+        if (data) look[k] = { ...look[k], [hash]: data }; else delete look[k][hash];
+        if (!Object.keys(look[k]).length) delete look[k];
+      }
     }
     const used = new Set(Object.values(look.pieces).flat().flatMap(p => [p.pic && p.pic.id, p.data]));
     for (const k of ['pics', 'data']) for (const i of Object.keys(look[k] || {})) if (!used.has(i)) { delete look[k][i]; any = true; }
@@ -169,8 +182,9 @@ export class Builder {
       begin(l, this.hash, this.part, this.parts);
       const built = await faces(l, key);
       if (n !== this.n || this.shut) return;
+      this.patches = built[this.hash] && !built[this.hash].on;
       if (panel) this.write();
-      await this.host.view.show({ ...sourceOf(key), row: w.base, colors: {}, models: this.look.models, built, picked: this.at, alone: !this.buddy });
+      await this.host.view.show({ ...sourceOf(key), row: w.base, colors: {}, models: this.look.models, textured: this.look.textured, built, picked: this.at, alone: !this.buddy });
     } catch (e) { this.host.say('⚠ ' + e.message); }
   }
   // ---- on the picture ----
@@ -306,7 +320,7 @@ export class Builder {
       const r = el('div', 'ws-row'); r.append(button('Change…', 'pill', () => this.picture()), button('Take it off', 'pill', () => this.set(x => { delete x.pic; })));
       const row = el('div', 'ws-now'); row.append(im, seg);
       pic.append(row, r, this.slide('Picture size', p.pic.size, 0.2, 4, 0.05, (x, v) => { x.pic.size = v; }, v => Math.round(v * 100), '%'), this.slide('Forward', p.pic.x, -1, 1, 0.02, (x, v) => { x.pic.x = v; }, v => Math.round(v * 100), ''), this.slide('Up', p.pic.y, -1, 1, 0.02, (x, v) => { x.pic.y = v; }, v => Math.round(v * 100), ''),
-        el('small', '', 'The game’s HD look has flat colours, so the picture becomes small patches of colour. Clear, simple pictures look best.'));
+        el('small', '', this.patches ? 'A piece of this model takes the team’s colour, so the picture becomes small patches of colour. On a model without such a piece it is sharp.' : 'In the game it looks as it does here. See-through parts of a PNG show the piece’s own colour.'));
     }
     out.push(pic);
     const tri = (title, names, field, lo, hi, st, unit) => this.fold(title, names.map((n, i) => this.slide(n, p[field][i], lo, hi, st, (x, v) => { x[field] = x[field].slice(); x[field][i] = v; }, v => round(v, 1), unit)));

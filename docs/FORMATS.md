@@ -429,10 +429,14 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
   folders of the weapons that fire them; a shot without one is only its light and its trail.
 - `icon_png` (a toy): its picture, a base64 PNG of 64 x 64, RGBA of 8 bits, at most 16 KB.
 - A model built in the workshop (`web/js/shapes.js`, `builder.js`) is kept as its pieces, and as the HD drawing the server
-  makes of their faces (`tools/tb_shapes.py`). The HD look has flat colours, so a picture on a piece is cut in patches
-  of its colours, as fine as a drawing's 192 KB let it.
+  makes of their faces (`tools/tb_shapes.py`), in `hd_models`: flat colours only.
+- `hd_textured` (a weapon, by the mesh's hash like `hd_models`, at most 8 of 192 KB): a model with one picture on it, as
+  `tools/hd_textured_obj.py` writes it. The workshop makes one when a piece has a picture or came as an .obj with its .png:
+  `web/js/sheet.js` puts the pictures and the plain colours of the other faces on one sheet. `hd_models` then has the same
+  model with the pictures as coarse patches of colour, for a computer that can't draw the other. Such a model has no
+  team's colour: when a piece has one, there are only the patches.
 - `/api/workshop`, and by POST `/api/workshop_save`, `_delete`, `_model` (an .obj to an HD drawing, by
-  `tools/hd_arm_obj.py`), `_build` (the pieces' faces to one), `_map` (into a map's set) and `_file` (a `.tbweapons`).
+  `tools/hd_arm_obj.py`, or with its .png by `tools/hd_textured_obj.py`), `_build` (the pieces' faces to one, or with `png` to a textured one), `_map` (into a map's set) and `_file` (a `.tbweapons`).
 - `TB_EDITOR_WEAPONS=1` opens the workshop alone, with no map.
 - `TB_GAME_RUN`, set by the launcher, is how to start the game: JSON `{"args": [the game, its disc], "ini": its settings,
   "cwd": its folder}`. With it the workshop has "Try it in the game" (POST `/api/workshop_try`): the game starts with

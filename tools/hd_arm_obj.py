@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hd_arms
 
 MAX_BYTES = 192 * 1024  # runtime/weapon_set.cpp
+DRAWINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hd", "hd_arms.dat")
 
 
 def boxes(dat):
@@ -200,11 +201,28 @@ def read_obj(path, textured=None):
     return list(parts.items())
 
 
-def drawing(parts, mesh, box, axes=None, scale=1.0, ink=True):
-    """The drawing's record for hd_arms.dat, the model laid in `box`."""
-    pts = [v for _, tris in parts for t in tris for v in t]
-    if not pts:
-        raise ValueError("the model has no faces")
+def box_of(mesh, dat):
+    """The box of the port's own drawing for that mesh, from the file of drawings."""
+    with open(dat, "rb") as f:
+        box = boxes(f.read()).get(mesh)
+    if not box:
+        raise ValueError("no drawing for mesh %08X in %s" % (mesh, dat))
+    return box
+
+
+def axes_of(text):
+    """What --axes says: for each of the mesh's axes the model's (0, 1, 2) and 1, or -1 when it is turned round. None: nothing."""
+    if not text:
+        return None
+    names = [a.strip() for a in text.split(",")]
+    if sorted(a.lstrip("-+") for a in names) != ["x", "y", "z"]:
+        raise ValueError("--axes names each of x, y and z once")
+    return [("xyz".index(a.lstrip("-+")), -1 if a.startswith("-") else 1) for a in names]
+
+
+def laying(pts, box, axes=None, scale=1.0):
+    """How a model of these points is laid in `box`: what a point becomes, what a direction becomes, and whether that is a
+    mirror image, whose faces go the other way round."""
     lo, hi = [min(p[k] for p in pts) for k in range(3)], [max(p[k] for p in pts) for k in range(3)]
     if axes is None:  # the longest on the longest
         mine, its = sorted(range(3), key=lambda k: hi[k] - lo[k]), sorted(range(3), key=lambda k: box[1][k] - box[0][k])
@@ -213,8 +231,17 @@ def drawing(parts, mesh, box, axes=None, scale=1.0, ink=True):
             axes[b] = (a, 1)
     k = scale * min((box[1][b] - box[0][b]) / max(hi[a] - lo[a], 1e-9) for b, (a, _) in enumerate(axes))
     lay = lambda v: [(v[a] - (lo[a] + hi[a]) / 2) * s * k + (box[0][b] + box[1][b]) / 2 for b, (a, s) in enumerate(axes)]
+    turn = lambda v: [v[a] * s for a, s in axes]
     odd = [a for a, _ in axes] not in ([0, 1, 2], [1, 2, 0], [2, 0, 1])
-    flip = (axes[0][1] * axes[1][1] * axes[2][1] < 0) != odd  # a mirror image: its faces the other way round
+    return lay, turn, (axes[0][1] * axes[1][1] * axes[2][1] < 0) != odd
+
+
+def drawing(parts, mesh, box, axes=None, scale=1.0, ink=True):
+    """The drawing's record for hd_arms.dat, the model laid in `box`."""
+    pts = [v for _, tris in parts for t in tris for v in t]
+    if not pts:
+        raise ValueError("the model has no faces")
+    lay, _, flip = laying(pts, box, axes, scale)
     place = {"hash": "%08X" % mesh, "at": 0, "tag": "00000000", "R": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "o": [0, 0, 0], "S": [1 / hd_arms.UNIT] * 3}
     made = []
     for color, tris in parts:
@@ -235,7 +262,7 @@ def drawing(parts, mesh, box, axes=None, scale=1.0, ink=True):
 
 
 def main(argv):
-    args, opts = [], {"--dat": os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hd", "hd_arms.dat"), "--axes": None, "--scale": "1", "--texture": None, "--colors": "48"}
+    args, opts = [], {"--dat": DRAWINGS, "--axes": None, "--scale": "1", "--texture": None, "--colors": "48"}
     ink, i = True, 1
     while i < len(argv):
         if argv[i] == "--no-ink":
@@ -250,16 +277,8 @@ def main(argv):
         print(__doc__)
         return 2
     mesh = int(args[1], 16)
-    with open(opts["--dat"], "rb") as f:
-        box = boxes(f.read()).get(mesh)
-    if not box:
-        raise ValueError("no drawing for mesh %08X in %s" % (mesh, opts["--dat"]))
-    axes = None
-    if opts["--axes"]:
-        names = [a.strip() for a in opts["--axes"].split(",")]
-        axes = [("xyz".index(a.lstrip("-+")), -1 if a.startswith("-") else 1) for a in names]
-        if sorted(a for a, _ in axes) != [0, 1, 2]:
-            raise ValueError("--axes names each of x, y and z once")
+    box = box_of(mesh, opts["--dat"])
+    axes = axes_of(opts["--axes"])
     if opts["--texture"]:
         most = int(opts["--colors"])
         if not 1 <= most <= 200:

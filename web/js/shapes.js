@@ -139,24 +139,31 @@ function cut(v, k, at, keep) {      // a face's part on one side of a line of th
   }
   return r;
 }
-// the picture on faces, as flat pieces of its colours just over them, `fine` pieces to the picture's width
-function painted(faces, pic, on, fine) {
-  const out = [], whole = !fine, n = Math.max(2, Math.round(fine || 24)), m = Math.max(1, Math.round(n * pic.h / pic.w));
+// how a picture lies on faces: face -> null: it is not on that one, or a place of the face -> [across, down] of the picture, 0 to 1
+function lying(faces, pic, on) {
   let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (const f of faces) for (const p of f.v) { lo = lo.map((x, i) => Math.min(x, p[i])); hi = hi.map((x, i) => Math.max(x, p[i])); }
   const size = hi.map((x, i) => x - lo[i]), mid = hi.map((x, i) => (x + lo[i]) / 2);
   const wide = (on.size || 1) * (on.all ? Math.max(...size) / 2 : Math.min(size[0], size[1] * pic.w / pic.h)), high = wide * pic.h / pic.w;
+  return f => {
+    if (f.team) return null;
+    const a = (f.flat || flat(f.v) || f.n[0]).map(Math.abs), side = on.all ? a.indexOf(Math.max(...a)) : 2;      // the way the picture lies on it: on its end, its top or its side
+    if (!on.all && a[2] < 0.12) return null;
+    const s = (f.flat && dot(f.flat, f.n[0]) < 0 ? -1 : 1) * Math.sign((f.flat || f.n[0])[side] || 1);
+    return p => { const q = p.map((x, i) => x - mid[i]), [x, y] = side === 2 ? [q[0] * s, q[1]] : side === 1 ? [q[0], q[2]] : [q[2] * -s, q[1]]; return [(x - (on.x || 0) * size[0]) / wide + 0.5, 0.5 - (y - (on.y || 0) * size[1]) / high]; };
+  };
+}
+// the picture on faces, as flat pieces of its colours just over them, `fine` pieces to the picture's width
+function painted(faces, pic, on, fine) {
+  const out = [], whole = !fine, n = Math.max(2, Math.round(fine || 24)), m = Math.max(1, Math.round(n * pic.h / pic.w)), way = lying(faces, pic, on);
   const color = (i, j) => {      // of a piece: its middle's in the picture
     if (on.all) { i = ((i % n) + n) % n; j = ((j % m) + m) % m; } else if (i < 0 || j < 0 || i >= n || j >= m) return 255;
     return pic.at[Math.min(pic.h - 1, Math.floor((j + 0.5) / m * pic.h)) * pic.w + Math.min(pic.w - 1, Math.floor((i + 0.5) / n * pic.w))];
   };
   for (const f of faces) {
-    if (f.team) continue;
-    const a = (f.flat || flat(f.v) || f.n[0]).map(Math.abs), side = on.all ? a.indexOf(Math.max(...a)) : 2;      // the way the picture lies on it: on its end, its top or its side
-    if (!on.all && a[2] < 0.12) continue;
-    const s = (f.flat && dot(f.flat, f.n[0]) < 0 ? -1 : 1) * Math.sign((f.flat || f.n[0])[side] || 1);
-    const uv = p => { const q = p.map((x, i) => x - mid[i]), [x, y] = side === 2 ? [q[0] * s, q[1]] : side === 1 ? [q[0], q[2]] : [q[2] * -s, q[1]]; return [((x - (on.x || 0) * size[0]) / wide + 0.5) * n, (0.5 - (y - (on.y || 0) * size[1]) / high) * m]; };
-    const v = f.v.map((p, i) => [p, f.n[i], uv(p)]), us = v.map(c => c[2][0]), vs = v.map(c => c[2][1]);
+    const lies = way(f);
+    if (!lies) continue;
+    const v = f.v.map((p, i) => { const [x, y] = lies(p); return [p, f.n[i], [x * n, y * m]]; }), us = v.map(c => c[2][0]), vs = v.map(c => c[2][1]);
     const up = f.n[0].map((_, k) => f.n.reduce((x, q) => x + q[k], 0)), lift = unit(f.flat && dot(f.flat, up) > 0 ? f.flat : f.flat ? f.flat.map(x => -x) : up).map(x => x * 0.05);
     let area = 0;
     for (let i = 1; i + 1 < v.length; i++) area += Math.abs((us[i] - us[0]) * (vs[i + 1] - vs[0]) - (us[i + 1] - us[0]) * (vs[i] - vs[0])) / 2;
@@ -186,14 +193,26 @@ function painted(faces, pic, on, fine) {
   return out;
 }
 
+// the picture itself on faces. Those it lies on get `on`, its id, `uv`, where each corner is in it (0 to 1; beyond, it is beside
+// it), and `once`: beside it there is the piece's colour, not the picture again
+function pictured(faces, pic, on) {
+  const way = lying(faces, pic, on);
+  return faces.map(f => {
+    const lies = way(f), uv = lies && f.v.map(lies), beside = k => uv.every(c => c[k] <= 0) || uv.every(c => c[k] >= 1);
+    return !uv || !on.all && (beside(0) || beside(1)) ? f : { ...f, uv, on: on.id, once: !on.all, holes: false };
+  });
+}
+
 // the pieces as faces of the weapon. models: piece -> {size, faces} of a drawing; pictures: id -> as reduced() gives it;
-// fine: how many pieces across a picture is cut in; 0: every face of the model in one colour of it
+// fine: how many pieces across a picture is cut in; 0: every face of the model in one colour of it; 'whole': the picture itself
 export function build(pieces, models, pictures = () => null, fine = 32) {
   const all = [];
   pieces.forEach((piece, which) => {
-    const { p, n } = out(piece), faces = own(piece, models), pic = piece.pic && pictures(piece.pic.id);
-    if (pic) faces.push(...painted(faces, pic, piece.pic, fine));
-    for (const f of faces) all.push({ v: f.v.map(p), n: f.n.map(x => n(x)), color: f.color, team: f.team || 0, low: f.low, ink: f.ink, piece: which });
+    const { p, n } = out(piece), pic = piece.pic && pictures(piece.pic.id);
+    let faces = own(piece, models);
+    if (pic && fine === 'whole') faces = pictured(faces, pic, piece.pic);
+    else if (pic) faces.push(...painted(faces, pic, piece.pic, fine));
+    for (const f of faces) all.push({ v: f.v.map(p), n: f.n.map(x => n(x)), color: f.color, team: f.team || 0, low: f.low, ink: f.ink, piece: which, ...(fine === 'whole' && f.uv && { uv: f.uv, on: f.on, once: !!f.once, holes: !!f.holes }) });
   });
   return all;
 }

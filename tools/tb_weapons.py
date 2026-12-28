@@ -45,7 +45,7 @@ SHOT_FIELDS = {
 }
 TOY_NUMBERS = {"weapon": (0, WEAPONS + NEW - 1), "icon": (36, 62)}
 TOY_NAMES = ("name_en", "name_it", "name_es")
-MAX_COLORS, MAX_MODELS, MAX_MODEL = 32, 8, 192 << 10     # of a weapon's own HD look: "hd_colors", "hd_models" (a drawing's bytes)
+MAX_COLORS, MAX_MODELS, MAX_MODEL = 32, 8, 192 << 10     # of a weapon's own HD look: "hd_colors", "hd_models" and "hd_textured" (a drawing's bytes)
 ICON_SIDE, MAX_ICON = 64, 16 << 10      # a toy's own picture, "icon_png": PNG, 64 x 64, RGBA of 8 bits; its bytes
 MAX_BYTES = 1 << 20          # a .tbweapons file
 MAX_JSON = 1 << 20             # its weapons.json: what the port sends to the players of an online battle
@@ -173,8 +173,22 @@ def _check_look(name, value, what):
             record = base64.b64decode(to, validate=True)
         except ValueError:
             record = b""
+        if name == "hd_textured":
+            if not _textured_ok(record):
+                raise ValueError(f"{what}: the model with a picture {key} can't be read, or is larger than {MAX_MODEL >> 10} KB")
+            continue
         if not 18 <= len(record) <= MAX_MODEL or struct.unpack_from("<I", record)[0] != int(key, 16):
             raise ValueError(f"{what}: the drawing {key} can't be read, or is larger than {MAX_MODEL >> 10} KB")
+
+
+def _textured_ok(d):
+    """hd_textured.cpp's record: its parts are as long as it says, and its picture is one the game reads"""
+    if not 48 <= len(d) <= MAX_MODEL or d[:6] != b"TBHT\1\0":
+        return False
+    points, corners, png = struct.unpack_from("<III", d, 12)
+    at = 48 + points * 14 + corners * (2 if points <= 65536 else 4)
+    return points > 0 and corners > 0 and corners % 3 == 0 and at + png == len(d) and png > 33 and d[at:at + 8] == b"\x89PNG\r\n\x1a\n" and \
+        max(struct.unpack_from(">II", d, at + 16)) <= 2048
 
 
 def icon_ok(text):
@@ -194,7 +208,7 @@ def _check_records(records, fields, count, what):
         if not isinstance(record, dict):
             raise ValueError(f"{what} {key} is not an object")
         for name, value in record.items():
-            if what == "weapons" and name in ("hd_colors", "hd_models"):
+            if what == "weapons" and name in ("hd_colors", "hd_models", "hd_textured"):
                 _check_look(name, value, f"{what} {key}")
                 continue
             if name not in fields:

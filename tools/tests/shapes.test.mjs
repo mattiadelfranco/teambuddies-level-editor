@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { KINDS, angles, build, fresh, pulled, reduced, rotation } from '../../web/js/shapes.js';
+import { rows } from '../../web/js/sheet.js';
 
 const none = () => null, near = (a, b, e = 1e-6) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) < e, `${a} ${b}`));
 const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
@@ -47,4 +48,22 @@ test('a drawing of the game is one more piece', () => {
   const m = { size: [10, 10, 10], faces: [{ v: [[-5, 5, -5], [5, 5, -5], [5, 5, 5]], n: Array(3).fill([0, 1, 0]), color: 'AAAAAA', team: 1, low: 90, ink: true }] };
   const [f] = build([{ ...fresh('model', [20, 10, 10]), colors: { AAAAAA: 'BBBBBB' } }], () => m);
   near(f.v[1], [10, 5, -5]); assert.equal(f.color, 'BBBBBB'); assert.equal(f.team, 1); near(f.n[0], [0, 1, 0]);
+});
+test('a picture itself goes on whole faces, with where each corner is in it', () => {
+  const pic = { w: 2, h: 1 }, on = more => build([{ ...fresh('cube', [40, 20, 10], '00FF00'), pic: { id: 'a', ...more } }], none, () => pic, 'whole');
+  const once = on({}), sides = once.filter(q => q.uv);
+  assert.equal(once.length, 6); assert.equal(sides.length, 2);      // nothing is cut; only its two sides have it
+  for (const q of sides) {
+    assert.deepEqual([q.on, q.once, q.uv.length], ['a', true, q.v.length]);
+    q.v.forEach((p, i) => near(q.uv[i], [0.5 + p[0] / 40 * q.n[0][2], 0.5 - p[1] / 20]));      // read the right way from both
+  }
+  assert.ok(on({ all: true }).every(q => q.uv && !q.once));
+  assert.equal(on({ x: 1.2 }).filter(q => q.uv).length, 0);      // moved off the piece
+});
+test('the cells of a sheet do not touch', () => {
+  const cells = [[100, 40], [4, 4], [60, 90], [4, 4], [33, 7]], { w, h, at } = rows(cells);
+  at.forEach(([x, y], i) => {
+    assert.ok(x >= 2 && y >= 2 && x + cells[i][0] + 2 <= w && y + cells[i][1] + 2 <= h);
+    at.forEach(([a, b], j) => { if (i < j) assert.ok(x + cells[i][0] + 4 <= a || a + cells[j][0] + 4 <= x || y + cells[i][1] + 4 <= b || b + cells[j][1] + 4 <= y); });
+  });
 });

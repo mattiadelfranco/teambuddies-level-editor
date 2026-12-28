@@ -1,6 +1,9 @@
 """tb_shapes.py - a model built in the Weapon workshop (web/js/shapes.js) as a drawing of the game's HD look: a record of
 hd_arms.dat, which a weapon set carries in "hd_models" (the port's docs/TBWEAPONS_FORMAT.md)."""
+import struct
+
 import hd_arms
+import hd_textured_obj
 from hd_arm_obj import MAX_BYTES
 
 MAX_FACES = 4000
@@ -42,6 +45,34 @@ def record(mesh, faces, tries=24):
             hull[q] = [x * min(1.9, 1 / max(sum(hd_arms.dot(a, w) for w in ways) / len(ways), 0.3)) for x in a]
         parts.append((key, [[(q, m, hull[near(q)] if key[4] & 1 else (0, 0, 0)) for q, m in zip(p, n)] for p, n, _ in all_]))
     _, out = hd_arms.packed("built", {"hash": "%08X" % mesh, "at": 0, "tag": "00000000"}, 0, parts, tries=tries)
+    if len(out) > MAX_BYTES:
+        raise ValueError("%d bytes: more than the %d a weapon takes." % (len(out), MAX_BYTES))
+    return out
+
+
+def textured(faces, png, low=hd_textured_obj.DIMMEST, line=True):
+    """The model with a picture on it, "hd_textured". faces: [[x, y, z, nx, ny, nz, u, v] * corners], as those of record(),
+    u and v from the picture's top left; png: the picture; low: how light a face turned away from the light is; line: around it"""
+    if not faces:
+        raise ValueError("The model has no faces.")
+    if not (type(low) is int and 0 <= low <= 255 and len(png) > 33 and png[:8] == b"\x89PNG\r\n\x1a\n" and png[24] == 8 and png[28] == 0
+            and all(0 < x <= 1024 for x in struct.unpack_from(">II", png, 16))):
+        raise ValueError("The picture can't be read.")
+    triangles = []
+    for v in faces:
+        if not (24 <= len(v) <= 8 * 64 and len(v) % 8 == 0 and all(abs(x) < 2000 / UNIT for i in range(0, len(v), 8) for x in v[i:i + 3])
+                and all(-1e-3 <= x <= 1.001 for i in range(0, len(v), 8) for x in v[i + 6:i + 8])):      # NaN too
+            raise ValueError("A piece is too far from the weapon, or too large.")
+        c = [((v[i] * UNIT, -v[i + 1] * UNIT, v[i + 2] * UNIT), (v[i + 6], 1 - v[i + 7]), tuple(hd_arms.norm([v[i + 3], -v[i + 4], v[i + 5]]))) for i in range(0, len(v), 8)]
+        for k in range(1, len(c) - 1):
+            t = (c[0], c[k], c[k + 1])
+            way = hd_textured_obj.facing(t)
+            if hd_arms.dot(way, way) > 1e-12:      # its corners go round the way its normals look
+                triangles.append(t if hd_arms.dot(way, [sum(n) for n in zip(*(q[2] for q in t))]) >= 0 else t[::-1])
+    if not triangles:
+        raise ValueError("The model has no faces.")
+    out = hd_textured_obj.record(triangles, hd_textured_obj.picture_only(png), line)
+    out = out[:8] + bytes([low]) + out[9:]
     if len(out) > MAX_BYTES:
         raise ValueError("%d bytes: more than the %d a weapon takes." % (len(out), MAX_BYTES))
     return out

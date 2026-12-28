@@ -3,6 +3,7 @@
 // brought in, so that its colours can change at once. Where each part goes is the disc's (tools/tb_hold.py).
 import { api, b64u8 } from './api.js';
 import { draw as drawModel, picture } from './hdmodels.js';
+import { image } from './sheet.js';
 
 const SMOOTH = 3, HULL = 6, INK = 5, OLD = 0, PICTURE = 1, SIZE = 36;      // models.cpp: Kind, Vert
 const BLACK = [14, 13, 13];
@@ -45,7 +46,20 @@ const known = () => (drawings = drawings || fetch('/js/hd_arms.dat').then(r => r
 }));
 const own = new Map();      // the player's, by their bytes
 function mine(b64) {
+  if (pictureOn(b64)) throw new Error('its colours are in its picture');
   if (!own.has(b64)) { const u = b64u8(b64); own.set(b64, drawing(new DataView(u.buffer, u.byteOffset, u.length), 0)); }
+  return own.get(b64);
+}
+// a model with a picture on it, as hd_textured.cpp reads it, {faces, image}: its corners' places in the picture are `uv`
+const pictureOn = b64 => b64.startsWith('VEJIV');      // "TBHT"
+function painted(b64) {
+  if (!own.has(b64)) own.set(b64, (async () => {
+    const u = b64u8(b64), v = new DataView(u.buffer, u.byteOffset, u.length), f = i => v.getFloat32(24 + i * 4, true), line = !!(v.getUint16(6, true) & 1), low = v.getUint8(8), repeats = v.getUint8(9), points = v.getUint32(12, true), corners = v.getUint32(16, true), wide = points > 65536 ? 4 : 2, first = 48 + points * 14, faces = [];
+    const im = await image(btoa(Array.from(u.subarray(first + corners * wide), x => String.fromCharCode(x)).join('')));
+    const point = i => { const o = 48 + (wide === 4 ? v.getUint32(first + i * 4, true) : v.getUint16(first + i * 2, true)) * 14, at = k => (f(k) + f(3 + k) * v.getUint16(o + k * 2, true) / 65535) / TILE, n = k => v.getInt8(o + 6 + k) / 127, t = k => v.getInt16(o + 10 + k * 2, true) / 32767 * repeats; return { p: [at(0), -at(1), at(2)], n: unit([n(0), -n(1), n(2)]), t: [t(0), t(1)] }; };
+    for (let i = 0; i < corners; i += 3) { const c = [0, 1, 2].map(k => point(i + k)), mid = k => (c[0].t[k] + c[1].t[k] + c[2].t[k]) / 3; faces.push({ v: c.map(q => q.p), n: c.map(q => q.n), uv: c.map(q => q.t), on: im.id, holes: true, color: im.at(mid(0), mid(1)), team: 0, low, ink: line, piece: 0 }); }
+    return { faces, image: im, low };
+  })());
   return own.get(b64);
 }
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -68,13 +82,14 @@ function meshOf(a, colors, team, hot) {
   }
   return packedMesh(solid, hull);
 }
-function packedMesh(solid, hull) {
+function packedMesh(solid, hull, pic = null) {
   const all = [...solid, ...hull], b = new ArrayBuffer(all.length * SIZE), v = new DataView(b);
-  all.forEach(([p, n, c, low], i) => {
+  all.forEach(([p, n, c, low, uv], i) => {
     for (let k = 0; k < 3; k++) { v.setFloat32(i * SIZE + k * 4, p[k], true); v.setFloat32(i * SIZE + 12 + k * 4, n[k], true); v.setUint8(i * SIZE + 32 + k, c[k]); }
+    if (uv) for (let k = 0; k < 2; k++) v.setFloat32(i * SIZE + 24 + k * 4, uv[k], true);
     v.setUint8(i * SIZE + 35, low);
   });
-  return { verts: b, parts: [{ kind: SMOOTH, pic: null, first: 0, n: solid.length }, { kind: HULL, pic: null, first: solid.length, n: hull.length }] };
+  return { verts: b, parts: [{ kind: pic ? PICTURE : SMOOTH, pic, first: 0, n: solid.length }, { kind: HULL, pic: null, first: solid.length, n: hull.length }] };
 }
 
 // ---- what is on the disc of a weapon's folder and of the Buddy, asked for once ----
@@ -138,10 +153,11 @@ class Scene {
   }
   tex(id) {
     if (this.texs.has(id)) return this.texs.get(id);
-    const gl = this.gl, q = picture(id), t = gl.createTexture();
+    const gl = this.gl, own = typeof id === 'object', q = own ? {} : picture(id), t = gl.createTexture();
     this.texs.set(id, t);
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, q.w, q.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(q.data));
+    if (own) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, id);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, q.w, q.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(q.data));
     for (const [k, w] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MAG_FILTER, q.old ? gl.NEAREST : gl.LINEAR], [gl.TEXTURE_MIN_FILTER, q.old ? gl.NEAREST : gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, w);
     return t;
   }
@@ -157,6 +173,8 @@ class Scene {
     }
     const now = new Set(things.map(t => t.b));
     for (const b of had.values()) if (!now.has(b)) gl.deleteBuffer(b);
+    const pics = new Set(things.flatMap(t => t.mesh.parts.map(q => q.pic)));
+    for (const [id, t] of this.texs) if (typeof id === 'object' && !pics.has(id)) { gl.deleteTexture(t); this.texs.delete(id); }      // the player's: a new one at every change
     this.things = things;
   }
   // the box of what is shown, turned by yaw: [lowest, highest]
@@ -204,8 +222,8 @@ class Scene {
 
 // ---- models built in the workshop (shapes.js) ----
 const YELLOW = [236, 196, 74];
-// faces of build(), in the page's own axes, as triangles; picked: the piece with a yellow line around it
-function builtMesh(faces, team, picked) {
+// faces of build(), in the page's own axes, as triangles; picked: the piece with a yellow line around it; on: {cv, low} of the sheet their uv is of
+function builtMesh(faces, team, picked, on = null) {
   const solid = [], hull = [], key = (p, k) => k + '/' + p.map(x => Math.round(x * 4000)).join(), ways = new Map();
   for (const f of faces) {
     const t = f.t = [];
@@ -220,10 +238,10 @@ function builtMesh(faces, team, picked) {
   }
   const outs = new Map([...ways].map(([k, m]) => { const all = [...m.values()], a = unit([0, 1, 2].map(i => all.reduce((x, n) => x + n[i], 0))), c = all.reduce((x, n) => x + dot(a, n), 0) / all.length; return [k, a.map(x => x * Math.min(1.9, 1 / Math.max(c, 0.3)))]; }));
   for (const f of faces) {
-    const c = f.team ? team[f.team - 1] : rgb(f.color), line = f.piece === picked ? YELLOW : BLACK;
-    for (const t of f.t) for (const i of t) { solid.push([f.v[i], f.n[i], c, f.low]); if (f.ink) hull.push([f.v[i], outs.get(key(f.v[i], f.piece)), line, 255]); }
+    const c = on ? [255, 255, 255] : f.team ? team[f.team - 1] : rgb(f.color), line = f.piece === picked ? YELLOW : BLACK;
+    for (const t of f.t) for (const i of t) { solid.push([f.v[i], f.n[i], c, on ? on.low : f.low, on && f.uv[i]]); if (f.ink) hull.push([f.v[i], outs.get(key(f.v[i], f.piece)), line, 255]); }
   }
-  return packedMesh(solid, hull);
+  return packedMesh(solid, hull, on && on.cv);
 }
 // where a part's pieces are measured: forward, up and right of a Buddy who holds it, from the middle of the game's own drawing,
 // in hundredths of a tile. to: [forward, up, right] -> the page's; from: back; way: the same for a direction
@@ -243,22 +261,25 @@ export async function partsOf(src) {
 }
 // a drawing as a piece of shapes.js, in the measure of `frame`: the game's of that hash, or one the player brought in
 export async function pieceOf(hash, data, frame) {
-  const a = data ? mine(data) : (await known()).get(hash), faces = a.faces.map(f => { const l = a.looks[f.look], c = f.c.map(a.corner); return { v: c.map(q => frame.from(q.p)), n: c.map(q => frame.back(unit(q.n))), color: hex(...l.rgb), team: l.team, low: l.low, ink: !!l.ink }; });
+  const a = data && pictureOn(data) ? await painted(data) : data ? mine(data) : (await known()).get(hash), faces = a.image ? a.faces.map(f => ({ ...f, v: f.v.map(frame.from), n: f.n.map(n => frame.back(n)) })) : a.faces.map(f => { const l = a.looks[f.look], c = f.c.map(a.corner); return { v: c.map(q => frame.from(q.p)), n: c.map(q => frame.back(unit(q.n))), color: hex(...l.rgb), team: l.team, low: l.low, ink: !!l.ink }; });
   const [lo, hi] = boxOf(faces.flatMap(f => f.v)), at = lo.map((x, i) => (x + hi[i]) / 2), size = lo.map((x, i) => Math.max(0.01, hi[i] - x));
   for (const f of faces) f.v = f.v.map(p => sub(p, at));
   return { at, size, faces };
 }
 // a part's faces in the page's axes, and as the numbers tb_shapes.py makes a drawing of
 export const inPage = (faces, frame) => faces.map(f => ({ ...f, v: f.v.map(frame.to), n: f.n.map(n => unit(frame.way(n))) }));
+export const onSheet = faces => faces.map(f => f.v.flatMap((p, i) => [...p.map(x => +x.toFixed(6)), ...f.n[i].map(x => +x.toFixed(3)), ...f.uv[i].map(x => +x.toFixed(5))]));
 export const asNumbers = faces => faces.map(f => [f.color, f.team, f.low, f.ink ? 1 : 0, f.v.flatMap((p, i) => [...p.map(x => +x.toFixed(6)), ...f.n[i].map(x => +x.toFixed(3))])]);
 
-// a weapon's parts as meshes. look: {folder, row, colors, models}, or {shot: folder, ...}; built: {hash: faces of inPage()}, with `picked`
+// a weapon's parts as meshes. look: {folder, row, colors, models, textured}, or {shot: folder, ...}; built: {hash: {faces of inPage(), on: their sheet or null}}, with `picked`
 const meshes = new Map();
 async function weaponThings(look, team, hot) {
   const [w, all] = await Promise.all([things(look), known()]), out = [];
   for (const p of w.parts) {
     if (!p.hash) continue;
-    if (look.built && look.built[p.hash]) { out.push({ mesh: builtMesh(look.built[p.hash], team.two, look.picked), place: p.place, bone: p.name, weapon: true, faces: look.built[p.hash], hash: p.hash }); continue; }
+    const built = look.built && look.built[p.hash], pictured = !built && look.textured && look.textured[p.hash];
+    if (built) { out.push({ mesh: builtMesh(built.faces, team.two, look.picked, built.on), place: p.place, bone: p.name, weapon: true, faces: built.faces, hash: p.hash }); continue; }
+    if (pictured) { const a = await painted(pictured); out.push({ mesh: builtMesh(a.faces, team.two, -1, { cv: a.image.cv, low: a.low }), place: p.place, bone: p.name, weapon: true }); continue; }
     const theirs = look.models && look.models[p.hash], a = theirs ? mine(theirs) : all.get(p.hash);
     const key = a ? null : `${look.shot ?? look.folder}/${look.row}/${p.name}`;
     if (key && !meshes.has(key)) meshes.set(key, drawModel(`weapon/${look.folder}/${look.row}`, w.tims, p.model, 0));      // no HD drawing: the game's own model

@@ -37,7 +37,7 @@ const folder = (w = cur.now) => w.weapon.model_folder ?? game.weapons[w.base].mo
 const lookOf = w => ({ folder: folder(w), row: w.base, ...(w.looks[folder(w)] || {}) });
 const fires = (w = cur.now) => w.fires ?? game.weapons[w.base].shot;
 const flying = (w = cur.now) => game.shots[w.shot.model_like ?? fires(w)].flies;      // the folder of the model its shot flies with; null: none
-const shotLook = (w = cur.now) => { const f = flying(w); return f === null ? null : { shot: f, models: (w.looks['s' + f] || {}).models, colors: (w.looks[folder(w)] || {}).colors }; };
+const shotLook = (w = cur.now) => { const f = flying(w); return f === null ? null : { shot: f, models: (w.looks['s' + f] || {}).models, textured: (w.looks['s' + f] || {}).textured, colors: (w.looks[folder(w)] || {}).colors }; };
 const value = (part, f) => cur.now[part][f] ?? own(part, f);
 const own = (part, f) => (part === 'weapon' ? base() : game.shots[fires()])[f];
 let step = '';
@@ -285,7 +285,7 @@ function buildIt(key, title, first = null, hash = null) {
 function pieceColors(b, p) {      // the colours of a drawing that is a piece
   const at = el('div', 'ws-colors');
   const src = p.of ? sourceKey(p.of.key) : sourceKey(b.host.key), mesh = p.of ? p.of.hash : b.hash;
-  colorsOf({ ...src, only: mesh }, p.data ? { [mesh]: b.look.data[p.data] } : {}).then(all => { if (all) at.append(...colorRows(all, c => (b.piece && b.piece.colors || {})[c] || c, (c, to, what) => b.set(q => { q.colors = { ...q.colors }; if (to === c) delete q.colors[c]; else q.colors[c] = to; }, what), null)); }).catch(() => {});
+  colorsOf({ ...src, only: mesh }, p.data ? { [mesh]: b.look.data[p.data] } : {}).then(all => { if (all) at.append(...colorRows(all, c => (b.piece && b.piece.colors || {})[c] || c, (c, to, what) => b.set(q => { q.colors = { ...q.colors }; if (to === c) delete q.colors[c]; else q.colors[c] = to; }, what), null)); }).catch(() => at.append(el('p', 'hint', 'Its colours are those of the picture that came with it.')));
   return at;
 }
 const sourceKey = k => (k[0] === 's' ? { shot: +k.slice(1) } : { folder: +k });
@@ -342,7 +342,8 @@ function files(mesh) {      // {mesh, name, obj, mtl, png} of the files the play
       if (!by.obj) return no('Choose the .obj file of the model. Its .mtl (colours) and its .png (texture) can come with it.');
       if (Object.values(by).some(x => x.size > 8 << 20)) return no('A file is larger than 8 MB. A weapon needs a much simpler model.');
       const src = { mesh, name: by.obj.name, axes: null, scale: 1, ink: true };
-      for (const k of ['obj', 'mtl', 'png']) src[k] = by[k] ? await bytes(by[k]) : '';
+      for (const k of ['obj', 'mtl']) src[k] = by[k] ? await bytes(by[k]) : '';
+      try { src.png = by.png ? (await pictureFile(by.png, 512)).png : ''; } catch (e) { return no(e.message); }
       done(src);
     };
     pick.click();

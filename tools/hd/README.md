@@ -11,7 +11,7 @@ They hold nothing from the game's disc: the pictures and the shapes are made in 
 run on Windows, macOS and Linux.
 
 - Built from team-buddies-online, `main`, commit `24d0071`. The game's files are taken unchanged.
-  `hd_arms.dat`, with `tools/hd_arms.py` and `tools/hd_arm_obj.py` that read and write such drawings, is from commit `03524fe`.
+  `hd_arms.dat`, with `tools/hd_arms.py` and `tools/hd_arm_obj.py` that read and write such drawings, is from commit `17acb4f`, and `tools/hd_textured_obj.py` with them.
   In `hdmodels.wasm` the buddies are newer, from commit `5ed9bb1`: its `runtime/hd_buddy_shapes.inc`, and `rest_of()` of its
   `runtime/hd_buddy.cpp`. The rest of that commit's `runtime/` needs more than `shim/` has.
 - To build them again: `sh tools/hd/build.sh <the game's repository>`, then change the commit above.
