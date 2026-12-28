@@ -17,9 +17,9 @@ import hd_model_files
 import hd_textured_obj
 
 SQUARE = 512                # the game's units along a square of the ground
-MAX_BYTES = 8 << 20         # runtime/tbmap.h: MAX_HD_BYTES
+MAX_BYTES = 8 << 20         # shared/tbmap.h: MAX_HD_BYTES
 MOST_TRIANGLES = 100000
-MOST_SIDE = 2048            # pixels of its picture, runtime/hd_textured.cpp
+MOST_SIDE = 2048            # pixels of its picture, game/hd/models/hd_textured.cpp
 
 
 def on_the_ground(triangles, height=None, scale=None):

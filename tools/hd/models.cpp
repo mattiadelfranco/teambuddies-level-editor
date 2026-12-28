@@ -2,8 +2,8 @@
 // build.sh from the game's own hd_model.cpp, hd_sheets.h, hd_arms.cpp and hd_tone.cpp, taken as they are. The game redraws a model's faces
 // one by one as it sends them to its renderer (gpu.cpp, draw_polygon); here a whole model is made once, for WebGL.
 // Nothing of a level is in here: the page hands it the models and pictures from the player's own disc.
-#include "hd_arms.cpp"
-#include "hd_buddy.h"
+#include "game/hd/models/hd_arms.cpp"
+#include "game/hd/buddies/hd_buddy.h"
 #include <cstdarg>
 #include <functional>
 #include <map>

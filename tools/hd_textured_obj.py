@@ -22,7 +22,7 @@ import hd_arm_obj
 import hd_arms
 import hd_model_files
 
-# runtime/hd_textured.cpp reads what is written here
+# game/hd/models/hd_textured.cpp reads what is written here
 MAGIC, VERSION, OUTLINE = b"TBHT", 1, 1
 HEADER = "<4sHHBBHIII3f3f"
 POINT = "<3H3bB2h"
