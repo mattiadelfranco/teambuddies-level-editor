@@ -127,7 +127,7 @@ function help() {
     [k('T') + ' ' + k('C'), 'A team, a crate zone where the pointer is'], [k('H') + ' ' + k('P') + ' ' + k('V'), 'Shape the ground, paint it, put the tool down'], [k('R'), 'Turn the copy to paste, or the tile to paint with']])}
     ${room().more ? `<h3>How much a battle holds</h3><p class="hint">Whoever starts a battle chooses “Battle limits” in the launcher. A map can count on Extended, but on Original it is played with less.</p>
     <table class="limits"><tr><th></th><td><b>Original</b></td><td><b>Extended</b></td></tr>${TABLE.map(([what, less, more]) => `<tr><th>${what}</th><td>${less}</td><td>${more}</td></tr>`).join('')}</table>
-    <p class="hint">With either one, a map of your own has room for ${room().kinds} kinds of vehicle and turret and ${room().weapons} weapons, those that crates build included, up to 6 teams, and 4 to 6 buddies in each.</p>` : ''}
+    <p class="hint">With either one, a map of your own has room for ${room().kinds} kinds of vehicle and turret and ${room().weapons} weapons, those that crates build included, up to 8 teams (6 in Capture), and 4 to 6 buddies in each.</p>` : ''}
     <footer><button type="button" class="pill" data-again>Show “Your first map” again</button></footer>`;
   document.body.append(d);
   d.querySelector('.round').onclick = () => d.close();

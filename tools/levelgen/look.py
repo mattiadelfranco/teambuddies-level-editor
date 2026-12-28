@@ -45,7 +45,7 @@ def heights(height, surface, pads, zones, scale):
         z2, x2 = (np.max(zone, 0) + 1) * scale / 2
         pen.rectangle([x, z, x2, z2], outline=(255, 0, 255), width=2)
     for i, (x, z) in enumerate(pads):
-        pen.rectangle([(x - 1) * scale, (z - 1) * scale, (x + 1) * scale, (z + 1) * scale], fill=TEAMS[i % 4], outline=(255, 255, 255))
+        pen.rectangle([(x - 1) * scale, (z - 1) * scale, (x + 1) * scale, (z + 1) * scale], fill=TEAMS[i % len(TEAMS)], outline=(255, 255, 255))
     return im
 
 
@@ -68,7 +68,7 @@ def of_level(level, scale=9):
     im = Image.fromarray(draw(level.tiles, level.cluts, level.px, level.height, 16)).resize((64 * scale,) * 2, Image.LANCZOS)
     pen = ImageDraw.Draw(im)
     for i, (x, z) in enumerate(level.pads):
-        pen.rectangle([(x - 1) * scale, (z - 1) * scale, (x + 1) * scale, (z + 1) * scale], fill=TEAMS[i % 4], outline=(255, 255, 255))
+        pen.rectangle([(x - 1) * scale, (z - 1) * scale, (x + 1) * scale, (z + 1) * scale], fill=TEAMS[i % len(TEAMS)], outline=(255, 255, 255))
     for p in level.props:
         pen.ellipse([p.x * scale - 2, p.z * scale - 2, p.x * scale + 2, p.z * scale + 2], fill=(0, 255, 255), outline=(0, 0, 0))
     return both(ruled(im, scale), ruled(heights(level.height, level.surface, level.pads, level.zones, 5), 5))

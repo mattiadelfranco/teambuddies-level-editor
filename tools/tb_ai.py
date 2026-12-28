@@ -41,13 +41,13 @@ empty stretches, is something cut off, is it like the game's maps beside it?
 4. change_level until you would be proud of it: usually 2 to 4 rounds. Fix every problem listed. Look closer when unsure.
 5. save_level, then tell the player in a few plain sentences what the map is and how it plays. No jargon, no JSON.
 
-What a battle is: 2 or 4 teams of small soldiers. Crates fall in crate zones; a team carries them to its base (the pad), \
+What a battle is: 2 or 4 teams of small soldiers, up to 8 when the player asks for more. Crates fall in crate zones; a team carries them to its base (the pad), \
 stacks them and gets weapons, buddies, vehicles. The better armed team wins, so crate zones are what teams fight over.
 
 The game's own habits, measured on its 45 maps
 - 64 x 64 tiles. Places are [x, z]: x to the east, z to the south, the middle is [32, 32]. A buddy is about half a tile.
 - Fair: the map is the same after a half turn (symmetry 2) or a quarter turn (4). You write one half or quarter; the \
-copies are made. With symmetry 2, two bases make four teams.
+copies are made. With symmetry 2, two bases make four teams, three make six, four make eight.
 - Bases are level, near corners or sides, 20 to 46 tiles apart on foot; behind each its house and flag (put there for you).
 - One contested crate zone in or near the middle and one or two nearer each team.
 - Ways are at least 4 tiles wide, and there are two or three into any important place. Hills nobody can climb are thin \
@@ -61,7 +61,8 @@ one or two of them, and place all of them with a reason.
 """
 
 PLAN = """The plan, JSON:
-name; about (your idea, a sentence); world; goal deathmatch | domination | capture | bombball; teams 2 or 4; symmetry 2 | \
+name; about (your idea, a sentence); world; goal deathmatch | domination | capture | bombball; teams 2 to 8 in deathmatch and domination, 2 to 4 in capture and bombball (2 or 4 unless the player asks for another \
+number; more than 4 need bases along the sides too, 14 tiles or more apart on foot, and crates for each); symmetry 2 | \
 4 | 1; bases [[x, z]] (those you write times symmetry = teams; at least 8 from the sides); crates [[x, z]] (crate zones; \
 the one in the middle of the map is the contested one with blue crates; none in bombball); points [[x, z]] (domination's flags).
 rim {"depth": 1-12, "steps": 0 | 1, "gaps": [[x, z, radius]]} closes the border with hills; leave it out for none.
@@ -615,6 +616,9 @@ class Desk:
 def at_random(world="", goal="deathmatch", teams=4):
     """a map without any AI: the generator's own layouts, for who has no AI at hand, with the special things ticked; its code"""
     _, _, make, _, _ = _levelgen()
+    from levelgen.objectives import MOST_TEAMS
+    if goal not in MOST_TEAMS or teams not in (2, 4, 6, 8) or teams > MOST_TEAMS[goal]:
+        raise Problem("A random map is for 2, 4, 6 or 8 teams, in Capture and Bomb Ball for 2 or 4.")
     seed = secrets.randbelow(1 << 20)
     with LOCK:
         special = [k for k, on in wanted().items() if on]

@@ -873,8 +873,11 @@ How many teams a level has is the number of its pads (PLD s0), in order: team n 
 
 - **Teams in play** = the least of the players and computer teams chosen, the map's slots in DAT 956 and its pads (ENG
   `8007075C`), at most 4. DAT 956 gives the first units; the map has 4 slots, but maps 0, 34, 37 and 45 have 2. It is not
-  part of a `.tbmap`: the PC port gives every team of a custom map first units, and plays up to 6 teams, on one PC and
-  online (its `runtime/six.cpp`, from protocol 32; an older one plays the first 4, or 2 on a map made from those four).
+  part of a `.tbmap`: the PC port gives every team of a custom map first units, and plays up to 8 teams, on one PC and
+  online (its `runtime/six.cpp`: 5 and 6 from protocol 32, an older one plays the first 4, or 2 on a map made from those
+  four; 7 and 8 from protocol 75, an older one refuses the map). The game keeps 8 teams, the groups of animals and guards
+  a map places (PLD s6) included: beside 7 teams there is room for one group, beside 8 for none, and the others stay
+  out. Capture needs two of those places for its animals, so it has 6 teams at most.
 - **Most players** of a battle: its record in DAT 3, or `battles[].players` in a `.tbmap`. The export writes the number
   of pads there, and the port never plays more teams than the map has pads.
 - **House and flag pole**: each pad in its turn takes the nearest one no other has taken (GAME `800E3214`), however far.
@@ -886,7 +889,7 @@ How many teams a level has is the number of its pads (PLD s0), in order: team n 
   Allies can't hurt each other. The disc's Death Match scripts end when *one* team has anybody left, which two allies
   never reach: with sides, each side gets an ending (type 5) of its own, true when none of the other teams is left. Of
   its teams, those with somebody left win. A sensor lists at most 4 teams: against more, the ending has two conditions, a
-  sensor each. Everyone on their own with 5 or 6 teams, the port itself waits for the last one. Points (type 14) stay per
+  sensor each. Everyone on their own with 5 teams or more, the port itself waits for the last one. Points (type 14) stay per
   team.
 - **Goals** of Capture and Bomb Ball (sensor mode 6) name their team by number: they are renumbered when teams change
   places on the list.

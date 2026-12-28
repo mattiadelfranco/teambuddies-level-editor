@@ -163,6 +163,7 @@ label.link:focus-within { outline: 2px solid var(--y); }
 .tm-side { border: 1px solid; background: none; border-radius: 99px; padding: 1px 9px; font-weight: 700; font-size: 12px; }
 .tm-side.s0 { color: #e6a5ff; } .tm-side.s1 { color: #7fe3e0; } .tm-side.s2 { color: #ffc48a; }
 .tm-side.s3 { color: #b8e986; } .tm-side.s4 { color: #ff9ec1; } .tm-side.s5 { color: #a9bbff; }
+.tm-side.s6 { color: #d9b38c; } .tm-side.s7 { color: #f3f08a; }
 .tm-drop { display: flex; align-items: center; gap: 8px; border: 1px dashed var(--edge); border-radius: 9px; padding: 7px 9px; margin: 6px 0; }
 .tm-drop .chip { cursor: grab; }
 .tm-info { margin: 10px 0; padding: 7px 10px; font-size: 12.5px; color: var(--dim); border-left: 3px solid var(--edge); background: var(--deep); border-radius: 4px; }

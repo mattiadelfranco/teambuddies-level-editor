@@ -17,6 +17,7 @@ from . import size as SZ
 
 GOALS = ("deathmatch", "domination", "capture", "bombball")
 KIND = {name: k for k, name in tb_mission.BATTLES.items()}
+MOST_TEAMS = {"deathmatch": 8, "domination": 8, "capture": 4, "bombball": 4}      # on a made map: the last two need a place and rules of their own for every team
 PENS = {}                       # level: its pens' zones, read once
 CLOCK = 5000                    # ms a point is held for each point of the score, as on the game's maps
 
@@ -168,7 +169,7 @@ def animals(kit, pens_):
 # ----------------------------------------------------------------- scripts ---
 def _sensor(n, mode, scope, teams=(), zone=None, owner=-1):
     return {"t": 3, "id": n, "mode": mode, "scope": scope, "enabled": -1, "strength": 0, "owner": owner, "units": [],
-            "teams": [list(t) for t in teams], "props": [], "items": [], "zones": [zone] if zone else []}
+            "teams": None if teams is None else [list(t) for t in teams], "props": [], "items": [], "zones": [zone] if zone else []}
 
 
 def _rule(mode, points, conds, rearm, objs=(), units=()):
@@ -185,7 +186,7 @@ def domination(points, teams):
     """a point taken shows its team's colour and gives it 1 every 5 seconds"""
     n = len(points)
     at = [[int(2 * x), int(2 * SZ.N - 2 * z)] for x, z in points]
-    playing = [[t, 0] for t in range(min(teams, 4))]
+    playing = [[t, 0] for t in range(teams)] if teams <= 4 else None      # a sensor lists 4 at most; None: any team
     return [{"t": 11, "team": 9, "health": -1, "x": x, "z": z} for x, z in at] \
         + [_sensor(i, 4, 1, playing, zone_at(*p, 2)) for i, p in enumerate(points)] \
         + [_sensor(n + i, 5, 0) for i in range(n)] \
@@ -225,6 +226,7 @@ def script(kit, canvas, goal):
     else:
         recs = bombball(canvas.pads)
     last = next(r for r in old if r["t"] == 14)
-    m["records"] = recs + [dict(last, teams=list(range(min(len(canvas.pads), 4))), conds=[])]
+    n = len(canvas.pads)
+    m["records"] = recs + [dict(last, teams=list(range(n)) if n <= 4 else None, conds=[])]      # None: every team
     m["start"] = []
     return tb_mission.serialize(tb_mission.from_model(m, ms))

@@ -6,14 +6,14 @@
 // store.ed.teams (from /api/teams): room (the most teams on this map), wrong (what the
 // map said when it was read, if more teams than it has pads; else 0), starts ('fixed'
 // or 'shuffled'), buddies (the most a team can have, 4 to 6), allies ('none', 'sides' or 'custom': made by hand in the script), battles (their names), and
-// alliesTouched.
+// alliesTouched; inCapture (the most teams a Capture battle has, 0 when the map has none).
 import { store, tos16, CORNER } from './store.js';
 import * as It from './items.js';
 import { map } from './size.js';
 
 export const WAS = 4, SIDE = 5;
-export const COLORS = ['#4c9bff', '#ff5a5f', '#37c978', '#f2b33d', '#b98cff', '#ff8fc7'];      // the pads' own, in the game's order; 5 and 6 are the port's
-export const SIDE_NAMES = ['A', 'B', 'C', 'D', 'E', 'F'];
+export const COLORS = ['#4c9bff', '#ff5a5f', '#37c978', '#f2b33d', '#b98cff', '#ff8fc7', '#b07a4e', '#4fd3e0'];      // the pads' own, in the game's order; 5 to 8 are the port's
+export const SIDE_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const FAR = 24 * 8;      // the farthest a base has its nearest crate zone in the game's own maps: 23 tiles
 
 export const count = () => Math.min(store.ed.s0.length, store.ed.teams.room);
@@ -25,7 +25,7 @@ export function start(ed, t) {
   const sides = Array.isArray(t.sides) ? t.sides : null;
   if (sides) ed.s0.forEach((p, i) => { p[SIDE] = sides[i] === undefined ? i % 2 : sides[i]; });
   const n = Math.min(ed.s0.length, t.room);
-  ed.teams = { room: t.room, wrong: t.set !== null && t.set > n ? t.set : 0, starts: t.starts, buddies: t.buddies, battles: t.battles,
+  ed.teams = { room: t.room, wrong: t.set !== null && t.set > n ? t.set : 0, starts: t.starts, buddies: t.buddies, battles: t.battles, inCapture: t.inCapture,
     allies: sides ? 'sides' : t.sides === 'custom' ? 'custom' : 'none', alliesTouched: false };
 }
 

@@ -591,15 +591,16 @@ def api_teams(entry):
     n = int(entry) - 512
     man = tb_tbmap.saved_manifest(entry)
     pads = _bases(entry)
-    room = tb_teams.MAX_TEAMS if PORT_MAPS else tb_teams.GAME_TEAMS
-    counts = [b.get("players", 4) for b in tb_teams.battles(man, n)] if PORT_MAPS else [_mission_teams(n)]
     played = [b for b in mission_battles(entry) if b["mode"] in tb_mission.BATTLES]
+    room = max((tb_teams.most_teams(b["name"]) for b in played), default=tb_teams.MAX_TEAMS) if PORT_MAPS else tb_teams.GAME_TEAMS
+    counts = [b.get("players", 4) for b in tb_teams.battles(man, n)] if PORT_MAPS else [_mission_teams(n)]
     count = min(pads, room)
     sides = [tb_teams.get_sides(tb_mission.load(b["slot"], b["path"]), count) for b in played] if count > 1 else []
     return {"room": room, "set": max((c for c in counts if c <= tb_teams.GAME_TEAMS), default=None),
             "starts": man.get("starts") if man.get("starts") in tb_teams.STARTS else "shuffled",
             "buddies": tb_teams.buddies(man),
             "battles": [b["name"] for b in played],
+            "inCapture": tb_teams.MAX_CAPTURE_TEAMS if any(b["name"] == "capture" for b in played) else 0,
             "sides": None if not sides else sides[0] if all(s == sides[0] for s in sides) else "custom"}
 
 
