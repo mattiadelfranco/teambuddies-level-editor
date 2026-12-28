@@ -1,5 +1,6 @@
 #!/bin/sh
-# Makes web/js/hd.wasm, the HD ground's painter, and web/js/hdmodels.wasm, that of the things on it, from the game's own source.
+# Makes web/js/hd.wasm, the HD ground's painter, web/js/hdmodels.wasm, that of the things on it, and web/js/hdsimpler.wasm, which
+# makes simpler versions of a level's own models, from the game's own source.
 # Copies the game's own drawings of bases, turrets and weapons too (hd/hd_arms.dat).
 #   sh tools/hd/build.sh <the game's repository>      (team-buddies-online, its runtime/ folder with hd_land.cpp)
 # Needs clang and lld with the WASI libraries (Debian, Ubuntu: clang lld wasi-libc libc++-18-dev-wasm32
@@ -17,4 +18,5 @@ make() { # <file> <source>...
 }
 make hd.wasm "$HERE/painter.cpp" "$RUNTIME/hd_neon.cpp" "$RUNTIME/hd_net.cpp" "$RUNTIME/hd_tone.cpp"
 make hdmodels.wasm "$HERE/models.cpp" "$HERE/sheets.cpp" "$HERE/buddies.cpp" "$RUNTIME/hd_tone.cpp"
+make hdsimpler.wasm "$HERE/simpler.cpp" "$RUNTIME/hd_simpler.cpp"
 cp "$1/hd/hd_arms.dat" "$WEB/hd_arms.dat"

@@ -4,6 +4,7 @@
 import { api } from './api.js';
 import { store } from './store.js';
 import { HULL, PHOTO, keepPicture } from './hdmodels.js';
+import { makeSimpler } from './simpler.js';
 
 const HEADER_BYTES = 48, POINT_BYTES = 14, MAGIC = 0x54484254 /* "TBHT" */, VERSION = 1, OUTLINE = 1;
 const SHORT_CORNERS = 65536;       // up to so many points, a corner is two bytes
@@ -16,7 +17,8 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = a => { const l = Math.hypot(...a); return l > 1e-9 ? a.map(v => v / l) : [0, 0, 0]; };
 
-// {verts, parts, lo, hi, png, repeats} of a record; an error when it is not one. Its picture is still to be read
+// {verts, parts, lo, hi, png, repeats, shape: what simpler.js makes simpler} of a record; an error when it is not one. Its picture
+// is still to be read
 export function parse(buffer) {
   const d = new DataView(buffer);
   if (buffer.byteLength < HEADER_BYTES || d.getUint32(0, true) !== MAGIC || d.getUint16(4, true) !== VERSION) throw new Error('not a model');
@@ -50,8 +52,17 @@ export function parse(buffer) {
     parts.push({ kind: HULL, pic: null, first: corners, n: corners, box });
   }
   const lo = [lowest[0], 0 - (lowest[1] + size[1]), lowest[2]].map(v => v / SQUARE), hi = lo.map((v, k) => v + size[k] / SQUARE);
-  return { verts, parts, lo, hi, png: new Uint8Array(buffer, pngAt, pngBytes), repeats };
+  const places = new Float32Array(points * 3), pictures = new Int16Array(points * 2);
+  for (let i = 0; i < points; i++) {
+    const p = HEADER_BYTES + i * POINT_BYTES;
+    for (let k = 0; k < 3; k++) places[i * 3 + k] = lowest[k] + size[k] * d.getUint16(p + 2 * k, true) / 65535;
+    for (let k = 0; k < 2; k++) pictures[i * 2 + k] = d.getInt16(p + 10 + 2 * k, true);
+  }
+  return { verts, parts, lo, hi, png: new Uint8Array(buffer, pngAt, pngBytes), repeats, shape: { places, pictures, repeats, corners: order } };
 }
+
+// the way round hdmodels.js wants a HULL's faces: a triangle's second corner and its third change places
+const turned = i => (i % 3 === 1 ? i + 1 : i % 3 === 2 ? i - 1 : i);
 
 // Every corner's place and the way the outline grows there: the same for all faces that meet at a place, also where the picture or
 // the light has a seam and the record has several points there. Each face counts by its angle at the place.
@@ -72,7 +83,6 @@ function outline(d, order, placeOf) {
     }
   }
   const unitWays = ways.map(unit);
-  const turned = i => i % 3 === 1 ? i + 1 : i % 3 === 2 ? i - 1 : i;      // the way round hdmodels.js wants a HULL's faces
   return Array.from(number, (_, i) => { const n = number[turned(i)]; return [places[n], unitWays[n]]; });
 }
 
@@ -94,7 +104,9 @@ export function model(name) {
       const m = parse(await api.sceneModel(store.entry, name)), canvas = await pictureOf(m.png);
       keepPicture(key, { w: canvas.width, h: canvas.height, canvas, repeats: m.repeats > 1 });
       m.parts[0].pic = key;
-      return { key, how: 1, verts: m.verts, parts: m.parts, lo: m.lo, hi: m.hi };
+      const mesh = { key, how: 1, verts: m.verts, parts: m.parts, lo: m.lo, hi: m.hi, versions: [] };
+      makeSimpler(mesh, m.shape, m.parts.length > 1, turned);
+      return mesh;
     })().catch(e => { console.error('the model ' + name, e); return null; });
     entry.p.then(mesh => { entry.mesh = mesh; });
     models.set(key, entry);

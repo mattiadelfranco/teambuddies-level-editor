@@ -4,6 +4,7 @@
 // picture, face by face, as there.
 import { api, b64u8 } from './api.js';
 import { HD } from './hdground.js';
+import { versionFor } from './simpler.js';
 
 const OLD = 0, PICTURE = 1, PLAIN = 2, SMOOTH = 3, CROWN = 4, INK = 5;      // models.cpp: Kind
 export const HULL = 6, PHOTO = 7;      // HULL is one of them too; PHOTO: one picture over all of a model, with its own light (ownmodels.js)
@@ -113,6 +114,7 @@ const FS = `precision highp float;
 export class Painter {
   constructor(gl) {
     this.gl = gl; this.meshes = new Map(); this.texs = new Map();
+    this.long = gl.getExtension('OES_element_index_uint');      // without it there are no simpler versions
     const p = this.p = gl.createProgram(), sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(x)); gl.attachShader(p, x); };
     sh(gl.VERTEX_SHADER, VS); sh(gl.FRAGMENT_SHADER, FS);
     ['aP', 'aN', 'aU', 'aC'].forEach((n, i) => gl.bindAttribLocation(p, i, n));
@@ -149,9 +151,26 @@ export class Painter {
     this.meshes.set(m.key, o);
     return o;
   }
+  // the corners of a model's simpler versions, one list after the other, all faces and then all outlines of each
+  corners(m) {
+    const o = this.mesh(m), gl = this.gl;
+    if (o.versions === m.versions) return gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, o.corners);
+    const lists = m.versions.flatMap(v => (v.outline ? [v.faces, v.outline] : [v.faces])), all = new Uint32Array(lists.reduce((n, l) => n + l.length, 0));
+    let at = 0;
+    o.starts = new Map();
+    for (const list of lists) { all.set(list, at); o.starts.set(list, at * 4); at += list.length; }
+    o.corners = gl.createBuffer(); o.versions = m.versions;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, o.corners);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, all, gl.STATIC_DRAW);
+  }
   // things: [{ mesh, x, y, z, yaw, tint, size (times; 1) }]; cam: { vp, eye, right, up, scale (the picture's height for one of width at distance one), w, h, line (its width in pixels), wide (at most, in tiles) }
   draw(things, cam) {
     const gl = this.gl, L = this.at, by = new Map();
+    things = things.filter(t => { // of a level's own models only what is in the picture, as fine as it is seen
+      t.version = t.mesh.versions ? versionFor(t, cam) : 0;
+      if (!this.long) t.version = Math.min(t.version, 0);
+      return t.version >= 0;
+    });
     if (!things.length) return;
     things.forEach((t, i) => { t.ref = i % 255 + 1; if (!by.has(t.mesh)) by.set(t.mesh, []); by.get(t.mesh).push(t); });
     gl.useProgram(this.p);
@@ -166,11 +185,13 @@ export class Painter {
       gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
       gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 24); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 36, 32);
     };
-    const each = (list, first, n) => {
+    const each = (list, first, n, kind) => {
       for (const t of list) {
         gl.uniform3f(L.uT, t.x, t.y, t.z); gl.uniform2f(L.uTurn, Math.cos(t.yaw || 0), Math.sin(t.yaw || 0)); gl.uniform4fv(L.uTint, t.tint || [1, 1, 1, 1]); gl.uniform1f(L.uSize, t.size || 1);
         gl.stencilFunc(this.outside ? gl.NOTEQUAL : gl.ALWAYS, t.ref, 255);
-        gl.drawArrays(gl.TRIANGLES, first, n);
+        if (!t.version) { gl.drawArrays(gl.TRIANGLES, first, n); continue; }
+        const version = t.mesh.versions[t.version - 1], corners = kind === HULL ? version.outline : version.faces;
+        gl.drawElements(gl.TRIANGLES, corners.length, gl.UNSIGNED_INT, this.mesh(t.mesh).starts.get(corners));
       }
     };
     gl.clear(gl.STENCIL_BUFFER_BIT);
@@ -187,13 +208,14 @@ export class Painter {
           continue;
         }
         bind(o.b);
+        if (list.some(t => t.version)) this.corners(m);
         for (const q of m.parts) {
           if (q.kind === INK) continue;
           gl.uniform1i(L.uKind, q.kind);
           gl.uniform4f(L.uBox, q.box[0], q.box[1], q.box[2], cam.scale);
           if (q.pic !== null) gl.bindTexture(gl.TEXTURE_2D, this.tex(q.pic));
           if (q.kind === SMOOTH || q.kind === HULL) { gl.enable(gl.CULL_FACE); gl.cullFace(q.kind === HULL ? gl.BACK : gl.FRONT); } // the view is a mirror image: the way round of a face is turned
-          each(list, q.first, q.n);
+          each(list, q.first, q.n, q.kind);
           gl.disable(gl.CULL_FACE);
         }
       }
