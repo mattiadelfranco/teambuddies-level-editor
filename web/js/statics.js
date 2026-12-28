@@ -2,6 +2,7 @@
 // entry really places, and what an object does when it is hit.
 import { store } from './store.js';
 import { turretName } from './names.js';
+import { room } from './limits.js';
 
 // the toys' names as the game spells them, in small letters: "BABY ICE TANK FLAME" -> "Baby Ice Tank Flame"
 export const title = t => String(t).toLowerCase().replace(/(^|[ (])([a-z])/g, (_, a, b) => a + b.toUpperCase());
@@ -58,16 +59,16 @@ export function placedName(type) {
 // maps made with those types keep them
 export const turrets = () => Object.keys(store.cat.staticModels).map(Number).filter(isTurret).sort((a, b) => a - b);
 
-// The game lists the vehicles a battle needs in an array of 8, with no check: with a ninth the battle never starts
-// (docs/FORMATS.md, "Crate recipes"). Each crate pile that builds a vehicle or a turret takes a place, even for the
+// The game on the disc lists the vehicles a battle needs in an array of 8, with no check: with a ninth the battle never
+// starts (docs/FORMATS.md, "Crate recipes"). The PC game has room for 32 on a custom map, and leaves out those past it
+// (limits.js). Each crate pile that builds a vehicle or a turret takes a place, even for the
 // same one twice; so do the base map's two toys, unless the hidden crates have others and none picks them, and each
 // vehicle in a hidden crate that crates don't build; then each kind the map places that isn't there yet. The tank that
 // follows the toys is one of the crates' own, so it takes none, unless the recipes build no vehicle.
-export const MAX_VEHICLES = 8;
-export const MAX_OTHERS = 12;     // and as many places for buddies, and for weapons
-// And it holds 18 vehicles and turrets at once, copies included, for the map's and for those that crates build meanwhile:
-// the map's past the 18th are missing, and with 18 standing a pile leaves health and ammo in the vehicle's place
-export const MAX_STANDING = 18;
+//
+// And a battle holds so many vehicles and turrets at once (limits.js, standing), copies included, for the map's and for
+// those that crates build meanwhile: the map's past the last are missing, and with all of them standing a pile leaves
+// health and ammo in the vehicle's place
 export const standing = () => (store.ed.extra || []).filter(recordModel).length;
 const TOYS_ROW = 2;   // the most a choice of BATTLE SELECT's TOYS row takes
 const vehicleModels = ids => ids.map(id => store.cat.toys[id]).filter(t => t && t.vehicle).map(t => t.model);
@@ -75,21 +76,28 @@ function turretModels() {
   return new Set(turrets().map(t => store.cat.staticModels[t]));
 }
 // The toys the hidden crates have of their own (items.js OWN_TOY), without those the crates build anyway: each takes one
-// of the places the game's list of toys has left, 4, and the base map's own 2 when no crate picks one of them: a hidden
+// of the places the game's list of toys has left, 4 (the PC game adds 46, 13 of them for a 3 x 3 pad's piles), and the base map's own 2 when no crate picks one of them: a hidden
 // one, or a black one that the rules shown drop (the port, from protocol 33). They lie on the map only in the story and in
 // Bomb Ball, so the rules of the other battles take no place from them
 export const OWN_TOY = 100;
+const BIG_PILES = 13;
 const rulesPickMapOwn = () => !!(store.msn && store.msn.model) && store.script().records.some(r => r.t === 1 && r.crates.some(q => q[3] < 2));
 const hiddenPicksMapOwn = () => store.ed.pts.s2.some(p => p[2] < 2);
 export function ownToys(pairs = store.ed.crates) {
   const all = [...new Set(store.ed.pts.s2.map(p => p[2]).filter(w => w >= OWN_TOY).map(w => w - OWN_TOY))];
   const built = new Set((pairs || []).flat());
-  return { all: all.length, toys: all.filter(t => !built.has(t)), most: hiddenPicksMapOwn() || (store.msn && [0, 4].includes(store.msn.mode) && rulesPickMapOwn()) ? 4 : 6 };
+  return { all: all.length, toys: all.filter(t => !built.has(t)),
+    most: (hiddenPicksMapOwn() || (store.msn && [0, 4].includes(store.msn.mode) && rulesPickMapOwn()) ? 4 : 6)
+      + Math.max(0, room().toys - (store.ed.padSize === 3 ? BIG_PILES : 0)) };
 }
 // The recipes of the piles only a pad of 3 x 3 crates has can't stop a battle: the game leaves out the toys it has no
 // room for (leftOut()), so what counts for that is the first 6
 export const basePiles = () => store.ed.crates && store.ed.crates.slice(0, 6);
-export function vehiclePlaces(pairs = basePiles(), more = []) {   // more: records to be placed too
+export const vehiclePlaces = (pairs, more) => vehicleList(pairs, more).length;
+// how many different ones, for the room their pictures take
+export const differentVehicles = () => new Set(vehicleList(store.ed.crates).filter(Boolean)).size;
+// the model of each place taken, null when only the battle's choice of toys says it. more: records to be placed too
+function vehicleList(pairs = basePiles(), more = []) {
   const built = vehicleModels((pairs || []).flat()), turret = turretModels();
   const own = ownToys(pairs);
   const special = own.all && !hiddenPicksMapOwn() && !rulesPickMapOwn() ? [] : store.cat.specialToys[store.mission()] || [];
@@ -97,24 +105,32 @@ export function vehiclePlaces(pairs = basePiles(), more = []) {   // more: recor
   const fromToys = !pairs || built.some(m => !turret.has(m));   // every choice of the TOYS row has a vehicle
   const placed = new Set([...(store.ed.extra || []), ...more].filter(r => !(fromToys && followsToys(r)))
     .map(recordModel).filter(Boolean));
-  return listed.length + (pairs ? 0 : TOYS_ROW) + [...placed].filter(m => !listed.includes(m)).length;
+  return [...listed, ...Array(pairs ? 0 : TOYS_ROW).fill(null), ...[...placed].filter(m => !listed.includes(m))];
 }
-// The toys of the larger pads' piles the game would leave out, ["pile-blue", ...]: those past 8 vehicles and turrets, 12
-// buddies or 12 weapons, counting every pile, the map's own toys and what is on the map (the port's big_pad.cpp)
+// the places that toys of a group take, those of weapons or of buddies: every pile's, the map's own and the hidden ones
+const MOST_IN_A_WORLD = 6;     // weapons in any choice of BATTLE SELECT's TOYS row
+export function toysOf(group, pairs = store.ed.crates, built = pairs) {   // built: the piles whose toys hidden crates need no place for
+  const others = [...(store.cat.specialToys[store.mission()] || []), ...ownToys(built).toys];
+  const all = [...(pairs || []).flat(), ...others].filter(t => t !== null && (store.cat.toys[t] || {}).group === group);
+  return all.length + (pairs ? 0 : MOST_IN_A_WORLD);
+}
+// The toys of the larger pads' piles the game would leave out, ["pile-blue", ...]: those past the vehicles and
+// turrets, buddies or weapons a battle has room for, counting every pile, the map's own toys and what is on the map (the port's big_pad.cpp)
 export function leftOut(pairs = store.ed.crates) {
-  const left = pairs.map(p => p.slice()), out = [], more = [...(store.cat.specialToys[store.mission()] || []), ...ownToys(pairs).toys];
+  const left = pairs.map(p => p.slice()), out = [];
   const full = id => {
     const { vehicle, group } = store.cat.toys[id] || {};
-    if (vehicle) return vehiclePlaces(left) > MAX_VEHICLES;
-    return !!group && [...left.flat(), ...more].filter(t => t !== null && (store.cat.toys[t] || {}).group === group).length > MAX_OTHERS;
+    if (vehicle) return vehiclePlaces(left) > room().kinds;
+    const places = { weapon: room().weapons, buddy: room().buddies }[group];
+    return !!places && toysOf(group, left, pairs) > places;
   };
   for (let i = left.length - 1; i >= 6; i--) for (const j of [1, 0]) if (full(left[i][j])) { left[i][j] = null; out.push(i + '-' + j); }
   return out;
 }
 export function tooManyKinds(id) {   // with one of these added: why not, else ''
   const n = vehiclePlaces(undefined, [newRecord(id, 0, 0, 0)]);
-  return n <= MAX_VEHICLES || n === vehiclePlaces() ? ''
-    : `A battle has room for ${MAX_VEHICLES} kinds of vehicle and turret, those that crates build included, and with more it never starts. Use a kind already on the map${store.ed.crates ? ', or let the crates build fewer vehicles (Crates, What they build)' : ''}.`;
+  return n <= room().kinds || n === vehiclePlaces() ? ''
+    : `A battle has room for ${room().kinds} kinds of vehicle and turret, those that crates build included${room().starts ? '' : ', and with more it never starts'}. Use a kind already on the map${store.ed.crates ? ', or let the crates build fewer vehicles (Crates, What they build)' : ''}.`;
 }
 
 // ---- objects: life and drops ----

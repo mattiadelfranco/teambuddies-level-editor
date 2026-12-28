@@ -1,7 +1,7 @@
 // The crate zone card (web/js/zonecard.js): node --test tools/tests/zonecard.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GAME_DEFAULT, PRESETS, change, clock, drops, parseClock, ruleText, timeline, untouched, scriptEffects, sentence } from '../../web/js/zonecard.js';
+import { GAME_DEFAULT, PRESETS, change, clock, drops, mostWaiting, parseClock, ruleText, timeline, untouched, scriptEffects, sentence } from '../../web/js/zonecard.js';
 
 const row = (init, start, end, rate, max) => [init, 0, start, 0, end, 0, rate, 0, max, 0];
 
@@ -48,6 +48,16 @@ test('a value that is not one is refused, and only the field changed changes', (
   assert.equal(change(PRESETS.Lots, 'start', 0, 'soon'), null);
   assert.equal(change(PRESETS.Lots, 'rate', 0, ''), null);
   assert.deepEqual(change(PRESETS.Crazy, 'start', 1, '1:00'), [10, 0, 0, 1500, -1, -1, 29, 374, 10, 3]);
+});
+test('the most crates: 40, or what the game has room for, and what a map asks for', () => {
+  assert.equal(change(PRESETS.Lots, 'max', 0, '150')[8], 40);
+  assert.equal(change(PRESETS.Lots, 'max', 0, '150', 195)[8], 150);
+  assert.equal(change(PRESETS.Lots, 'init', 0, '500', 195)[0], 195);
+  assert.deepEqual([GAME_DEFAULT, PRESETS.Lots, [6, 0, 0, 0, 0, 0, 0, 0, 9, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]].map(mostWaiting), [10, 10, 6, 0]);
+});
+test('a tall heap of crates is not drawn whole, and the picture says so', () => {
+  assert.ok(timeline([195, 0, 0, 0, 0, 0, 0, 0, 195, 0]).includes('195 red (not all drawn)'));
+  assert.ok(!timeline(PRESETS.Crazy).includes('not all drawn'));
 });
 test('times', () => {
   assert.deepEqual([parseClock('1:30'), parseClock('90'), parseClock('x')], [2250, 2250, null]);
