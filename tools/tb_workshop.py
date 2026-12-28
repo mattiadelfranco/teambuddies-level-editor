@@ -248,7 +248,8 @@ def set_of(weapons, game):
 
 
 # ---- a battle to try one ----
-TRY_PLACE = 1         # UZI 9MM: one red crate builds it with BATTLE SELECT's first toys, so its files are loaded, and one more is easy to make
+TRY_TOYS_OF = 1       # UZI 9MM: one red crate builds it with BATTLE SELECT's first toys. In the battle it builds the weapon to try: a
+                      # battle loads the weapons of its toys alone, and one more is easy to make
 _trying = None        # the game started last
 
 
@@ -266,7 +267,9 @@ def try_it(run, folder, weapon, game):
     (TB_GAME_RUN, JSON): {"args": [the game, its disc...], "ini": its settings, "cwd"}. The battle has a copy of the
     settings, with the HD graphics on: the player's own stay as they are."""
     global _trying
-    numbers = into({}, dict(weapon, place=game["weapons"][TRY_PLACE]["toys"][0]), game)
+    numbers = into({}, dict(weapon, place=None), game)      # as a new one, whatever it takes the place of in a map
+    numbers["toys"] = {str(game["weapons"][TRY_TOYS_OF]["toys"][0]): numbers["toys"][str(tb_weapons.TOYS)]}
+    tb_weapons.check(numbers)
     os.makedirs(folder, exist_ok=True)
     path, ini = os.path.join(folder, "try.tbweapons"), os.path.join(folder, "try.ini")
     with open(path, "wb") as f:
@@ -286,7 +289,7 @@ def try_it(run, folder, weapon, game):
             _trying.wait(5)
     with open(os.path.join(folder, "try.log"), "wb") as log:
         _trying = subprocess.Popen([*run["args"], "--battle-now", "players=1", "cpus=1", "map=0", "type=0", "toys=0", "limit=0",
-                                f"give={TRY_PLACE}"], cwd=run.get("cwd") or None, stdin=subprocess.DEVNULL,
+                                f"give={tb_weapons.WEAPONS}"], cwd=run.get("cwd") or None, stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=log, env={**os.environ, "TB_WEAPONS": path, "TB_INI": ini})
     try:
         _trying.wait(2)

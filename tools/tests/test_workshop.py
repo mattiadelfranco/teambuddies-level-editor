@@ -165,9 +165,11 @@ class TryTest(unittest.TestCase):
             with open(os.path.join(d, "ran.json")) as f:
                 args, path, ini = json.load(f)
             self.assertEqual(args[:2], ["my disc.cue", "--battle-now"])
-            self.assertIn("give=1", args)                     # the weapon whose place it has here
+            self.assertIn("give=89", args)                    # a new weapon, which the crate of weapon 1 builds here
             with open(path, "rb") as f:
-                self.assertEqual(tb_weapons.unpack(f.read())[1]["toys"]["31"]["name_en"], "Doom Cannon")
+                numbers = tb_weapons.unpack(f.read())[1]
+            self.assertEqual((numbers["weapons"], list(numbers["toys"])), ({"89": {"like": 3, "shot": 3}}, ["31"]))
+            self.assertEqual((numbers["toys"]["31"]["weapon"], numbers["toys"]["31"]["name_en"]), (89, "Doom Cannon"))
             self.assertEqual(ini.split("\n"), ["volume = 3", "hd_graphics = true", "renderer = hardware", "skip_intro = true", ""])
             with open(run["ini"]) as f:
                 self.assertIn("hd_graphics = false", f.read())      # the player's own settings stay
