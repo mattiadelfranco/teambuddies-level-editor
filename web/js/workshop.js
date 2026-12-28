@@ -37,7 +37,7 @@ const folder = (w = cur.now) => w.weapon.model_folder ?? game.weapons[w.base].mo
 const lookOf = w => ({ folder: folder(w), row: w.base, ...(w.looks[folder(w)] || {}) });
 const fires = (w = cur.now) => w.fires ?? game.weapons[w.base].shot;
 const flying = (w = cur.now) => game.shots[w.shot.model_like ?? fires(w)].flies;      // the folder of the model its shot flies with; null: none
-const shotLook = (w = cur.now) => { const f = flying(w); return f === null ? null : { shot: f, models: (w.looks['s' + f] || {}).models, textured: (w.looks['s' + f] || {}).textured, colors: (w.looks[folder(w)] || {}).colors }; };
+const shotLook = (w = cur.now) => { const f = flying(w); return f === null ? null : { shot: f, models: (w.looks['s' + f] || {}).models, textured: (w.looks['s' + f] || {}).textured }; };
 const value = (part, f) => cur.now[part][f] ?? own(part, f);
 const own = (part, f) => (part === 'weapon' ? base() : game.shots[fires()])[f];
 let step = '';
@@ -52,12 +52,19 @@ function change(fn, what = '') {      // what: a drag or a run of typing is one 
   top(); list();
   facePic();
 }
+// its icon is made from its model, and again as that changes, until the player chooses another
+const ownIcon = w => w.icon === null && (!w.icon_png || w.icon_made);
 // the game's drawings of the models built here, made anew a moment after a change; saving waits for them
 let baking = Promise.resolve(), restless = 0;
 function rest(at = 500) { clearTimeout(restless); const m = cur; restless = setTimeout(() => settle(m).catch(e => store.say('⚠ ' + e.message)), at); }
 function settle(m) {
   clearTimeout(restless);
-  const p = baking.catch(() => {}).then(async () => { if (await bake(m.now) && m === cur) { list(); facePic(); } });
+  const p = baking.catch(() => {}).then(async () => {
+    const any = await bake(m.now), png = ownIcon(m.now) ? await weaponIcon(lookOf(m.now)).catch(() => null) : null;
+    if (png && png !== m.now.icon_png) Object.assign(m.now, { icon_png: png, icon_made: true });
+    else if (!any) return;
+    if (m === cur) { top(); list(); facePic(); }
+  });
   baking = p;
   return p;
 }
@@ -593,21 +600,24 @@ function soundTab() {
 function iconBox() {
   const w = cur.now, now = el('div', 'ws-now'), shown = el('span', 'ws-bigicon'), t = el('div', 'grow'), act = el('div', 'ws-row');
   const nowIcon = w.icon ?? game.toys[toyOf(w.base)].icon;
-  if (w.icon_png) { const p = el('span', 'ws-pic'); p.append(Object.assign(new Image(), { src: 'data:image/png;base64,' + w.icon_png, alt: '' })); shown.append(p); } else shown.append(pic({ toy: Object.keys(game.toys).map(Number).find(k => game.toys[k].icon === nowIcon) }));
-  t.append(el('b', '', w.icon_png ? 'Your own picture' : 'A picture of the game'), el('small', '', 'What players see on the crates and beside their ammo.'));
+  const auto = ownIcon(w);
+  if (auto) shown.append(pic({ look: lookOf(w) }));
+  else if (w.icon_png) { const p = el('span', 'ws-pic'); p.append(Object.assign(new Image(), { src: 'data:image/png;base64,' + w.icon_png, alt: '' })); shown.append(p); } else shown.append(pic({ toy: Object.keys(game.toys).map(Number).find(k => game.toys[k].icon === nowIcon) }));
+  t.append(el('b', '', auto ? 'A picture of your model' : w.icon_png ? 'Your own picture' : 'A picture of the game'), el('small', '', `What players see on the crates and beside their ammo.${auto ? ' It changes with the model.' : ''}`));
   now.append(shown, t);
   act.append(button('Upload a picture…', 'pill main', () => {
     const pick = Object.assign(el('input'), { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' });
-    pick.onchange = async () => { try { const q = await pictureFile(pick.files[0], 64, true); change(x => { x.icon_png = q.png; }); render(); } catch (e) { store.say('⚠ ' + e.message); } };
+    pick.onchange = async () => { try { const q = await pictureFile(pick.files[0], 64, true); change(x => { x.icon_png = q.png; delete x.icon_made; }); render(); } catch (e) { store.say('⚠ ' + e.message); } };
     pick.click();
-  }), button('Make it from the model', 'pill', async () => { const png = await weaponIcon(lookOf(cur.now)); if (png) { change(x => { x.icon_png = png; }); render(); } }));
+  }));
+  if (!auto) act.append(button('Make it from the model', 'pill', () => { change(x => { x.icon = null; delete x.icon_png; }); render(); }));
   const ic = el('div', 'ws-icons'), had = new Set(), more = el('details', 'ws-more');
   ic.setAttribute('role', 'group'); ic.setAttribute('aria-label', 'Pictures of the game');
   for (const p of Object.keys(game.toys).map(Number)) {
     const k = game.toys[p].icon;
     if (k < 36 || k > 62 || had.has(k) || !can.places.includes(p)) continue;
     had.add(k);
-    const on = !w.icon_png && k === nowIcon, b = button('', on ? 'on' : '', () => { change(x => { delete x.icon_png; x.icon = k === game.toys[toyOf(x.base)].icon ? null : k; }); render(); });
+    const on = !auto && !w.icon_png && k === nowIcon, b = button('', on ? 'on' : '', () => { change(x => { delete x.icon_png; delete x.icon_made; x.icon = k; }); render(); });
     b.title = title(game.toys[p].name_en); b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(on));
     b.append(pic({ toy: p }));
     ic.append(b);

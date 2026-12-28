@@ -1,7 +1,8 @@
 // Picks what a hidden crate has in it, in the same window as the toys (itempicker.js): what some piles of crates build
 // (docs/FORMATS.md, "s2": eight of the game's ten choices), or any weapon, vehicle or power-up (statics.js OWN_TOY).
 import { hiddenSource, hiddenWeapon, HIDDEN_CHOICES, pileBuilds, ruleThings } from './items.js';
-import { MAX_VEHICLES, OWN_TOY, ownToys, vehiclePlaces } from './statics.js';
+import { room } from './limits.js';
+import { OWN_TOY, ownToys, toysOf, vehiclePlaces } from './statics.js';
 import { cfg } from './api.js';
 import { FIRST_OWN, store } from './store.js';
 import { GROUPS, pickWindow, toyGroup, toyPicture } from './itempicker.js';
@@ -30,15 +31,18 @@ export function fillPics(root) {
 
 // why a crate can't have this choice (record i of s2), else ''
 function refuse(i, which) {
-  const s2 = store.ed.pts.s2, was = s2[i], before = vehiclePlaces();
+  const s2 = store.ed.pts.s2, was = s2[i], before = vehiclePlaces(), armed = toysOf('weapon');
   s2[i] = [was[0], was[1], which];
-  const own = ownToys(), places = vehiclePlaces();
+  const own = ownToys(), places = vehiclePlaces(), weapons = toysOf('weapon');
   s2[i] = was;
   if (own.toys.length > own.most) {
     return `A map can start with ${own.most} different items, besides what crates build. Use one that is already on the map.`;
   }
-  return places > MAX_VEHICLES && places > before
-    ? `A battle has room for ${MAX_VEHICLES} kinds of vehicle and turret, and this would be one too many: it would not start.` : '';
+  if (room().starts && weapons > room().weapons && weapons > armed) {
+    return `A battle has room for ${room().weapons} weapons, those that crates build included, and this would be one too many.`;
+  }
+  return places > room().kinds && places > before
+    ? `A battle has room for ${room().kinds} kinds of vehicle and turret, and this would be one too many${room().starts ? '' : ': it would not start'}.` : '';
 }
 
 // answers the choice's number for record i of s2, null when closed without picking. i null: for a crate that a rule drops,

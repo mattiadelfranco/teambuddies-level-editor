@@ -2,7 +2,8 @@
 // (tbmap.json's "crates") and are the map's default toys: the host can pick others before a battle.
 import { cfg } from './api.js';
 import { store } from './store.js';
-import { title, mapName, leftOut, vehiclePlaces, MAX_OTHERS, MAX_VEHICLES } from './statics.js';
+import { title, mapName, leftOut, vehiclePlaces } from './statics.js';
+import { room } from './limits.js';
 import { setPadSize } from './teams.js';
 import { GROUPS, pickToy, pickWindow, toyCard, toyGroup, toyName, toyPicture } from './itempicker.js';
 
@@ -61,13 +62,14 @@ const withToys = (i, j, toys) => store.ed.crates.map((p, k) => (k !== i ? p.slic
 
 function tooMany(pairs) {
   const n = vehiclePlaces(pairs.slice(0, SMALL));
-  return n > MAX_VEHICLES ? `⚠ Too many vehicles: the battle would not start. A map has room for ${MAX_VEHICLES}, counting `
-    + `each pile that builds a vehicle or a turret and each kind already on the map; here they would be ${n}.` : '';
+  return n > room().kinds ? `⚠ Too many vehicles${room().starts ? '' : ': the battle would not start'}. A map has room for ${room().kinds}, counting `
+    + `each pile that builds a vehicle or a turret and each kind already on the map; here they would be ${n}.${room().starts ? ' Some of those on the map would become another vehicle.' : ''}` : '';
 }
 
 // a toy of the larger pads' piles the game leaves out (statics.js leftOut)
-const NO_ROOM = `A battle has room for ${MAX_VEHICLES} vehicles and turrets, ${MAX_OTHERS} buddies and ${MAX_OTHERS} weapons. This one is past that, so the pile builds what 8 crates build.`;
-const noRoom = (pairs, i, j) => (i >= SMALL && leftOut(pairs).includes(i + '-' + j) ? '⚠ ' + NO_ROOM : '');
+const roomFor = () => `a battle has room for ${room().kinds} vehicles and turrets, ${room().buddies} buddies and ${room().weapons} weapons`;
+const noRoomText = () => `This toy is one too many: ${roomFor()}. The pile builds what 8 crates build.`;
+const noRoom = (pairs, i, j) => (i >= SMALL && leftOut(pairs).includes(i + '-' + j) ? '⚠ ' + noRoomText() : '');
 
 // ---- the size of the pads, one choice for every team: it says which piles there are ----
 const fromWorld = {};          // per map: the recipes it was given for its larger pads, having none of its own before
@@ -186,8 +188,7 @@ function strip(pairs) {
 
 function kitWarning(big, pairs) {
   const all = withKit(big, pairs), out = leftOut(all).length, had = leftOut().length;
-  return tooMany(all) || (out > had || (big && out) ? `⚠ ${out === 1 ? 'One toy' : out + ' toys'} of the bigger piles would not come out: a battle has room for ${MAX_VEHICLES} vehicles and turrets, `
-    + `${MAX_OTHERS} buddies and ${MAX_OTHERS} weapons.` : '');
+  return tooMany(all) || (out > had || (big && out) ? `⚠ ${out === 1 ? 'One toy' : out + ' toys'} of the bigger piles would not come out: ${roomFor()}.` : '');
 }
 
 // the window of the sets: each with its toys' pictures, and on the right what every pile of the one picked builds
@@ -323,12 +324,12 @@ export function render() {
       c.dataset.slot = i + '-' + j;
       c.setAttribute('aria-label', `${p.name}, ${j ? 'at least one blue' : 'all red'}: ${toyName(toy)}. Change it`);
       if (!j && wrong(i, toy)) { c.classList.add('bad'); c.title = p.why; }
-      if (out.includes(i + '-' + j)) { c.classList.add('bad'); c.title = NO_ROOM; }
+      if (out.includes(i + '-' + j)) { c.classList.add('bad'); c.title = noRoomText(); }
       row.append(c);
     });
     tab.append(row);
   });
-  if (out.length) tab.append(div('rc-warn', `⚠ ${out.length === 1 ? 'The toy' : 'The toys'} outlined in red will not come out. ${NO_ROOM.replace('This one is past that, so the pile builds', 'Past that, the bigger piles build')}`));
+  if (out.length) tab.append(div('rc-warn', `⚠ ${out.length === 1 ? 'The toy' : 'The toys'} outlined in red will not come out. ${roomFor().replace('a', 'A')}; past that, the bigger piles build what 8 crates build.`));
   const bad = PILES.slice(0, SMALL).filter((p, i) => wrong(i, own[i][0])).map(p => `“${p.name}”: ${p.why}`);
   if (bad.length) tab.append(div('rc-warn', '⚠ ' + bad.join('<br>⚠ ')));
   tab.append(div('hint', 'The same for every team. One blue crate is enough to turn the whole pile blue. '

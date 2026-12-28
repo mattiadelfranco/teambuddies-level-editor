@@ -114,7 +114,7 @@ class IntoTest(unittest.TestCase):
             return base64.b64encode(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, kind, 0, 0, 0)) + part(b"IDAT", zlib.compress((b"\0" + b"\x20" * 64 * n) * 64)) + part(b"IEND", b"")).decode()
         good = png(6, 4)
         self.assertEqual(tb_workshop.icon(good), good)
-        s = tb_workshop.into({}, mine(place=None, icon_png=png(2, 3)), self.game)      # without alpha, as some browsers write it
+        s = tb_workshop.into({}, mine(place=None, icon_png=png(2, 3), icon_made=True), self.game)      # without alpha, as some browsers write it
         self.assertTrue(tb_weapons.icon_ok(s["toys"]["180"]["icon_png"]))
         with self.assertRaises(ValueError):
             tb_workshop.into({}, mine(icon_png="AAAA"), self.game)

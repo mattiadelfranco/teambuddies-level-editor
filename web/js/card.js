@@ -2,6 +2,7 @@
 // it is anywhere else. The views tell where the thing is on the screen each time they draw (follow).
 import { store } from './store.js';
 import { api } from './api.js';
+import { room } from './limits.js';
 import * as It from './items.js';
 import * as T from './teams.js';
 import * as P from './placing.js';
@@ -97,6 +98,7 @@ function zoneCard(F, i) {
       s.ed.zcfgTouched = true;
     }),
     openRule: n => openRule(n),
+    crates: room().crates, moreCrates: room().more && room().more.crates,
   });
   return { title: item('cz', i).lbl };
 }
@@ -201,7 +203,8 @@ function turretCard(F, i) {
     ${turret && auto ? '<p class="hint">It shoots by itself, at every team but its own and its allies.</p>' : ''}
     ${ST.followsToys(r) ? '<p class="hint">Here at the start: the tank that crates build in that battle.</p>' : ST.placesVehicle(r) ? '<p class="hint">Here at the start, for whoever gets in first.</p>' : ''}
     ${!known ? '<p class="zc-warn">What appears here can change from one battle to the next. Better delete it.</p>' : ''}
-    ${n > ST.MAX_VEHICLES ? `<p class="zc-warn">This map has ${n} kinds of vehicle and turret, those that crates build included. With more than ${ST.MAX_VEHICLES} the battle never starts.</p>` : ''}`;
+    ${n > room().kinds ? `<p class="zc-warn">This map has ${n} kinds of vehicle and turret, those that crates build included. ${room().starts
+      ? `A battle has room for ${room().kinds}: some would become another vehicle.` : `With more than ${room().kinds} the battle never starts.`}</p>` : ''}`;
   if ($('if-trteam')) $('if-trteam').onchange = e => store.apply(s => { s.ed.extra[i][8] = +e.target.value; });
   wireTurn(() => store.ed.extra[i][7], v => { store.ed.extra[i][7] = v; });
 }

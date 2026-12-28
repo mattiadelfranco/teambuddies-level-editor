@@ -10,11 +10,22 @@ import { select, look } from './stage.js';
 import { selectTeam } from './card.js';
 import { save } from './mapinfo.js';
 import { cfg } from './api.js';
+import { room, most, EXTENDED, MOST_PLACED, PICTURES, TABLE } from './limits.js';
 import { map as MAP } from './size.js';
 
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 let go = () => {};
+
+// the map's all vehicles and turrets, as many as a battle has room for or more: [bad, text, the first of them to show]
+function standingProblem(all) {
+  const { standing, more } = room(), top = most('standing'), them = `${all} turrets and vehicles`;
+  if (more && all > MOST_PLACED) return [true, `${them}: with more than ${MOST_PLACED} the game refuses the map.`, MOST_PLACED];
+  if (all > top) return [false, `${them}, and a battle has room for ${top}: the last ${all - top} in the map’s list will be missing.`, top];
+  if (all > standing) return [false, `${them}: all of them are there only when the battle has ${EXTENDED}. On Original there is room for ${standing}, so the last ${all - standing} in the map’s list will be missing.`, standing];
+  if (all === standing) return [false, `${them}, all that a battle has room for${more ? ` unless it has ${EXTENDED}` : ''}: until one is destroyed, crates give health and ammo instead of a vehicle.`, 0];
+  return [];
+}
 
 // ---- what is wrong with the map: [{bad: the battle can't be played, text, label, fix(): puts it right or shows it}] ----
 export function problems() {
@@ -42,13 +53,15 @@ export function problems() {
     if ([0, 1].some(k => ZC.isOn(row, k) && row[8 + k] === 1 && row[4 + k] !== 0)) say(false, `${z.lbl}: only one crate can lie there, so a new one waits until it is picked up.`, 'Show it', show(z));
     if (run.some(e => e.zone === z.i && e.starts && [0, 1].some(k => ZC.isOn(row, k) && row[4 + k] < 0))) say(false, `${z.lbl}: a rule starts it, but it has no time to stop at, so nothing falls.`, 'Show it', show(z));
   }
+  const { crates, more } = room(), asked = zones.reduce((n, z) => n + ZC.mostWaiting(ed.zcfg[z.i] || ZC.GAME_DEFAULT), 0);
+  if (more && asked > crates) say(false, `The crate zones ask for up to ${asked} crates on the map at once. With “Battle limits” on Original there is room for ${crates}, on Extended for ${more.crates}: the others wait.`, 'Show the zones', () => go('crates'));
   const kinds = ST.vehiclePlaces();
-  if (kinds > ST.MAX_VEHICLES) say(true, `${kinds} kinds of vehicle and turret, those that crates build included: with more than ${ST.MAX_VEHICLES} the battle never starts.`, 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
+  if (kinds > room().kinds) say(!room().starts, `${kinds} kinds of vehicle and turret, those that crates build included: ${room().starts ? `a battle has room for ${room().kinds}, so some on the map would become another vehicle.` : `with more than ${room().kinds} the battle never starts.`}`, 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
   else if (ed.padSize === 3 && ST.leftOut().length) say(false, 'Some of the bigger piles build what 8 crates build: a battle has no room for more toys.', 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
-  const all = ST.standing(), most = ST.MAX_STANDING;
-  if (all >= most) say(false, all > most ? `${all} turrets and vehicles, and a battle has room for ${most}: the last ${all - most} in the map’s list will be missing.`
-    : `${all} turrets and vehicles, all that a battle has room for: until one is destroyed, crates give health and ammo instead of a vehicle.`, 'Show them', () => {
-    const them = It.items().filter(o => o.k === 'tr' && ST.recordModel(store.ed.extra[o.i])).slice(all > most ? most : 0);
+  if (room().starts && ST.differentVehicles() > PICTURES) say(false, `${ST.differentVehicles()} different vehicles and turrets, those that crates build included: with the HD graphics off, past about ${PICTURES} some can wear the picture of another one.`, 'Show the vehicles', () => go('things'));
+  const [bad, text, from] = standingProblem(ST.standing());
+  if (text) say(bad, text, 'Show them', () => {
+    const them = It.items().filter(o => o.k === 'tr' && ST.recordModel(store.ed.extra[o.i])).slice(from);
     go('things');
     store.apply(() => It.setSelection(them), 'select');
     look(them[0].x, them[0].z);
@@ -112,6 +125,9 @@ function help() {
     [k(mac ? '⌘' : 'Ctrl') + ' ' + k('Z'), 'Undo' ], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('S'), 'Save'], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('D'), 'Duplicate'], [k('Delete'), 'Delete what is selected'],
     [k('Q') + ' ' + k('E'), 'Turn the map'], [k('+') + ' ' + k('−'), 'Zoom'], [k('Arrows'), 'Move over the map'], [k('Space') + ' and drag', 'Move over the map while you paint or shape it'],
     [k('T') + ' ' + k('C'), 'A team, a crate zone where the pointer is'], [k('H') + ' ' + k('P') + ' ' + k('V'), 'Shape the ground, paint it, put the tool down'], [k('R'), 'Turn the copy to paste, or the tile to paint with']])}
+    ${room().more ? `<h3>How much a battle holds</h3><p class="hint">Whoever starts a battle chooses “Battle limits” in the launcher. A map can count on Extended, but on Original it is played with less.</p>
+    <table class="limits"><tr><th></th><td><b>Original</b></td><td><b>Extended</b></td></tr>${TABLE.map(([what, less, more]) => `<tr><th>${what}</th><td>${less}</td><td>${more}</td></tr>`).join('')}</table>
+    <p class="hint">With either one, a map of your own has room for ${room().kinds} kinds of vehicle and turret and ${room().weapons} weapons, those that crates build included, up to 6 teams, and 4 to 6 buddies in each.</p>` : ''}
     <footer><button type="button" class="pill" data-again>Show “Your first map” again</button></footer>`;
   document.body.append(d);
   d.querySelector('.round').onclick = () => d.close();
