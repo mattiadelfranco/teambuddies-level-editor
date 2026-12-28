@@ -10,6 +10,7 @@ import { b64u8 } from './api.js';
 import * as TL from './tiles.js';
 import { map } from './size.js';
 import { pads } from './hdmodels.js';
+import { ownTiles } from './padoverlay.js';
 
 const BIG = 2048, SHELF = 2048, CELL = 128, SLOTS = 256, THUMB = 8; // what is painted at a time; the library: 16 x 16 pictures of 128
 const BASE = 1, TILE = 2, PLAIN = 3, PAD = 4, BARE = 5; // what a square shows: its part of the painting, the library's picture, the original one, a pad on the ground there, nothing of its own
@@ -145,6 +146,7 @@ function got({ data: d }) {
 
 // ---------------------------------------------------------------- the library
 const tileOf = (t, o) => ((t[o + 2] >> 6) << 16) | ((t[o] | t[o + 1] << 8) >> 6 << 8) | t[o + 7]; // its picture and palette
+const ownOf = (t, o) => ~tileOf(t, o); // the same for a tile whose picture the atlas doesn't have yet (TL.setOwnCells): below 0, so none of the others
 const s8 = v => v << 24 >> 24;
 // which corner of the picture each corner of the square shows (0..3)
 function turnOf(t, o) {
@@ -264,7 +266,7 @@ function sheets(flat) {
 const finish = () => ended().catch(failed);
 async function ended() {
   const mark = round, all = [...HD.slots].filter(([, s]) => !s.m).map(([k, s]) => [k, s.rec[0] | s.rec[1] << 8, s.rec[2], s.rec[7]]).map(([k, u, v, c]) => [k, u & ~63, v & ~63, c]);
-  const got = await pads(base.atlas, all);
+  const got = [...await pads(base.atlas, all), ...await ownPads()];
   if (mark !== round) return;
   base.pads = new Map();
   for (const [k, way, px] of got) (base.pads.get(k) || base.pads.set(k, []).get(k))[way] = new ImageData(new Uint8ClampedArray(px.buffer), 128, 128);
@@ -290,8 +292,16 @@ async function ended() {
   sync();
   look(true);
 }
-const padAt = (t, o) => base.pads.get(tileOf(t, o));
-const padOf = (t, o) => { const p = padAt(t, o), turn = p && turnOf(t, o); return p && p[turn[0] * 4 + turn[1]]; }; // its picture as it lies
+// a pad just made larger or smaller shows pictures the atlas gets at the next save: they lie in one of their own until then
+async function ownPads() {
+  const own = new Map(ownTiles().map(t => [ownOf(t, 0), [ownOf(t, 0), t[0] & ~63, 0, t[7]]]));
+  if (!own.size) return [];
+  const cells = TL.T.own, w = cells.length * 64, idx = new Uint8Array(w * 64);
+  cells.forEach((cell, n) => { for (let y = 0; y < 64; y++) idx.set(cell.subarray(y * 64, y * 64 + 64), y * w + n * 64); });
+  return pads({ w, h: 64, idx, rgb: base.atlas.rgb }, [...own.values()]);
+}
+const padAt = (t, o, own) => base.pads.get(own ? ownOf(t, o) : tileOf(t, o));
+const padOf = (t, o, own) => { const p = padAt(t, o, own), turn = p && turnOf(t, o); return p && p[turn[0] * 4 + turn[1]]; }; // its picture as it lies
 function beside(i, n, fn, far = 1) { for (let z = Math.max(0, (i / n | 0) - far); z <= Math.min(n - 1, (i / n | 0) + far); z++) for (let x = Math.max(0, i % n - far); x <= Math.min(n - 1, i % n + far); x++) if (z * n + x !== i) fn(z * n + x); }
 function groundBy(i) { // for a pad on a map that doesn't say what is under it: the commonest ground around
   const n = new Map(), tl = store.ed.tiles;
@@ -378,12 +388,12 @@ export function sync() {
   const shade = new Uint16Array(all);
   if (!HD.plain) for (let i = 0; i < all; i++) {
     const [r, own] = TL.drawn.at.get(i) || [null, false];
-    if (!own && padAt(r || tl, r ? 0 : i * 28)) { shade[i] |= 16; beside(i, N, j => { shade[j] |= 1 << ((i / N | 0) - (j / N | 0) + 1) * 3 + i % N - j % N + 1; }); }
+    if (padAt(r || tl, r ? 0 : i * 28, own)) { shade[i] |= 16; beside(i, N, j => { shade[j] |= 1 << ((i / N | 0) - (j / N | 0) + 1) * 3 + i % N - j % N + 1; }); }
   }
   for (let i = 0; i < all; i++) {
     const [r, own] = TL.drawn.at.get(i) || [null, false], t = r || tl, o = r ? 0 : i * 28;
     let use = BASE, under = -1;
-    if (!own && padOf(t, o)) { // under it: the painting where the level has a pad or this very ground, else the tile of the map there
+    if (padOf(t, o, own)) { // under it: the painting where the level has a pad or this very ground, else the tile of the map there
       use = PAD;
       if (padAt(tl, i * 28)) { if (!base.mine || !padAt(base.tiles, i * 28)) under = groundBy(i); } else if (!base.mine || !same(tl, i * 28, base.tiles, i * 28)) under = i * 28;
     } else if (own || !base.mine || !same(t, o, base.tiles, i * 28)) use = !own && slot(t, o) ? TILE : PLAIN;
@@ -423,14 +433,14 @@ export function sync() {
         into(small, 0, 0, px); put(kept.get(i), WHOLE); read(px, new Uint8Array(d.data.buffer));
         x.putImageData(d, X * px, Z * px);
       } else {
-        const im = s ? pictureOf(t, o) : TL.renderRec(t, o, own);
+        const im = s ? pictureOf(t, o) : TL.renderRec(t, o, own && use !== PAD); // under a pad: a tile of the level
         TL.blit(x, im, X, Z);
         if (!s) { gl.bindTexture(gl.TEXTURE_2D, one); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); }
         into(b.tex, (X & 7) * n, (Z & 7) * n, n);
         if (s) put(shelf, turnOf(t, o).map(q => [((s.n & 15) + (q & 1)) / 16, ((s.n >> 4) + (q >> 1)) / 16])); else put(one, WHOLE);
       }
       if (shade[i]) lay(x, b, X, Z, n, shadowOf(shade[i]));
-      if (use === PAD) lay(x, b, X, Z, n, padOf(rec, off));
+      if (use === PAD) lay(x, b, X, Z, n, padOf(rec, off, own));
     }
     for (const b of touched) { gl.bindTexture(gl.TEXTURE_2D, b.tex); gl.generateMipmap(gl.TEXTURE_2D); }
     for (const [b, X, Z] of back) x.putImageData(squareOf(b, X, Z, px), X * px, Z * px);

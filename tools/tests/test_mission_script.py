@@ -108,7 +108,7 @@ class WordsTest(unittest.TestCase):
                                         "add 1 to counter 1")
         self.assertIn("any team takes zone 1", d["rules"][1])
         self.assertIn("send in 1 Farmer here", d["rules"][2])
-        self.assertIn("Health of Lion: 90", d["setup"])
+        self.assertIn("In Capture, Lion comes back 90 steps after it died 25 a second", d["setup"])
 
     def test_a_counter_says_what_it_counts(self):
         d = self.run_js(

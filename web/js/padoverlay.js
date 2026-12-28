@@ -90,6 +90,12 @@ function padArt() {
           looks: QUAD().map((_, k) => [...recs.values()].map(r => r.subarray(k * 28, k * 28 + 7))) };
   return art;
 }
+// the tiles whose cell is one of TL.setOwnCells(), as records: a save puts those cells into the atlas
+export function ownTiles() {
+  const a = padArt(), out = [];
+  for (const recs of a && a.own ? [...a.big.values(), ...(a.small ? a.small.values() : [])] : []) for (let o = 0; o < recs.length; o += 28) out.push(recs.slice(o, o + 28));
+  return out;
+}
 // first tile of a pad's square; -1: off the tile grid or the map
 function squareOf([cx, cz]) {
   const x = cx - 0.5, z = cz - 0.5;
