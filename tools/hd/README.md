@@ -11,7 +11,7 @@ A map made for HD looks in the editor as it does in the game, because the game's
 They hold nothing from the game's disc: the pictures and the shapes are made in the browser from the player's own. The same files
 run on Windows, macOS and Linux.
 
-- Built from team-buddies-online, `main`, commit `4cd7c16`, `hd_arms.dat` with them. The game's files are taken unchanged. From the same
+- Built from team-buddies-online, `main`, commit `f0794db`, `hd_arms.dat` with them. The game's files are taken unchanged. From the same
   commit are `tools/hd_arms.py`, which reads and writes such drawings, and the tools that read a 3D model from a file
   (`tools/hd_arm_obj.py`, `hd_textured_obj.py`, `hd_model_files.py`, `hd_scene_model.py`).
 - To build them again: `sh tools/hd/build.sh <the game's repository>`, then change the commit above.
@@ -22,5 +22,4 @@ run on Windows, macOS and Linux.
   are read and drawn by the page itself (`web/js/ownmodels.js`), as `runtime/hd_textured.cpp` does it in the game.
 - `shim/thread` and `shim/future` stand in for the threads the browser build has not got.
 
-What the game does not redraw keeps its original look here too: the training target, the plaque and the Japanese bridge. So do the pads
-of 3 x 3 crates, which the game does redraw: `hd_pad_part()` lies in its `hd_land.cpp`, which `hdmodels.wasm` has not got.
+The pads of 3 x 3 crates keep their original look here, though the game redraws them: `hd_pad_part()` lies in its `hd_land.cpp`, which `hdmodels.wasm` has not got.
