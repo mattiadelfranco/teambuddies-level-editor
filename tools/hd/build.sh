@@ -16,7 +16,7 @@ make() { # <file> <source>...
     -mexec-model=reactor -Wl,--export-dynamic -Wl,--strip-all -Wl,-z,stack-size=1048576 -lwasi-emulated-process-clocks -o "$WEB/$out"
   ls -l "$WEB/$out"
 }
-make hd.wasm "$HERE/painter.cpp" "$RUNTIME/hd_neon.cpp" "$RUNTIME/hd_net.cpp" "$RUNTIME/hd_tone.cpp"
-make hdmodels.wasm "$HERE/models.cpp" "$HERE/sheets.cpp" "$HERE/buddies.cpp" "$RUNTIME/hd_kept.cpp" "$RUNTIME/hd_tone.cpp"
+make hd.wasm "$HERE/painter.cpp" "$RUNTIME/hd_neon.cpp" "$RUNTIME/hd_net.cpp" "$RUNTIME/hd_tone.cpp" "$RUNTIME/hd_pad_cells.cpp"
+make hdmodels.wasm "$HERE/models.cpp" "$HERE/sheets.cpp" "$HERE/buddies.cpp" "$RUNTIME/hd_kept.cpp" "$RUNTIME/hd_tone.cpp" "$RUNTIME/hd_pad_cells.cpp"
 make hdsimpler.wasm "$HERE/simpler.cpp" "$RUNTIME/hd_simpler.cpp"
 cp "$1/hd/hd_arms.dat" "$WEB/hd_arms.dat"
