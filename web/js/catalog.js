@@ -23,6 +23,9 @@ const $ = id => document.getElementById(id);
 export const RISKY = {
   30: 'Nursery Crimes', 35: 'Rong Bros and Inflammable Cannibals', 44: 'Sub Zero Hero', 49: 'Bow Wow Kapow', 50: 'the tutorial',
 };
+// Kung Fu and the first five Super Buddies: the game never puts one that a level names on the map, whatever the battle.
+// A map that has one already keeps it.
+export const NEVER_COMES = new Set([2, 36, 37, 38, 39, 40]);
 const odd = i => RISKY[i] || !(store.cat.s6Models || {})[i];      // these, and the ones with no picture ("Dummy 3")
 
 let importModel = null;      // set by main.js -> view3d.importModel
@@ -147,9 +150,9 @@ function placedOf() {
 }
 function unitsOf() {
   const cat = store.cat;
-  return cat.s6Names.map((n, u) => {
+  return cat.s6Names.map((n, u) => u).filter(u => !NEVER_COMES.has(u)).map(u => {
     const dat = (cat.s6Models || {})[u];
-    return thing(unitName(n), odd(u) ? 'odd' : 'units', {
+    return thing(unitName(cat.s6Names[u]), odd(u) ? 'odd' : 'units', {
       find: 'unit animal ' + (RISKY[u] || ''), pic: () => (dat ? TH.globalThumb(String(dat)) : Promise.resolve(null)),
       same: it => it.k === 's6' && store.ed.s6.records[it.i][0] === u,
       arm() { P.arm({ label: this.name, img: this.pic(), ghost: [dat ? { dx: 0, dz: 0, dat: String(dat) } : { dx: 0, dz: 0, square: 0.35, col: '#f9ca24' }],

@@ -11,7 +11,7 @@ import * as ZC from './zonecard.js';
 import { decorationCard, wearsCard } from './scene.js';
 import { chooseHidden, dropPics, fillPics, hiddenPicture } from './hiddenpicker.js';
 import { toyPicture } from './itempicker.js';
-import { armCopy, armRoute, catalogPicture, RISKY } from './catalog.js';
+import { armCopy, armRoute, catalogPicture, NEVER_COMES, RISKY } from './catalog.js';
 import { words } from './mission.js';
 import { timeText } from './script.js';
 import { crateIcon } from './zonecard.js';
@@ -183,7 +183,7 @@ const POINTS = {
 function unitCard(F, i) {
   const st = store.ed, r = st.s6.records[i], sides = Math.max(4, r[1] + 1);
   F.innerHTML = `${RISKY[r[0]] ? `<p class="zc-warn">Made for one story mission (${esc(RISKY[r[0]])}). On other maps it is often invisible, and a bomb dog still kills who touches it.</p>` : ''}
-    ${field('What', `<select id="if-type">${store.cat.s6Names.map((n, k) => opt(k, unitName(n), r[0])).join('')}</select>`)}
+    ${field('What', `<select id="if-type">${store.cat.s6Names.map((n, k) => (NEVER_COMES.has(k) && k !== r[0] ? '' : opt(k, unitName(n), r[0]))).join('')}</select>`)}
     ${field('Side', `<select id="if-team">${Array.from({ length: sides }, (_, k) => opt(k, 'Team ' + (k + 1), r[1])).join('')}</select>`)}
     <div class="box walks"><h3>Walks</h3><div class="chips" role="group" aria-label="Walks">${['Freely', ...st.pts.s16.map((_, k) => `<i class="dot" style="background:${It.routeColor(k)}"></i>Route ${k + 1}`)].map((t, k) =>
       `<button type="button" data-route="${k}" aria-pressed="${k === r[2]}">${t}</button>`).join('')}</div>
