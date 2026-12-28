@@ -1,6 +1,6 @@
-// The game's own runtime/hd_model.cpp with one door more, for models.cpp. The game knows a picture by the 64 x 64 texels around it
+// The game's own game/hd/models/hd_model.cpp with one door more, for models.cpp. The game knows a picture by the 64 x 64 texels around it
 // in the video memory; the small ones, of 32 x 32, lie there among others that a level's files do not say. Here they go by name.
-#include "hd_model.cpp"
+#include "game/hd/models/hd_model.cpp"
 struct Small { const char* name; Sheet sheet; int u, v; }; // where in the 64 x 64 its drawing is
 static const Small SMALL[] = {{"BEACON", BEACON, 0, 32}, {"BEACON_R", BEACON, 0, 32}, {"BUSSTOP", BUS_STOP, 0, 32}, {"FOOTBALL", GOAL, 0, 32}, {"JAPAN1", HUT, 0, 32}, {"LAMP_OFF", LANTERN, 32, 32},
                               {"LAMP_ON", LANTERN, 32, 32}, {"PHOENIX", PHOENIX, 0, 0}, {"ANKH_TAG", ANKH, 0, 0}, {"AXE", SPADE, 32, 32}};

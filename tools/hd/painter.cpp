@@ -1,7 +1,7 @@
-// The HD ground of the game (its runtime/hd_land.cpp, taken as it is) for the level editor's page: web/js/hd.wasm, made by
+// The HD ground of the game (its game/hd/ground/hd_land.cpp, taken as it is) for the level editor's page: web/js/hd.wasm, made by
 // build.sh. The editor's heights and tiles go into the two tables the painter reads from the game's memory, its shapes come
 // out as triangles. Nothing of a level is in here: the page hands it the pictures from the player's own disc.
-#include "hd_land.cpp"
+#include "game/hd/ground/hd_land.cpp"
 #include <cstdarg>
 static u16 s_vram[1024 * 512], s_ram[0x20000];
 static const u32 T = 0x1000, V = 0x20000;
