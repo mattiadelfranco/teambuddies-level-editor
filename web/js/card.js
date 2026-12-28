@@ -8,6 +8,7 @@ import * as T from './teams.js';
 import * as P from './placing.js';
 import * as ST from './statics.js';
 import * as ZC from './zonecard.js';
+import { decorationCard, wearsCard } from './scene.js';
 import { chooseHidden, dropPics, fillPics, hiddenPicture } from './hiddenpicker.js';
 import { toyPicture } from './itempicker.js';
 import { armCopy, armRoute, catalogPicture, RISKY } from './catalog.js';
@@ -218,7 +219,8 @@ function objectCard(F, i) {
     ${field('Height', `<input id="if-alt" type="number" value="${r[2]}" aria-label="Height">${r[2] === low ? '<small>on the ground</small>'
       : '<button type="button" class="pill" id="if-snap">Put it on the ground</button>'}`)}
     ${field('When it is hit', `<select id="if-prof">${ST.profileChoices(r[4], raw).map(([g, list]) => `<optgroup label="${g}">${
-      list.map(k => opt(k, ST.profileText(k), r[4])).join('')}</optgroup>`).join('')}</select>`)}`;
+      list.map(k => opt(k, ST.profileText(k), r[4])).join('')}</optgroup>`).join('')}</select>`)}<div id="if-wears"></div>`;
+  wearsCard($('if-wears'), raw);
   if ($('if-team')) $('if-team').onclick = () => selectTeam(team);
   $('if-prof').onchange = e => store.apply(s => { s.ed.inst[i][4] = +e.target.value; });
   $('if-alt').onchange = e => store.apply(s => { s.ed.inst[i][2] = +e.target.value | 0; });
@@ -269,7 +271,7 @@ function switchCard(F, i) {
   wireRules(F);
 }
 
-const KIND = { s0: 'teams', cz: 'crate zones', tp: 'tunnel ends', s6: 'units', tr: 'turrets and vehicles', in: 'objects',
+const KIND = { s0: 'teams', cz: 'crate zones', tp: 'tunnel ends', s6: 'units', tr: 'turrets and vehicles', in: 'objects', hm: 'decorations',
   fs: 'ending spots', hw: 'items at the start', pu: 'power-ups', fp: 'forward posts', hp: 'home posts', wp: 'route points', bc: 'black crates', sw: 'switches', ea: 'areas' };
 function groupCard(F, sel) {
   const n = {};
@@ -299,7 +301,7 @@ export function duplicate() {
 }
 
 // ---- the card itself ----
-const C = { s6: unitCard, tr: turretCard, in: objectCard, tp: tunnelCard, cz: zoneCard, bc: blackCard, sw: switchCard, ea: areaCard, ...POINTS };
+const C = { s6: unitCard, tr: turretCard, in: objectCard, hm: decorationCard, tp: tunnelCard, cz: zoneCard, bc: blackCard, sw: switchCard, ea: areaCard, ...POINTS };
 let shut = '', shown = '', dragging = false;       // shut: the selection whose card was closed with ✕
 const nameOf = () => It.selection().map(s => s.k + s.i).join();
 

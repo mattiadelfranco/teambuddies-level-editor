@@ -6,7 +6,7 @@
 //   s0 / s6 raw values:       world units -> canvas (raw_x/... via tile*8)
 import { store, tos16, CORNER, snapPad } from './store.js';
 import { OWN_TOY, recordName, newRecord, defaultProfile, title } from './statics.js';
-import { modelName, placeNames, unitName } from './names.js';
+import { modelName, ownModelName, placeNames, unitName } from './names.js';
 import { specials } from './specials.js';
 import { areas, copyArea, removeArea, zoneKind } from './script_edit.js';
 import { moveTo, zoneSpot, toZone } from './script.js';
@@ -94,8 +94,14 @@ export function items() {
     k: 'in', i, x: r[1], z: 8 * map.n - r[3], alt: r[2], rot: r[5], m: r[0],
     raw: l.models[r[0]] || '', lbl: modelName(l.models[r[0]]), col: '#a29bfe', small: true,
   }));
+  // the level's own HD models that decorate (scene.js): only on a map made for the HD graphics, the only ones that show them
+  if (store.view.hd) st.scene.placed.forEach((p, i) => out.push({
+    k: 'hm', i, x: p.at[0] * 8, z: 8 * (map.n - p.at[1]), own: p, lbl: ownModelName(p.model), col: '#ff9ee5', small: true,
+  }));
   return out;
 }
+// what stands on the map as scenery, shown and hidden together
+export const isScenery = k => k === 'in' || k === 'hm';
 
 // the black crates and switches of the battle whose rules are shown (store.msn)
 let things = null, thingsRev = -1;
@@ -202,6 +208,8 @@ export function moveItem(it, wx, wz) {
   } else if (it.k === 'in') {
     st.inst[it.i][1] = Math.round(wx);
     st.inst[it.i][3] = Math.round(8 * map.n - wz);
+  } else if (it.k === 'hm') {
+    st.scene.placed[it.i].at = decorationAt(wx, wz);
   } else if (it.k === 'tp') {
     const r = st.s10[it.i];
     const w = r[4] - r[2], h = r[5] - r[3];
@@ -354,6 +362,17 @@ export function addObject(modelIdx, wx, wz) {
   return !!tpl;
 }
 
+// one of the level's own HD models as a decoration
+const decorationAt = (wx, wz) => [wx / 8, map.n - wz / 8].map(v => Math.round(Math.max(0, Math.min(map.n, v)) * 100) / 100);
+export const MOST_DECORATIONS = 8192;
+export function addDecoration(model, wx, wz) {
+  const list = store.ed.scene.placed;
+  if (list.length >= MOST_DECORATIONS) return `A map has room for ${MOST_DECORATIONS} decorations.`;
+  list.push({ model, at: decorationAt(wx, wz), shadow: 1 });
+  store.sel = { k: 'hm', i: list.length - 1 };
+  return null;
+}
+
 export function addExtra(type, team = 0, wx, wz) {
   const st = store.ed;
   st.extra.push(newRecord(type, wx !== undefined ? Math.round(wx) & 0xffff : 4 * map.n,
@@ -441,6 +460,11 @@ export function duplicateSel() {
   } else if (sel.k === 'in') {
     const r = st.inst[sel.i].slice(); r[1] -= 8;
     st.inst.push(r); store.sel = { k: 'in', i: st.inst.length - 1 };
+  } else if (sel.k === 'hm') {
+    const list = st.scene.placed, p = list[sel.i];
+    if (list.length >= MOST_DECORATIONS) { store.sel = null; return; }
+    list.push({ ...p, at: [p.at[0] >= map.n - 1 ? p.at[0] - 1 : p.at[0] + 1, p.at[1]] });
+    store.sel = { k: 'hm', i: list.length - 1 };
   } else if (sel.k === 'cz') {
     const r = st.s3[sel.i].slice();
     if (r.length < 3) r[2] = sel.i;   // il server clona la FORMA di questa zona
@@ -487,6 +511,7 @@ export function deleteSel() {
   if (sel.k === 's6') st.s6.records.splice(sel.i, 1);
   else if (sel.k === 'tr') st.extra.splice(sel.i, 1);
   else if (sel.k === 'in') st.inst.splice(sel.i, 1);
+  else if (sel.k === 'hm') st.scene.placed.splice(sel.i, 1);
   else if (sel.k === 'ea') {
     try { removeArea(JSON.parse(JSON.stringify(store.script())), ...areaAt(sel.i)); } catch (e) { return e.message[0].toUpperCase() + e.message.slice(1) + '.'; }
     removeArea(store.ownScript(), ...areaAt(sel.i));
@@ -549,7 +574,7 @@ export function toggleSelected(it) {
 // the items whose marker is inside the rectangle (canvas world units); add: to the selection there is
 export function selectRect(x0, z0, x1, z1, add, showObjects = true) {
   const ax = Math.min(x0, x1), bx = Math.max(x0, x1), az = Math.min(z0, z1), bz = Math.max(z0, z1);
-  const hit = shown().filter(it => (showObjects || it.k !== 'in')
+  const hit = shown().filter(it => (showObjects || !isScenery(it.k))
     && it.x >= ax && it.x <= bx && it.z >= az && it.z <= bz);
   const cur = add ? selection().slice() : [];
   for (const it of hit) if (!cur.some(s => s.k === it.k && s.i === it.i)) cur.push({ k: it.k, i: it.i });

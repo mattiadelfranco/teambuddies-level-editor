@@ -30,6 +30,7 @@ import tb_pld
 import tb_tbmap
 import tb_toys
 import tb_hold
+import tb_scene
 import tb_weapons
 import tb_shapes
 import tb_workshop
@@ -1718,10 +1719,12 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def _file(self, path):
-        b = open(path, "rb").read()
+        with open(path, "rb") as f:
+            self._bytes(f.read(), MIME.get(os.path.splitext(path)[1], "application/octet-stream"))
+
+    def _bytes(self, b, kind):
         self.send_response(200)
-        self.send_header("Content-Type", MIME.get(os.path.splitext(path)[1],
-                                                  "application/octet-stream"))
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
@@ -1849,9 +1852,16 @@ class H(BaseHTTPRequestHandler):
                             lvl.setdefault("smallPads", {})[t] = k["small"]
                     lvl["s2"] = tb_tbmap.own_hidden(entry, lvl["s2"])
                     lvl["weapons"] = tb_weapons.level_set(edit) if is_mod else {}
+                    lvl["scene"] = tb_scene.level_scene(edit)
                 return self._json(lvl)
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
+        if self.path.startswith("/api/scene_model/"):   # one of the level's own HD models: /api/scene_model/<entry>/<name>
+            try:
+                entry, name = self.path.split("/")[3:]
+                return self._bytes(tb_scene.model(tb_level.level_folder(level_entry(entry))[0], name), "application/octet-stream")
+            except (OSError, ValueError):
+                return self._json({"err": "unknown model"}, 404)
         if self.path.startswith("/api/base/"):   # the game's level this one is made from: the HD pictures are painted from it
             entry = self.path.split("/")[-1].split("?")[0]
             if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
@@ -1943,14 +1953,14 @@ class H(BaseHTTPRequestHandler):
                 except (OSError, ValueError, KeyError, TypeError) as e:
                     return self._json({"ok": False, "err": str(e)}, 400)
             try:   # the level a request changes: one of the game's, its edit in the data folder
-                if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics"):
+                if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics", "/api/scene_model"):
                     entry = body["entry"] = level_entry(body.get("entry", ""))
                 elif self.path == "/api/import_cell":   # it writes to dst: that is the level checked, not "entry"
                     entry = body["dst"] = level_entry(body.get("dst", ""))
                     body["src"] = level_entry(body.get("src", ""))
             except ValueError as e:
                 return self._json({"ok": False, "err": str(e)}, 400)
-            if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics", "/api/import_cell", "/api/build"):
+            if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics", "/api/scene_model", "/api/import_cell", "/api/build"):
                 why = check_edit(body, entry) if self.path != "/api/build" else ""
                 if why:
                     return self._json({"ok": False, "err": why}, 409)
@@ -1963,6 +1973,9 @@ class H(BaseHTTPRequestHandler):
                 crates = body["edits"].pop("crates", None)
                 size, kept = body["edits"].pop("padSize", None), body["edits"].pop("bigCrates", None)
                 weapons = body["edits"].pop("weapons", None)
+                scene = body["edits"].pop("scene", None)
+                if scene is not None:
+                    tb_scene.save(tb_tbmap.edit_folder(body["entry"]), scene)      # first: it refuses what is wrong before it writes
                 if own:                        # before anything is written
                     tb_tbmap.check_crates(crates, size or 2, kept)
                 if weapons is not None:
@@ -2019,6 +2032,14 @@ class H(BaseHTTPRequestHandler):
                 if WORK and EDIT_LEVEL:   # its id stays the one it was made with: the package is replaced, not added
                     body["id"] = custom_map().get("id", "")
                 self._json(export_to_game(body["entry"], body))
+            elif self.path == "/api/scene_model":   # a new HD model from the player's own files: in the edit, on the level once saved
+                try:
+                    files = {k: base64.b64decode(body[k]) for k in ("glb", "obj", "png") if body.get(k)}
+                    made = tb_scene.add(tb_tbmap.edit_folder(body["entry"]), str(body.get("title", "")), files,
+                                        float(body.get("height") or 0), bool(body.get("outline", True)))
+                except (TypeError, ValueError) as e:
+                    return self._json({"ok": False, "err": str(e)}, 400)
+                self._json({"ok": True, **made})
             elif self.path == "/api/graphics":   # what the map is made for (look.js), and an empty map's size: in its package at once
                 if body.get("size"):
                     tb_tbmap.resize_empty(body["entry"], body["size"])

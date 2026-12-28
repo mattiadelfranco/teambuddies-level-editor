@@ -44,9 +44,13 @@ def boxes(dat):
 
 
 def read_png(path):
-    """(width, height, rows of (r, g, b) tuples) of a PNG of 8 bits a channel, not interlaced; alpha is left out."""
+    """png_rows() of that file."""
     with open(path, "rb") as f:
-        d = f.read()
+        return png_rows(f.read())
+
+
+def png_rows(d):
+    """(width, height, rows of (r, g, b) tuples) of a PNG of 8 bits a channel, not interlaced; alpha is left out."""
     if d[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("the texture is not a PNG file")
     at, head, pal, packed_ = 8, None, None, b""

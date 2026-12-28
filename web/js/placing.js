@@ -11,7 +11,8 @@ const $ = id => document.getElementById(id);
 //  team: 'tr' or 's6' to ask whose it is, stopped(): when the person stops it, done: true for a "Done" button in place of
 //  "Stop"}. To have a thing of the map chosen instead: {kinds: the kinds of item, name(it), refuse(it): why not this one,
 //  else '', pick(it): it was clicked}; the views light up the one under the pointer (lit)
-// a part of the ghost, dx, dz tiles from the pointer: {square: half its side, col}, {model: name} or {dat: entry}
+// a part of the ghost, dx, dz tiles from the pointer: {square: half its side, col}, {model: name}, {dat: entry}
+// or {own: how one of the level's own HD models stands there (ownmodels.js)}
 export let armed = null;
 export let lit = null;
 export const isLit = it => !!lit && lit.k === it.k && lit.i === it.i;
@@ -39,7 +40,7 @@ const show = () => {
     im.alt = '';
     im.src = u;
     box.replaceChildren(im);
-    if ((armed.ghost || []).some(p => p.model || p.dat)) $('ghost').src = u;
+    if ((armed.ghost || []).some(p => p.model || p.dat || p.own)) $('ghost').src = u;
   }).catch(() => {});
 };
 

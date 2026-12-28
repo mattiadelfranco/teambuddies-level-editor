@@ -22,6 +22,7 @@ import tempfile
 import zlib
 
 import hd_arm_obj
+import hd_model_files
 import hd_textured_obj
 import tb_weapons
 
@@ -352,7 +353,7 @@ def model(body):
             with open(os.path.join(tmp, "model.png"), "wb") as f:
                 f.write(files["png"])
             side = max(hd_arm_obj.read_png(os.path.join(tmp, "model.png"))[:2])
-            tris = hd_textured_obj.laid(hd_textured_obj.with_normals(hd_textured_obj.read_obj(path)), box, axes, scale)
+            tris = hd_textured_obj.laid(hd_textured_obj.with_normals(hd_model_files.read_obj(path)), box, axes, scale)
             if side > 1024:
                 raise ValueError("The picture is larger than 1024 x 1024. Make it smaller first.")
             return made(hd_textured_obj.record(tris, hd_textured_obj.picture_only(files["png"]), ink))

@@ -39,9 +39,9 @@ const tell = err => { if (err) store.say('⚠ ' + err); };
 // the items like this one: the same kind, and the same model / unit type / turret type
 function likeThis(it) {
   const st = store.ed;
-  const key = o => o.k === 'in' ? st.inst[o.i][0] : o.k === 's6' ? st.s6.records[o.i][0] : o.k === 'tr' ? st.extra[o.i][5] : o.k === 'ea' ? o.kind : 0;
+  const key = o => o.k === 'in' ? st.inst[o.i][0] : o.k === 's6' ? st.s6.records[o.i][0] : o.k === 'tr' ? st.extra[o.i][5] : o.k === 'ea' ? o.kind : o.k === 'hm' ? o.own.model : 0;
   const k = key(it);
-  return It.items().filter(o => o.k === it.k && key(o) === k && (o.k !== 'in' || store.view.layers.obj));
+  return It.items().filter(o => o.k === it.k && key(o) === k && (!It.isScenery(o.k) || store.view.layers.obj));
 }
 
 // x, y: the page position of the click; it: the item under it (null: empty ground); w: the ground point there

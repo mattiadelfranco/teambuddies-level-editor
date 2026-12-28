@@ -2,7 +2,9 @@
 // consumes the same mesh JSON as view3d (api.models3d / api.global3d) and
 // returns dataURL images, cached by key.
 import { api } from './api.js';
+import { store } from './store.js';
 import * as HDM from './hdmodels.js';
+import { model as ownModel } from './ownmodels.js';
 
 const SIZE = 192;
 let gl = null, pr = null, loc = null, cv = null, hd = null;
@@ -146,7 +148,9 @@ function render(batches, texMap) {
 // the same picture of a thing in its HD look; null: it has none, the original shows
 async function renderHd(entry, name) {
   const m = await HDM.model(entry, name).p;
-  if (!m || !m.how) return null;
+  return m && m.how ? drawHd(m) : null;
+}
+function drawHd(m) {
   const job = queue.then(() => {
     init();
     hd = hd || new HDM.Painter(gl);
@@ -195,4 +199,11 @@ export async function globalThumb(dat) {
   })();
   done.set(key, p);
   return p;
+}
+
+// thumbnail of one of the level's own HD models
+export async function ownThumb(name) {
+  const key = 'own/' + store.entry + '/' + name;
+  if (!done.has(key)) done.set(key, ownModel(name).p.then(m => m && drawHd(m)));
+  return done.get(key);
 }

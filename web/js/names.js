@@ -77,3 +77,6 @@ export function placeNames(list) {
     return t + ' ' + n[t];
   });
 }
+
+// one of the level's own HD models, by its file's name: "candy-tree" is "Candy tree"
+export const ownModelName = file => { const s = file.replace(/[-_]+/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };

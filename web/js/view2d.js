@@ -2,7 +2,7 @@
 // matrix so picking stays exact. Left drag on the ground or right drag moves over it, the wheel zooms, Shift + drag
 // selects.
 import { store } from './store.js';
-import { items, shown, owner, isSelected, padHalf, selectRect } from './items.js';
+import { items, shown, owner, isScenery, isSelected, padHalf, selectRect } from './items.js';
 import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke, strokeActive } from './terrain.js';
 import * as TL from './tiles.js';
@@ -21,6 +21,7 @@ import { lines } from './mappanel.js';
 import { spots } from './spots.js';
 import { map as MAP } from './size.js';
 import * as HDM from './hdmodels.js';
+import { standIn } from './ownmodels.js';
 
 // the world is 8 units a tile: MAP.w across (512 on one of the game's maps)
 
@@ -237,10 +238,10 @@ function drawSections() {   // routes, outlines and the lists the editor only sh
 // an object as its picture, upright however the map is turned; false while there is none (a dot stands for it then)
 const pics = new Map();
 function picture(it, on) {
-  const key = store.entry + it.raw + HDM.look();
+  const as = it.own || standIn(it.raw), key = store.entry + (as ? '/own/' + as.model : it.raw + HDM.look());
   if (!pics.has(key)) {
     pics.set(key, null);
-    catalogPicture('in', it.i).then(u => {
+    catalogPicture(it.k, it.i).then(u => {
       if (!u) return;
       const im = new Image();
       im.onload = () => { pics.set(key, im); draw(); };
@@ -326,9 +327,9 @@ function drawMarkers() {
     }
   }
   for (const it of list) {
-    if (it.k === 'in' && !store.view.layers.obj && !P.choosing('in')) continue;
+    if (isScenery(it.k) && !store.view.layers.obj && !P.choosing('in')) continue;
     const isSel = on(it);
-    if (it.k === 'in' && picture(it, isSel)) continue;
+    if (isScenery(it.k) && picture(it, isSel)) continue;
     ctx.strokeStyle = isSel ? '#fff' : '#000';
     ctx.lineWidth = (isSel ? 2.5 : 1) * px;
     ctx.fillStyle = it.k === 'in' ? modelColor(it.raw) : it.col;
@@ -354,8 +355,8 @@ function pickChoice(wx, wz) {
 function pick(wx, wz) {
   let best = null, bd = 14 * px;
   for (const it of shown()) {
-    if (it.k === 'in' && !store.view.layers.obj) continue;
-    const d = Math.hypot(it.x - wx, it.z - wz) * (it.k === 'in' ? 1.25 : 1);
+    if (isScenery(it.k) && !store.view.layers.obj) continue;
+    const d = Math.hypot(it.x - wx, it.z - wz) * (isScenery(it.k) ? 1.25 : 1);
     if (d < bd) { bd = d; best = it; }
   }
   return best;

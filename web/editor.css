@@ -138,6 +138,15 @@ canvas#pl-atlas, canvas#im-atlas { width: 100%; image-rendering: pixelated; bord
 .cat-pic img { max-width: 100%; height: 70px; object-fit: contain; }
 .cat-name { display: block; font-size: 12.5px; line-height: 1.2; margin-top: 4px; overflow-wrap: anywhere; }
 .cat-n { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--dim); font-size: 11.5px; padding: 3px; }
+.own-model { display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px; align-items: center; margin-top: 10px; }
+.own-model .line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.own-model small { display: block; color: var(--dim); }
+.own-form { margin-top: 10px; }
+.own-form .field > input[type=text] { flex: 1; min-width: 0; }
+.own-form .line { display: flex; gap: 8px; margin-top: 10px; }
+label.link { position: relative; cursor: pointer; }
+label.link input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+label.link:focus-within { outline: 2px solid var(--y); }
 
 /* ---- teams (teamlist.js) ---- */
 .tm-row { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 5px 6px; margin: 6px 0; }
