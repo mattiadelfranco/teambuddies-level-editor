@@ -21,6 +21,7 @@ const copy = o => JSON.parse(JSON.stringify(o));
 const icon = d => { const b = el('span', 'ws-ic'); b.innerHTML = `<svg class="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`; return b.firstChild; };
 const FIRE = 'M7 5l12 7-12 7z', TURN = 'M4 12a8 8 0 1 0 2.5-5.8M4 5v4h4', BACK = 'M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3';
 
+const query = new URLSearchParams(location.search);
 let game = null, can = null;      // the game's own values (tb_weapons.game); {places, bases} (tb_workshop.places)
 let mine = [];                    // the weapons made here: {saved: as on the disk or null, now, past: what Undo brings back}
 let cur = null, tab = 'look', view = null, open = false, asked = 0;
@@ -114,7 +115,7 @@ async function save() {
     m.now = weapon; m.saved = copy(weapon); step = '';
     let also = '';
     if (was !== null) also = await intoMap(m, was) ? ' The map has it too, as it is now: save the map to keep it.' : '';
-    store.say(`Saved. ${weapon.name} is in your weapons${also ? '.' + also : ', ready for a battle.'}`);
+    store.say(`Saved. ${weapon.name} is in your weapons${also ? '.' + also : '.'}`);
   } catch (e) { store.say('⚠ ' + e.message); }
   render();
 }
@@ -640,7 +641,7 @@ async function crates(toy) {      // which pile of this map's crates builds it
 }
 function useBox() {
   const w = cur.now, there = inMap(cur), name = cfg.map && cfg.map.name ? `“${cfg.map.name}”` : 'this map', act = el('div', 'ws-row'), out = [];
-  if (!store.ed) return [box('Use it', 'Save it, and it is in the launcher’s Weapons list, ready for a battle. To put it in a level of yours, open that level in the editor and come to the Weapon workshop from there.')];
+  if (!store.ed) return [box('Use it', 'Save it, and it is in the launcher: put it in a set of yours to find it in battles. To put it in a level of yours, open that level in the editor: its Crates page has your weapons too.')];
   if (there === null) {
     act.append(button('Put it in this map…', 'pill main', async () => {
       if (dirty(cur)) await save();
@@ -658,7 +659,7 @@ function useBox() {
     } else out.push(el('p', 'hint', `In ${name}: everybody who plays the map finds it, online too.`));
     act.append(button('Take it out of this map', 'pill', async () => { if (await intoMap(null, there)) store.say('The map doesn’t have it any more. Save the map to keep it so.'); render(); }));
   }
-  return [box('Use it', 'Save it, and it is in the launcher’s Weapons list, ready for a battle. It replaces no weapon of the game.', ...out, act, el('p', 'hint', `A battle has room for ${MOST_OWN} new weapons.`))];
+  return [box('Use it', 'Save it, and it is in the launcher: put it in a set of yours to find it in battles. It replaces no weapon of the game.', ...out, act, el('p', 'hint', `A battle has room for ${MOST_OWN} new weapons.`))];
 }
 function placeBox() {      // only for who wants it: in the place of a weapon of the game
   const w = cur.now, d = el('details', 'box ws-more'), act = el('div', 'ws-row');
@@ -684,7 +685,30 @@ function placeBox() {      // only for who wants it: in the place of a weapon of
 }
 const nameTab = () => [iconBox(), ...useBox(), placeBox(), button('Delete this weapon…', 'link ws-delete', remove)];
 
+// ---- the player's weapons in the window that picks what a map's crates build (recipes.js) ----
+export async function notInMap() {      // those the map has not yet, that replace none: [{id, name, png or toy: its picture}]
+  await load();
+  return mine.filter(m => m.saved && m.saved.place === null && inMap(m) === null).map(({ saved: w }) => {
+    const k = w.icon ?? game.toys[toyOf(w.base)].icon;
+    return { id: w.id, name: w.name, png: w.icon_png, toy: Object.keys(game.toys).map(Number).find(t => game.toys[t].icon === k) };
+  });
+}
+export async function putInMap(id) {      // the toy it is there; null: it could not go in, and why was said
+  const m = mine.find(x => x.saved && x.saved.id === id);
+  return await intoMap(m) ? inMap(m) : null;
+}
+
 // ---- opening and closing ----
+let loading = null;
+function load() {      // once: the game's own values and the weapons made so far
+  return loading ||= (async () => {
+    const [g, w] = await Promise.all([api.weapons(), api.workshop()]);
+    for (const x of w.weapons) for (const [f, l] of Object.entries(x.looks)) if (l.models && !l.pieces) try { for (const [h, d] of Object.entries(l.models)) await brought(l, f, h, d, (l.from || {})[h]); delete l.from; } catch (e) { /* as it is */ }      // made before the builder was
+    game = g; can = { places: w.places, bases: w.bases };
+    mine = w.weapons.map(x => ({ saved: x, now: copy(x), past: [] }));
+    cur = mine.find(m => m.saved.id === query.get('weapon')) || mine[0] || null;      // the one the launcher asks for
+  })().catch(e => { loading = null; throw e; });
+}
 async function show_(yes) {
   open = yes;
   document.body.classList.toggle('ws', yes);
@@ -695,16 +719,12 @@ async function show_(yes) {
   $('ws-map').setAttribute('aria-pressed', String(!yes)); $('ws-open').setAttribute('aria-pressed', String(yes));
   $(yes ? 'ws-stage' : 'viewport').append($('toast'));
   if (!yes) { leave(); return; }
-  if (!game) {
+  if (!view) {
     try {
-      const [g, w] = await Promise.all([api.weapons(), api.workshop()]);
-      game = g; can = { places: w.places, bases: w.bases };
-      for (const x of w.weapons) for (const [f, l] of Object.entries(x.looks)) if (l.models && !l.pieces) try { for (const [h, d] of Object.entries(l.models)) await brought(l, f, h, d, (l.from || {})[h]); delete l.from; } catch (e) { /* as it is */ }      // made before the builder was
-      mine = w.weapons.map(x => ({ saved: x, now: copy(x), past: [] }));
-      cur = mine[0] || null;
+      await load();
       view = new WeaponView($('ws-cv'));
       teams();
-    } catch (e) { $('ws-empty').replaceChildren(el('h2', '', 'The workshop could not open'), el('p', 'lead', e.message)); $('ws-empty').hidden = false; game = null; return; }
+    } catch (e) { $('ws-empty').replaceChildren(el('h2', '', 'The workshop could not open'), el('p', 'lead', e.message)); $('ws-empty').hidden = false; return; }
   }
   render();
 }
@@ -763,5 +783,5 @@ export function init() {
     const k = e.key.toLowerCase(), cmd = e.metaKey || e.ctrlKey, writing = document.activeElement.matches('input:not([type=range],[type=checkbox],[type=color]), textarea');
     if (cmd && k === 's') { e.preventDefault(); if (writing) document.activeElement.blur(); save(); } else if (cmd && k === 'z' && !writing && !e.shiftKey) { e.preventDefault(); undo(); }
   });
-  if (cfg.weapons || new URLSearchParams(location.search).get('go') === 'weapons') show_(true);
+  if (cfg.weapons || query.get('go') === 'weapons') show_(true);
 }
