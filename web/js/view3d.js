@@ -6,7 +6,7 @@
 import { recordModel } from './statics.js';
 import { store } from './store.js';
 import { lines } from './mappanel.js';
-import { shown, heightAt, isSelected, padHalf, selectRect } from './items.js';
+import { shown, heightAt, isScenery, isSelected, padHalf, selectRect } from './items.js';
 import { api, b64u8 } from './api.js';
 import { brush, beginStroke, moveStroke, endStroke } from './terrain.js';
 import * as TL from './tiles.js';
@@ -25,6 +25,7 @@ import { wheel } from './view2d.js';
 import { map } from './size.js';
 import * as HDG from './hdground.js';
 import * as HDM from './hdmodels.js';
+import * as OWN from './ownmodels.js';
 
 const E3 = {
   cv: null, gl: null, pr: null, loc: null,
@@ -464,6 +465,13 @@ function thingHd(entry, name, x, y, z, yaw, tint) {
   things.push({ mesh: m, x, y, z, yaw, tint });
   return true;
 }
+// the same with one of the level's own HD models; as: {model, size, turn, up}. It stands on the ground, whatever stands there
+const degrees = d => (d || 0) * Math.PI / 180;
+function thingOwn(as, x, z, yaw, tint) {
+  const m = OWN.model(as.model).mesh;
+  if (m) things.push({ mesh: m, x, y: heightAt(x, z) + (as.up || 0), z, yaw: yaw + degrees(as.turn), size: as.size || 1, tint });
+  return !!m;
+}
 function flushThings() {
   if (!things.length) return;
   const gl = E3.gl, L = E3.loc, w = E3.cv.width, h = E3.cv.height;
@@ -535,11 +543,13 @@ function render() {
   // real models for instances
   if (store.view.layers.obj || P.choosing('in')) {
     for (const it of list) {
+      if (it.k === 'hm' && !thingOwn(it.own, it.tx, it.tz, 0)) drawMesh(E3.gizmo.box, it.tx, heightAt(it.tx, it.tz), it.tz, 0, [1, 0.62, 0.9, 1], null, true);
       if (it.k !== 'in') continue;
       const name = (store.lvl.models[it.m] || '').toUpperCase();
       const ms = E3.models && E3.models[name];
       const y = (it.alt || 0) / 8;
-      const yaw = instYaw(it.rot);
+      const yaw = instYaw(it.rot), as = OWN.standIn(name);
+      if (as && thingOwn(as, it.tx, it.tz, yaw, P.isLit(it) ? [1.7, 1.5, 0.9, 1] : null)) continue;
       if (thingHd(homeOf(name), name, it.tx, y, it.tz, yaw, P.isLit(it) ? [1.7, 1.5, 0.9, 1] : null)) continue;
       if (ms) for (const b of ms)
         drawMesh(b, it.tx, y, it.tz, yaw, P.isLit(it) ? [b.col[0] * 1.7, b.col[1] * 1.5, b.col[2] * 0.9, 1] : b.col, b.tex ? E3.texs[b.tex] : null, true);
@@ -606,7 +616,7 @@ function render() {
         drawMesh(E3.gizmo.cyl, it.tx, y, it.tz, yaw,
           [0, 0.82, 0.83, isSel ? 1 : 0.85], null, true);
       }
-    } else if (it.k !== 'in') {   // a point of a PLD list
+    } else if (!isScenery(it.k)) {   // a point of a PLD list
       drawMesh(it.k === 'hw' || it.k === 'bc' ? E3.gizmo.box : E3.gizmo.cone, it.tx, heightAt(it.tx, it.tz), it.tz, 0,
         rgba(it.col, isSel ? 1 : 0.85), null, true);
     }
@@ -714,6 +724,11 @@ function drawPieces(list, ax, az, groundAt) {
     const x = ax + g.dx, z = az + g.dz, y = g.y === undefined ? groundAt(x, z) : g.y;
     if (g.square) {
       drapedQuadRect(x - g.square, z - g.square, x + g.square, z + g.square, rgba(g.col, 0.55));
+      continue;
+    }
+    if (g.own) {
+      thingOwn(g.own, x, z, g.yaw || 0, [1, 1, 1, 0.6]);
+      drapedRing(x, z, 0.9, [0.93, 0.76, 0.28, 0.95], 0.1);
       continue;
     }
     const yaw = g.yaw !== undefined ? g.yaw : g.rot === undefined ? g.dat ? Math.PI : 0 : instYaw(g.rot), name = (g.model || '').toUpperCase();
@@ -859,11 +874,11 @@ function pick3(mx, my) {
   if (sw) return { ...sw, tx: sw.x / 8, tz: sw.z / 8 };
   let best = null, bd = 26;
   for (const it of items3()) {
-    if (it.k === 'in' && !store.view.layers.obj) continue;
+    if (isScenery(it.k) && !store.view.layers.obj) continue;
     const y = it.k === 'in' ? (it.alt || 0) / 8 : heightAt(it.tx, it.tz);
     const p = project([it.tx, y + 0.4, it.tz], E3.vp, w, h);
     if (!p) continue;
-    const d = Math.hypot(p[0] - mx, p[1] - my) * (it.k === 'in' ? 1.25 : 1);
+    const d = Math.hypot(p[0] - mx, p[1] - my) * (isScenery(it.k) ? 1.25 : 1);
     if (d < bd) { bd = d; best = it; }
   }
   return best;

@@ -22,9 +22,10 @@ function render() {
 }
 function show(kind) {
   now = kind;
-  HD.on = kind === 'hd';
+  HD.on = store.view.hd = kind === 'hd';
   render();
   update();
+  store.emit('look');
 }
 async function load() {
   const of = entry = store.entry, mine = ++turn;
@@ -36,7 +37,7 @@ async function load() {
   show(s.graphics === 'hd' ? 'hd' : 'sd');
   if (asked) ask();
 }
-async function choose(kind, size) {
+export async function choose(kind, size) {
   const was = now;
   turn++;
   show(kind);

@@ -11,6 +11,8 @@ import { api } from './api.js';
 import { crateIcon, PRESETS } from './zonecard.js';
 import { isFlagPole, isTeamHouse, modelName, unitName } from './names.js';
 import { look } from './hdmodels.js';
+import { standIn } from './ownmodels.js';
+import * as SC from './scene.js';
 import { map } from './size.js';
 
 const $ = id => document.getElementById(id);
@@ -34,7 +36,8 @@ const POINT_COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', 
 // the picture of an item that is on the map
 export async function catalogPicture(k, i) {
   const ed = store.ed, cat = store.cat;
-  if (k === 'in') return TH.levelModelThumb(imported(ed.inst[i][0]), store.lvl.models[ed.inst[i][0]] || '');
+  if (k === 'hm') return TH.ownThumb(ed.scene.placed[i].model);
+  if (k === 'in') return modelPicture(ed.inst[i][0]);
   if (k === 's6') { const d = (cat.s6Models || {})[ed.s6.records[i][0]]; return d ? TH.globalThumb(String(d)) : null; }
   if (k === 'tr') { const d = ST.recordModel(ed.extra[i]); return d ? TH.globalThumb(String(d)) : null; }
   return k === 'cz' ? ZONE_PIC : k === 'tp' ? TUNNEL_PIC : dotPic(k === 'wp' ? It.routeColor(It.wpAt(i)[0]) : POINT_COL[k] || '#fff');
@@ -43,6 +46,12 @@ export async function catalogPicture(k, i) {
 const imported = m => {
   const name = (store.lvl.models[m] || '').toUpperCase(), a = store.ed.addModels.find(q => q.name.toUpperCase() === name);
   return a ? a.from : store.entry;
+};
+
+// one of the level's models as it is seen there: as one of the level's own HD models, when it has that look
+const modelPicture = m => {
+  const raw = store.lvl.models[m] || '', as = standIn(raw), original = () => TH.levelModelThumb(imported(m), raw);
+  return as ? TH.ownThumb(as.model).then(u => u || original()) : original();
 };
 
 // ---- what the sections' "+ Add" buttons arm ----
@@ -114,7 +123,7 @@ const put = fn => (wx, wz) => { store.apply(() => { fn(wx, wz); store.group = []
 function sceneryOf() {
   const l = store.lvl;
   return l.models.map((raw, m) => raw && thing(modelName(raw), isTeamHouse(raw) || isFlagPole(raw) ? 'teamparts' : 'scenery', {
-    find: raw, pic: () => TH.levelModelThumb(imported(m), raw), same: it => it.k === 'in' && it.m === m,
+    find: raw, pic: () => modelPicture(m), same: it => it.k === 'in' && it.m === m,
     arm() { P.arm({ label: this.name, img: this.pic(), ghost: [{ dx: 0, dz: 0, model: raw }], put: put((x, z) => It.addObject(m, x, z)) }); },
   })).filter(Boolean);
 }
@@ -170,7 +179,7 @@ function importThing(src, name, tpl) {
 }
 
 // ---- the page ----
-const CHIPS = [['scenery', 'Scenery'], ['turrets', 'Turrets'], ['vehicles', 'Vehicles'], ['units', 'Animals and units'], ['maps', 'From other maps']];
+const CHIPS = [['scenery', 'Scenery'], ['turrets', 'Turrets'], ['vehicles', 'Vehicles'], ['units', 'Animals and units'], ['models', 'Your 3D models'], ['maps', 'From other maps']];
 let chip = 'scenery', things = [], from = '', brought = [], busy = '';
 
 function tile(t) {
@@ -203,7 +212,7 @@ let drawn = '';
 export function render() {
   if (!store.ed || !$('sec-things').classList.contains('on')) return;
   const q = $('cat-search').value.trim().toLowerCase();
-  const key = JSON.stringify([store.entry, look(), chip, q, from, busy, brought.length, store.lvl.models.length, It.items().map(i => i.k + (i.m === undefined ? '' : i.m)).sort().join('')
+  const key = JSON.stringify([store.entry, look(), chip, q, from, busy, brought.length, SC.state(), store.lvl.models.length, It.items().map(i => i.k + (i.m === undefined ? '' : i.m)).sort().join('')
     + (store.ed.extra || []).map(r => r[5] + r[9]) + store.ed.s6.records.map(r => r[0])]);
   if (key === drawn) return;
   drawn = key;
@@ -212,7 +221,7 @@ export function render() {
   $('cat-chips').innerHTML = CHIPS.map(([k, t]) => `<button type="button" data-chip="${k}" aria-pressed="${!q && k === chip}">${t}</button>`).join('');
   const out = [];
   if (q) {
-    const hit = [...things, ...brought].filter(t => (t.name + ' ' + (t.find || '')).toLowerCase().includes(q));
+    const hit = [...things, ...SC.things(), ...brought].filter(t => (t.name + ' ' + (t.find || '')).toLowerCase().includes(q));
     if (hit.length) out.push(grid(hit));
     const path = ['route', 'tunnel', 'teleport'].some(w => w.startsWith(q) || q.startsWith(w));
     if (path && q.length > 2) out.push(el('p', 'hint', 'Routes and tunnels are in <button type="button" class="link" data-go="paths">Paths</button>.'));
@@ -231,7 +240,8 @@ export function render() {
       out.push(el('p', 'hint', `Ready to drive from the start. A battle has room for ${ST.MAX_VEHICLES} kinds of vehicle and turret, those that crates build included: now ${ST.vehiclePlaces()}. At most ${ST.MAX_STANDING} stand on the map at once: now ${ST.standing()}.${cfg.port ? '' : ' Works in the PC game; on a disc image (ISO) they are baby tanks.'}`), grid(group('vehicles')));
     } else if (chip === 'units') {
       out.push(el('p', 'hint', 'They appear only in Capture and in story missions.'), grid(group('units')), folded('Made for one mission', 'On other maps these are often invisible, or do nothing.', group('odd')));
-    } else out.push(maps());
+    } else if (chip === 'models') out.push(SC.panel());
+    else out.push(maps());
   }
   $('cat-list').replaceChildren(...out);
   [...$('cat-list').querySelectorAll('details')].forEach((d, i) => { if (open[i]) d.open = true; });

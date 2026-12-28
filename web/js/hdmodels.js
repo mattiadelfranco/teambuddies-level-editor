@@ -5,7 +5,8 @@
 import { api, b64u8 } from './api.js';
 import { HD } from './hdground.js';
 
-const OLD = 0, PICTURE = 1, PLAIN = 2, SMOOTH = 3, CROWN = 4, INK = 5, HULL = 6;      // models.cpp: Kind
+const OLD = 0, PICTURE = 1, PLAIN = 2, SMOOTH = 3, CROWN = 4, INK = 5;      // models.cpp: Kind
+export const HULL = 6, PHOTO = 7;      // HULL is one of them too; PHOTO: one picture over all of a model, with its own light (ownmodels.js)
 const models = new Map(), pictures = new Map(), waiting = new Map();      // models: null while they are being made
 let painter = null, ids = 0, broken = false;
 export const on = () => HD.on && HD.ready && !broken;
@@ -71,6 +72,7 @@ export async function draw(from, tims, data, team) {
   try { const w = await (painter = painter || start()); return broken ? null : await ask(w, { from, tims: tims.map(([n, t]) => [n, b64u8(t)]), model: b64u8(data), team }); } catch (e) { stop(); return null; }
 }
 export const picture = id => pictures.get(id);
+export const keepPicture = (id, p) => pictures.set(id, p); // {w, h, canvas, repeats}, of a model made elsewhere
 function bound(d, f, from) {
   const v = new Float32Array(d.verts), o = [from, from, from];
   for (const q of d.parts) if (q.kind !== INK && q.kind !== HULL) for (let i = q.first; i < q.first + q.n; i++) for (let k = 0; k < 3; k++) o[k] = f(o[k], v[i * 9 + k]);
@@ -80,11 +82,11 @@ function bound(d, f, from) {
 // ---------------------------------------------------------------- drawing: one for each canvas
 const SUN = [-0.637, 0.700, -0.324]; // the game's light on things, from its left and front
 const VS = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aU;attribute vec4 aC;
-  uniform mat4 uVP;uniform vec3 uT,uRight,uUp;uniform vec2 uTurn,uLine;uniform vec4 uBox;uniform highp int uKind;uniform float uWide;
+  uniform mat4 uVP;uniform vec3 uT,uRight,uUp;uniform vec2 uTurn,uLine;uniform vec4 uBox;uniform highp int uKind;uniform float uWide,uSize;
   varying vec3 vN,vP;varying vec2 vU;varying vec4 vC;
   vec3 turn(vec3 v){return vec3(v.x*uTurn.x-v.z*uTurn.y,v.y,v.x*uTurn.y+v.z*uTurn.x);}
   void main(){
-    vec3 p=turn(aP)+uT;vN=turn(aN);vU=aU;vC=aC;
+    vec3 p=turn(aP)*uSize+uT;vN=turn(aN);vU=aU;vC=aC;
     vec4 c=uVP*vec4(p,1.0);
     if(uKind==6){p+=vN*min(uWide,1.5*uLine.y*c.w/uBox.w);c=uVP*vec4(p,1.0);}
     if(uKind==5)c.xy+=aU*vec2(uLine.x/uLine.y,1.0)*min(uLine.y*c.w,uWide*uBox.w);
@@ -102,10 +104,10 @@ const FS = `precision highp float;
     if(uKind==5||uKind==6){gl_FragColor=vec4(vC.rgb,uTint.a);return;}
     if(uKind==4){vec3 c=mix(crown(length(vec2((vU.x-0.36)*1.15,vU.y-0.24))),vec3(150.0,240.0,96.0)/255.0,vC.a);if(uTone>0.5)c=tone(c);gl_FragColor=vec4(c*uTint.rgb,uTint.a);return;}
     vec3 n=normalize(vN);
-    if(uKind!=3&&dot(n,uEye-vP)<0.0)n=-n;
+    if(uKind!=3&&uKind!=7&&dot(n,uEye-vP)<0.0)n=-n;
     float t=clamp((dot(n,uSun)+0.35)/1.2,0.0,1.0),l=vC.a+(1.03-vC.a)*t*t*(3.0-2.0*t);
     vec3 c=vC.rgb;
-    if(uKind<2){vec4 q=texture2D(uTex,vU);if(q.a<0.5)discard;c*=q.rgb;}
+    if(uKind<2||uKind==7){vec4 q=texture2D(uTex,vU);if(q.a<0.5)discard;c*=q.rgb;}
     gl_FragColor=vec4(c*l*uTint.rgb,uTint.a);}`;
 
 export class Painter {
@@ -115,15 +117,16 @@ export class Painter {
     sh(gl.VERTEX_SHADER, VS); sh(gl.FRAGMENT_SHADER, FS);
     ['aP', 'aN', 'aU', 'aC'].forEach((n, i) => gl.bindAttribLocation(p, i, n));
     gl.linkProgram(p);
-    this.at = Object.fromEntries(['uVP', 'uT', 'uRight', 'uUp', 'uTurn', 'uLine', 'uBox', 'uKind', 'uWide', 'uTex', 'uEye', 'uSun', 'uTint', 'uTone'].map(n => [n, gl.getUniformLocation(p, n)]));
+    this.at = Object.fromEntries(['uVP', 'uT', 'uRight', 'uUp', 'uTurn', 'uLine', 'uBox', 'uKind', 'uWide', 'uTex', 'uEye', 'uSun', 'uTint', 'uTone', 'uSize'].map(n => [n, gl.getUniformLocation(p, n)]));
   }
   tex(id) {
     if (this.texs.has(id)) return this.texs.get(id);
     const gl = this.gl, q = pictures.get(id), t = gl.createTexture();
     this.texs.set(id, t);
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, q.w, q.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(q.data));
-    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    if (q.canvas) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, q.canvas);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, q.w, q.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(q.data));
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, q.repeats ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, q.old ? gl.NEAREST : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, q.old ? gl.NEAREST : gl.LINEAR_MIPMAP_LINEAR);
     if (!q.old) gl.generateMipmap(gl.TEXTURE_2D);
@@ -146,7 +149,7 @@ export class Painter {
     this.meshes.set(m.key, o);
     return o;
   }
-  // things: [{ mesh, x, y, z, yaw, tint }]; cam: { vp, eye, right, up, scale (the picture's height for one of width at distance one), w, h, line (its width in pixels), wide (at most, in tiles) }
+  // things: [{ mesh, x, y, z, yaw, tint, size (times; 1) }]; cam: { vp, eye, right, up, scale (the picture's height for one of width at distance one), w, h, line (its width in pixels), wide (at most, in tiles) }
   draw(things, cam) {
     const gl = this.gl, L = this.at, by = new Map();
     if (!things.length) return;
@@ -165,7 +168,7 @@ export class Painter {
     };
     const each = (list, first, n) => {
       for (const t of list) {
-        gl.uniform3f(L.uT, t.x, t.y, t.z); gl.uniform2f(L.uTurn, Math.cos(t.yaw || 0), Math.sin(t.yaw || 0)); gl.uniform4fv(L.uTint, t.tint || [1, 1, 1, 1]);
+        gl.uniform3f(L.uT, t.x, t.y, t.z); gl.uniform2f(L.uTurn, Math.cos(t.yaw || 0), Math.sin(t.yaw || 0)); gl.uniform4fv(L.uTint, t.tint || [1, 1, 1, 1]); gl.uniform1f(L.uSize, t.size || 1);
         gl.stencilFunc(this.outside ? gl.NOTEQUAL : gl.ALWAYS, t.ref, 255);
         gl.drawArrays(gl.TRIANGLES, first, n);
       }

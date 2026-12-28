@@ -33,6 +33,8 @@ export const api = {
   deleteWeaponSet: file => j('/api/weaponset_delete', { method: 'POST', body: JSON.stringify({ file }) }),
   weaponSetFile: body => j('/api/weaponset_file', { method: 'POST', body: JSON.stringify(body) }),
   importWeaponSet: data => j('/api/weaponset_import', { method: 'POST', body: JSON.stringify({ data }) }),
+  sceneModel: async (entry, name) => { const r = await fetch(`/api/scene_model/${entry}/${name}`); if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); },
+  makeSceneModel: body => j('/api/scene_model', { method: 'POST', body: JSON.stringify(withSession(body)) }),
   level: entry => j('/api/level/' + entry),
   mission: (entry, mode) => j('/api/mission/' + entry + (mode === undefined ? '' : '?battle=' + mode)),
   teams: entry => j('/api/teams/' + entry),

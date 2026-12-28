@@ -53,7 +53,8 @@ export const store = {
   msns: {},             // the mission scripts of the level's battles as they are on disk, by battle type
   tool: 'select',
   view: {
-    mode: '3d', mirrorX: false, mirrorY: true, rot: 0, zoom: 1, cx: 256, cz: 256,      // zoom, cx, cz: from above
+    mode: '3d', hd: false,                // the map is made for the HD graphics (look.js)
+    mirrorX: false, mirrorY: true, rot: 0, zoom: 1, cx: 256, cz: 256,      // zoom, cx, cz: from above
     layers: { ground: true, hm: false, pth: false, kinds: false, obj: true },
     sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16, 20, 100]),   // PLD lists shown on the map (ui.js)
     coords: false,      // the pointer's coordinates shown
@@ -87,6 +88,7 @@ export const store = {
       crates: copyPairs(ed.crates), cratesTouched: ed.cratesTouched,
       padSize: ed.padSize, bigCrates: copyPairs(ed.bigCrates),
       weapons: JSON.stringify(ed.weapons), weaponsTouched: ed.weaponsTouched,
+      scene: JSON.stringify(ed.scene),
       sel: this.sel ? { ...this.sel } : null, group: (this.group || []).map(g => ({ ...g })), dirty: this.dirty,
       entry: this.entry,
     };
@@ -119,6 +121,7 @@ export const store = {
     ed.crates = copyPairs(s.crates); ed.cratesTouched = s.cratesTouched;
     ed.padSize = s.padSize; ed.bigCrates = copyPairs(s.bigCrates);
     ed.weapons = JSON.parse(s.weapons);
+    ed.scene = JSON.parse(s.scene);
     ed.weaponsTouched = s.weaponsTouched || s.weapons !== JSON.stringify(this.lvl.weapons || {});   // back over a save: to be saved again
     const l = this.lvl, same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);   // back over a save: to be saved again
     if (ed.padSize !== l.padSize || !same(ed.crates, l.crates) || !same(ed.bigCrates, l.bigCrates)) ed.cratesTouched = true;
@@ -258,6 +261,7 @@ export const store = {
         bigCrates: copyPairs(l.bigCrates),   // with 2: the recipes of the piles only the larger pads have, kept aside
         weapons: JSON.parse(JSON.stringify(l.weapons || {})),   // the map's own weapon set: what differs from the game (workshop.js)
         weaponsTouched: false,
+        scene: JSON.parse(JSON.stringify(l.scene)),      // its own HD models: {models: {name: its facts}, instead_of, placed} (scene.js)
         smallPads: {},                    // where a pad of 3 x 3 (its first tile) stood when it was of 2 x 2: its record
       };
     }
@@ -344,6 +348,7 @@ export const store = {
     if (ed.zcfgTouched) edits.zoneCfg = ed.zcfg;
     if (ed.cratesTouched) Object.assign(edits, { crates: ed.crates, padSize: ed.padSize, bigCrates: ed.padSize === 2 ? ed.bigCrates : null });
     if (ed.weaponsTouched) edits.weapons = ed.weapons;
+    if (JSON.stringify(ed.scene) !== JSON.stringify(this.lvl.scene)) edits.scene = { ...ed.scene, models: Object.keys(ed.scene.models) };
     if (ed.extra) edits.extra = ed.extra;
     if (ed.hmTouched) edits.hm = u8b64(new Uint8Array(ed.hm.buffer.slice(0)));
     if (ed.tilesTouched) edits.tiles = u8b64(ed.tiles);
@@ -373,6 +378,7 @@ export const store = {
       ed.hm.set(b64i16(this.lvl.hm));     // keep the shared references alive
       ed.tiles.set(b64u8(this.lvl.tiles));
       if (ed.pth && this.lvl.pth) ed.pth.set(b64u8(this.lvl.pth));
+      ed.scene = JSON.parse(JSON.stringify(this.lvl.scene));
       ed.addModels = [];                  // imports are now part of the level
       ed.baseModelCount = this.lvl.models.length;
       this.emit('saved');

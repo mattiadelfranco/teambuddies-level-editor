@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Makes a weapon set's own HD model with a picture on it (docs/TBWEAPONS_FORMAT.md, "hd_textured") from a Wavefront OBJ file
-and a PNG.
+and a PNG, or from a GLB, which has its picture in it (hd_model_files.py says what of one is read).
 
-  hd_textured_obj.py MODEL.obj PICTURE.png HASH [--dat hd/hd_arms.dat] [--axes x,y,z] [--scale 1.0] [--no-outline]
+  hd_textured_obj.py MODEL.obj PICTURE.png HASH [OPTIONS]
+  hd_textured_obj.py MODEL.glb HASH [OPTIONS]
+
+Options: [--dat hd/hd_arms.dat] [--axes x,y,z] [--scale 1.0] [--no-outline]
 
 HASH: the game's mesh the model stands for, as hd/hd_arms.dat names it (eight hex digits). The model is laid where the port's
 own drawing for that mesh lies: the middle of its box on the middle of that one's, as large as fits in it. --axes says which
 of the model's axes each of the mesh's three is, with a minus to turn one round (default: the longest on the longest, and so on).
-Every face needs texture coordinates. The OBJ's normals say how the light falls; without them faces that meet at less than
+Every face needs texture coordinates. The model's normals say how the light falls; without them faces that meet at less than
 SMOOTH_UNDER degrees are smooth. The materials of the OBJ are not read: the one picture is on all of it.
 Prints the line for "hd_textured": the hash and the model as base64.
 """
@@ -16,6 +19,7 @@ import base64, json, math, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hd_arm_obj
 import hd_arms
+import hd_model_files
 
 # runtime/hd_textured.cpp reads what is written here
 MAGIC, VERSION, OUTLINE = b"TBHT", 1, 1
@@ -25,34 +29,6 @@ SHORT_CORNERS = 65536   # up to so many points, a corner is two bytes
 MOST_REPEATS = 255      # how often the picture lies side by side at most
 DIMMEST = 158           # how light a face turned away from the light is, of 255: as the port's own weapons
 SMOOTH_UNDER = 40       # degrees
-
-
-def read_obj(path):
-    """The model's triangles: three corners each, a corner being (place, texture coordinates, normal or None)."""
-    places, textures, normals, triangles = [], [], [], []
-    pick = lambda values, text: values[int(text) - 1 if int(text) > 0 else int(text)]
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            words = line.split()
-            if not words:
-                continue
-            if words[0] == "v":
-                places.append(tuple(float(v) for v in words[1:4]))
-            elif words[0] == "vt":
-                textures.append((float(words[1]), float(words[2]) if len(words) > 2 else 0.0))
-            elif words[0] == "vn":
-                normals.append(tuple(float(v) for v in words[1:4]))
-            elif words[0] == "f":
-                corners = []
-                for word in words[1:]:
-                    parts = word.split("/") + ["", ""]
-                    if not parts[1]:
-                        raise ValueError("the model has faces without texture coordinates")
-                    corners.append((pick(places, parts[0]), pick(textures, parts[1]), pick(normals, parts[2]) if parts[2] else None))
-                triangles += [(corners[0], corners[k], corners[k + 1]) for k in range(1, len(corners) - 1)]
-    if not triangles:
-        raise ValueError("the model has no faces")
-    return triangles
 
 
 def facing(triangle):
@@ -133,14 +109,14 @@ def main(argv):
             options[word] = next(words, "")
         else:
             names.append(word)
-    if len(names) != 3:
+    if len(names) not in (2, 3):
         print(__doc__)
         return 2
-    model, picture, mesh = names[0], names[1], int(names[2], 16)
-    hd_arm_obj.read_png(picture)  # refuses one the game could not read
-    with open(picture, "rb") as f:
-        png = picture_only(f.read())
-    triangles = laid(with_normals(read_obj(model)), hd_arm_obj.box_of(mesh, options["--dat"]), hd_arm_obj.axes_of(options["--axes"]), float(options["--scale"]))
+    mesh = int(names[-1], 16)
+    triangles, png = hd_model_files.read_model(names[0], names[1] if len(names) == 3 else None)
+    png = picture_only(png)
+    hd_arm_obj.png_rows(png)  # refuses one the game could not read
+    triangles = laid(with_normals(triangles), hd_arm_obj.box_of(mesh, options["--dat"]), hd_arm_obj.axes_of(options["--axes"]), float(options["--scale"]))
     made = record(triangles, png, outline)
     if len(made) > hd_arm_obj.MAX_BYTES:
         raise ValueError("the model is %d bytes, %d of them its picture, more than the %d a set takes" % (len(made), len(png), hd_arm_obj.MAX_BYTES))
