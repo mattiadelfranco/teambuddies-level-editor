@@ -13,11 +13,15 @@ export const PRESETS = {
   Lots: [6, 0, 0, 1500, -1, -1, 74, 1499, 8, 2],
   Crazy: [10, 0, 0, 375, -1, -1, 29, 374, 10, 3],
 };
+const TALL = 20;                                                      // crates on top of each other in it, at most
 const SHOWN = 180;                                                    // seconds of the timeline
 const MIN_RATE = 4;                                                   // ticks; 0 with an end divides by zero in the game
 
 // ---- what the game does ----
 export const isOn = (row, k) => row[8 + k] > 0 && (row[4 + k] !== 0 || (k === 0 && row[0] + row[1] > 0));
+
+// the most crates of both colours that can wait in the zone
+export const mostWaiting = row => [0, 1].reduce((n, k) => n + (!isOn(row, k) ? 0 : row[4 + k] === 0 ? Math.min(row[0] + row[1], row[8]) : row[8 + k]), 0);
 
 // the ticks at which stream k's crates fall in the first len ticks, every crate being picked up at once. As the PC port
 // plays a map with crate zones of its own (its runtime/crate_zones.cpp): the end is only a time
@@ -121,7 +125,8 @@ export function timeline(row) {
   };
   const lane = (title, how) => {
     const all = [0, 1].map(k => (isOn(row, k) ? how(row, k, len) : []));
-    const piles = all.map(pile), high = piles.map(p => p.reduce((h, c) => Math.max(h, c[1] + 1), 0));
+    const piles = all.map(pile), high = piles.map(p => Math.min(TALL, p.reduce((h, c) => Math.max(h, c[1] + 1), 0)));
+    const cut = piles.flat().some(c => c[1] >= TALL) ? ' (not all drawn)' : '';
     const top = high[1] * (S + 1) + (high[1] ? 3 : 0), base = top + Math.max(1, high[0]) * (S + 1);
     let g = '';
     for (let s = 0; s <= SHOWN; s += 30) {
@@ -130,9 +135,9 @@ export function timeline(row) {
         + `<text x="${x}" y="${base + 11}" text-anchor="${s ? (s === SHOWN ? 'end' : 'middle') : 'start'}">${clock(s * TICKS)}</text>`;
     }
     g += `<line x1="4" x2="${W - 4}" y1="${base}" y2="${base}"/>`;
-    for (const [x, n, k] of piles.flat()) g += crate(x, (k ? top - (high[1] ? 3 : 0) : base) - (n + 1) * (S + 1), S, k);
+    for (const [x, n, k] of piles.flat()) if (n < TALL) g += crate(x, (k ? top - (high[1] ? 3 : 0) : base) - (n + 1) * (S + 1), S, k);
     const n = all.map(a => a.length), said = [n[0] ? n[0] + ' red' : '', n[1] ? n[1] + ' blue' : ''].filter(Boolean).join(', ') || 'none';
-    return `<div class="zc-lane"><span>${title}</span><b>${said}</b></div><svg class="zc-time" viewBox="0 0 ${W} ${base + 14}">${g}</svg>`;
+    return `<div class="zc-lane"><span>${title}</span><b>${said}${cut}</b></div><svg class="zc-time" viewBox="0 0 ${W} ${base + 14}">${g}</svg>`;
   };
   return lane('If players grab them at once', drops) + lane('If nobody touches them', untouched);
 }
@@ -144,7 +149,7 @@ const stepper = (f, v, min, step, label) => `<span class="step"><button type="bu
   + `<input type="number" data-zf="${f}" min="${min}" step="${step}" value="${v}" aria-label="${label}">`
   + `<button type="button" data-by="1" aria-label="More">+</button></span>`;
 
-function streamForm(row, k, open) {
+function streamForm(row, k, open, o) {
   const end = row[4 + k], rate = rateOf(row, k), only = end === 0;
   const line = (label, field) => `<div class="field"><label>${label}</label>${field}</div>`;
   const number = (f, v, min, step, label) => stepper(f + k, v, min, step, label);
@@ -152,17 +157,20 @@ function streamForm(row, k, open) {
   const stops = `<select data-zf="stop${k}" aria-label="When they stop"><option value="never"${end < 0 ? ' selected' : ''}>never</option>
     <option value="at"${end > 0 ? ' selected' : ''}>at a time</option>
     ${k ? '' : `<option value="start"${only ? ' selected' : ''}>after those at the start</option>`}</select>`;
-  return (k ? '' : line('At the start', number('init', Math.min(row[0] + row[1], row[8] || 40), 0, 1, 'Crates at the start')))
+  return (k ? '' : line('At the start', number('init', Math.min(row[0] + row[1], row[8] || o.crates), 0, 1, 'Crates at the start')))
     + (only ? '' : line(k ? 'One every' : 'Then one every', number('rate', seconds(rate + 1), 0.2, 1, 'Seconds between two crates') + ' <small>seconds</small>'))
     + line('Most on the ground', number('max', row[8 + k], 1, 1, 'Most crates on the ground'))
     + (row[8 + k] === 1 && !only ? `<div class="zc-warn">Only one can lie here: the next falls when somebody has picked it up, however short the time
       above is. <button type="button" class="link" data-zmax="${k}">Allow 3</button></div>` : '')
+    + (row[8 + k] > o.crates ? `<div class="zc-warn">More than ${o.crates} only when the battle has “Battle limits” on Extended: whoever starts it chooses that in
+      the launcher. On Original this zone stops at ${o.crates}.</div>` : '')
     + `<details data-zd="${k}"${open ? ' open' : ''}><summary>When they begin and stop</summary>${only ? '' : line(k ? 'First one at' : 'First timed one at', time('start', Math.max(0, row[2 + k]), 'When the first one falls'))}`
     + line('They stop', stops + (end > 0 ? ' ' + time('end', end, 'When they stop') : '')) + '</details>';
 }
 
-// the row after the field f (as in data-zf, without the stream) of stream k is given a new value; null: not a value
-export function change(row, f, k, value) {
+// the row after the field f (as in data-zf, without the stream) of stream k is given a new value; null: not a value. most: the
+// crates that a map can ever have
+export function change(row, f, k, value, most = 40) {
   const r = row.slice();
   const n = parseFloat(value), within = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   if (f === 'on') {
@@ -179,9 +187,9 @@ export function change(row, f, k, value) {
     r[(f === 'start' ? 2 : 4) + k] = within(t, 0, 3600 * TICKS);
     if (f === 'end' || r[4 + k] > 0) r[4 + k] = Math.max(r[4 + k], r[2 + k] + TICKS);      // an end before the first crate means none
   } else if (isNaN(n)) return null;
-  else if (f === 'init') { r[0] = within(Math.round(n), 0, 40); r[1] = 0; r[8] = Math.max(r[8], r[0]); }
+  else if (f === 'init') { r[0] = within(Math.round(n), 0, most); r[1] = 0; r[8] = Math.max(r[8], r[0]); }
   else if (f === 'rate') r[6 + k] = within(Math.round(n * TICKS), MIN_RATE, 3600 * TICKS) - 1;
-  else if (f === 'max') { r[8 + k] = within(Math.round(n), k, 40); if (!k && r[8] && r[0] + r[1] > r[8]) { r[0] = r[8]; r[1] = 0; } }
+  else if (f === 'max') { r[8 + k] = within(Math.round(n), k, most); if (!k && r[8] && r[0] + r[1] > r[8]) { r[0] = r[8]; r[1] = 0; } }
   if (r[4 + k] !== 0) r[6 + k] = rateOf(r, k);
   return r;
 }
@@ -196,7 +204,8 @@ export function ruleText(row, starts) {
 }
 
 // F: where the form goes. o: {row (null: the game's default), canReset: null allowed for this zone, effects: its
-// scriptEffects(), write(row), say(text), openRule(n)}
+// scriptEffects(), write(row), say(text), openRule(n), crates: with so many on the
+// map no more fall (limits.js), moreCrates: the same with the extended limits, null without them}
 const unfolded = [false, false];
 export function render(F, o) {
   const row = o.row || GAME_DEFAULT, preset = o.row && Object.keys(PRESETS).find(n => same(PRESETS[n], row));
@@ -204,7 +213,7 @@ export function render(F, o) {
   const stream = (k, name, note) => {
     const on = isOn(row, k);
     return `<section class="zc-box ${k ? 'blue' : 'red'}"><label class="switch"><input type="checkbox" data-zf="on${k}"${on ? ' checked' : ''}>
-      ${crateIcon(k)} <b>${name}</b></label>${note ? `<p class="hint">${note}</p>` : ''}${on ? streamForm(row, k, unfolded[k]) : ''}</section>`;
+      ${crateIcon(k)} <b>${name}</b></label>${note ? `<p class="hint">${note}</p>` : ''}${on ? streamForm(row, k, unfolded[k], o) : ''}</section>`;
   };
   F.innerHTML = `<div class="chips">${Object.keys(PRESETS).map(n => chip(n, n === preset)).join('')}${o.canReset || !o.row
     ? chip('Game default', !o.row, 'Red and blue crates, one of each every 2.4 seconds, up to 5 of each on the ground') : ''}</div>
@@ -213,12 +222,11 @@ export function render(F, o) {
     ${stream(0, 'Red crates', '')}
     ${stream(1, 'Blue crates', 'One blue crate in a pile is enough to build the super version.')}
     <h4>The first ${SHOWN / 60} minutes</h4>${timeline(row)}
-    <p class="hint">Each crate falls on a random spot of the square. With 40 crates on the whole map
-      the next ones wait for room, the blue ones first.${o.effects.length ? ' The rule above is left out of this picture.' : ''}
-      On the American disc times are a sixth shorter.</p>`;
+    <p class="hint">Each crate falls on a random spot of the square. With ${o.crates} crates on the whole map
+      the next ones wait for room, the blue ones first${o.moreCrates ? `; with ${o.moreCrates} when the battle has “Battle limits” on Extended` : ''}.${o.effects.length ? ' The rule above is left out of this picture.' : ''}</p>`;
   F.querySelectorAll('[data-zf]').forEach(el => {
     el.onchange = () => {
-      const f = el.dataset.zf, r = change(row, f.slice(0, -1), +f.slice(-1), el.type === 'checkbox' ? el.checked : el.value);
+      const f = el.dataset.zf, r = change(row, f.slice(0, -1), +f.slice(-1), el.type === 'checkbox' ? el.checked : el.value, o.moreCrates || o.crates);
       if (r) o.write(r);
       else { o.say('Write a time as minutes:seconds, for example 1:30.'); render(F, o); }
     };

@@ -9,7 +9,7 @@ import { title } from './statics.js';
 export const GROUPS = { weapon: 'Weapons', buddy: 'Buddies', vehicle: 'Vehicles', turret: 'Turrets', powerup: 'Power-ups' };
 const ABOUT = {
   weapon: 'Lands on the ground, for whoever picks it up.',
-  buddy: 'Joins the team. A team that already has 4 gets health and ammo instead.',
+  buddy: 'Joins the team. A team that already has all its buddies gets health and ammo instead.',
   vehicle: 'Ready to drive. With too many vehicles on the map, health and ammo come out instead.',
   turret: 'Counts as a vehicle: with too many on the map, health and ammo come out instead.',
   powerup: 'Lands on the ground, for whoever picks it up.',
