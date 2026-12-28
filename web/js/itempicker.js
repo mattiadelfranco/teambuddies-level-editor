@@ -136,10 +136,12 @@ export function pickWindow({ title, sub, picture, extra }) {
 
 // opts: {title, sub, picture (an element), current (toy id), only (a group: the others can't be picked), why (the
 // reason), pair (a normal toy: offer its mega partner too), note(id) -> a warning or ''}
-// answers [toy] or [toy, mega partner]; null when closed without picking
+// mine: the player's own weapons that are not among the toys yet, [{id, name, png or toy: its picture}]
+// answers [toy] or [toy, mega partner], or [{id}] of `mine`; null when closed without picking
 export function pickToy(opts) {
   let picked = opts.current;
   let group = opts.only || toyGroup(picked) || 'weapon';
+  const mine = opts.only && opts.only !== 'weapon' ? [] : opts.mine || [];
 
   const search = el('input');
   search.type = 'text';
@@ -159,14 +161,39 @@ export function pickToy(opts) {
   if (opts.only) chips.append(el('span', 'hint', opts.why));
   top.after(chips);
 
+  function minePicture(m) {
+    if (!m.png) return toyPicture(m.toy);
+    const box = el('span', 'toy-pic');
+    box.append(Object.assign(new Image(), { alt: '', src: 'data:image/png;base64,' + m.png }));
+    return box;
+  }
+  function mineCard(m) {
+    const b = el('button', 'toy');
+    b.type = 'button';
+    b.dataset.mine = m.id;
+    b.title = m.name;
+    b.append(minePicture(m), el('span', 'toy-name', m.name));
+    b.onclick = () => { picked = m; mark(); preview(); };
+    b.ondblclick = () => use([{ id: m.id }]);
+    return b;
+  }
+
   const mark = () => grid.querySelectorAll('.toy').forEach(c => {
-    c.classList.toggle('on', +c.dataset.toy === picked);
-    c.setAttribute('aria-pressed', String(+c.dataset.toy === picked));
+    const on = c.dataset.mine ? picked.id === c.dataset.mine : +c.dataset.toy === picked;
+    c.classList.toggle('on', on);
+    c.setAttribute('aria-pressed', String(on));
   });
 
   function preview() {
     side.replaceChildren();
     const big = el('div', 'pk-big');
+    if (picked.id) {
+      const go = el('div', 'pk-go'), b = Object.assign(el('button', 'pill main', 'Use it'), { type: 'button', onclick: () => use([{ id: picked.id }]) });
+      big.append(minePicture(picked));
+      go.append(b);
+      side.append(big, el('h3', '', picked.name), el('div', 'hint', 'A weapon of yours. It goes into this map, and whoever plays the map finds it.'), go);
+      return;
+    }
     big.append(toyPicture(picked));
     side.append(big, el('h3', '', toyName(picked)), el('div', 'hint', ABOUT[toyGroup(picked)] || 'The game never finished this one: better another.'));
     const mega = opts.pair ? partner(picked) : undefined;
@@ -198,17 +225,27 @@ export function pickToy(opts) {
     const shown = opts.only || (q ? '' : group);
     chips.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.group === shown));
     grid.replaceChildren();
+    const card = i => {
+      const c = toyCard(i, () => { picked = i; mark(); preview(); });
+      c.ondblclick = () => use([i]);
+      return c;
+    };
+    const has = g => store.cat.toys.map((t, i) => i).filter(i => toyGroup(i) === g && toyName(i).toLowerCase().includes(q));
+    const isOwn = i => toyGroup(i) === 'weapon' && !!store.cat.toys[i].own;      // of the player's, in the map already
+    const own = shown && shown !== 'weapon' ? [] : [...has('weapon').filter(isOwn).map(card), ...mine.filter(m => m.name.toLowerCase().includes(q)).map(mineCard)];
+    if (own.length) {
+      const box = el('div', 'pk-grid');
+      box.append(...own);
+      grid.append(el('h4', '', 'Your weapons'), box);
+      if (shown) grid.append(el('h4', '', GROUPS.weapon));
+    }
     for (const [g, label] of Object.entries(GROUPS)) {
       if (shown && g !== shown) continue;
-      const ids = store.cat.toys.map((t, i) => i).filter(i => toyGroup(i) === g && toyName(i).toLowerCase().includes(q));
+      const ids = has(g).filter(i => !isOwn(i));
       if (!ids.length) continue;
       if (!shown) grid.append(el('h4', '', label));
       const box = el('div', 'pk-grid');
-      for (const i of ids) {
-        const c = toyCard(i, () => { picked = i; mark(); preview(); });
-        c.ondblclick = () => use([i]);
-        box.append(c);
-      }
+      box.append(...ids.map(card));
       grid.append(box);
     }
     if (!grid.firstChild) grid.append(el('div', 'hint', `Nothing called “${search.value.trim()}” here.`));
