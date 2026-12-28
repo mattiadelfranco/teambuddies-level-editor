@@ -8,7 +8,7 @@ import { HD, update } from './hdground.js';
 const $ = id => document.getElementById(id);
 const KINDS = [
   { id: 'sd', name: 'Original', text: 'The pictures of the PlayStation game.' },
-  { id: 'hd', name: 'HD', beta: true, text: 'The ground, the pads and the things on the map redrawn. What the game has no HD drawing of yet, animals for one, keeps its original one.' },
+  { id: 'hd', name: 'HD', beta: true, text: 'The ground, the pads and the things on the map redrawn. The few things the game has no HD drawing of keep their original one.' },
 ];
 const SIZES = [64, 72, 80, 88, 96, 104, 112, 120];
 let now = 'sd', isNew = false, isEmpty = false, entry = '', turn = 0; // turn: one more at every map and every choice, so that what was read before a choice doesn't undo it

@@ -16,6 +16,10 @@ static int s_size;                      // ...and how long it is
 static bool s_virtual;
 u64 g_dbg_frames;
 u16* gpu_vram() { return s_vram; }
+// how often the page has given it pictures: hd_model.cpp keeps what it has read of them until then
+static u32 s_vram_written = 1;
+u32 gpu_vram_now() { return s_vram_written; }
+u32 gpu_vram_changed(int, int, int, int) { return s_vram_written; }
 void plog(const char* f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); }
 static u8 s_memory[0x200000];
 u8* g_ram = s_memory; u8 g_scratch[1024];
@@ -29,6 +33,8 @@ u32 gte_read_ctrl(u32) { return 0; }
 bool hd_ground_virtual() { return s_virtual; }
 std::string hd_file(const char*) { return {}; }
 HdPacket hd_src_packet(u32) { return {-1, 0, 0}; }
+bool hd_src_park_now() { return false; } // the story's map, which the editor does not open
+int hd_pad_part(u32, int, int, bool&) { return -1; } // hd_land.cpp's: the pads of 3 x 3 crates keep the game's pictures here
 
 // ---------------------------------------------------------------- what comes out
 struct Vert { float p[3], n[3], u, v; u8 rgb[3], low; }; // 36 bytes; low: how light it is where it is turned away, of 255
@@ -376,9 +382,11 @@ API int tb_arms(const u8* d, int n) { // the game's hd/hd_arms.dat, before the f
 }
 API void tb_start(int as_virtual) { // the pictures that follow are another level's; 1: a virtual map, whose things keep their colours
     std::memset(s_vram, 0, sizeof s_vram);
+    s_vram_written++;
     s_tims.clear(); s_names.clear(); s_large = 0; s_virtual = as_virtual != 0;
 }
 API int tb_tim(const char* name, const u8* d, int n) { // a .TIM as it is: into the video memory, 64 x 64 to a place
+    s_vram_written++;
     auto w16 = [&](int a) { return a + 2 <= n ? d[a] | d[a + 1] << 8 : 0; };
     Tim t{};
     const int i = (int)s_tims.size(), kind = w16(4);
@@ -512,6 +520,7 @@ API int tb_old_size(int i) { return s_tims[(size_t)i].w | s_tims[(size_t)i].h <<
 // The pads lie in the ground's pictures. tb_atlas: as painter.cpp has it, in place of a level's things (tb_start). tb_pad: the
 // number of the picture for a tile of it, lit along its two sides from there; -1: that tile is not a pad's.
 API void tb_atlas(const u8* idx, int w, int h, const u8* rgb, int cluts) {
+    s_vram_written++;
     for (int y = 0; y < h && y < 512; y++) for (int x = 0; x < w && x < 2048; x++) s_vram[y * 1024 + x / 4] |= (u16)(idx[y * w + x] << (x & 3) * 4);
     for (int c = 0; c < cluts; c++) for (int i = 0; i < 16; i++) { const u8* q = rgb + (c * 16 + i) * 3; s_vram[(256 + c / 32) * 1024 + 512 + (c % 32) * 16 + i] = (u16)(q[0] >> 3 | q[1] >> 3 << 5 | q[2] >> 3 << 10); }
 }
@@ -529,7 +538,13 @@ API const u8* tb_picture(int number, int size) {
         const int uv[2][3][2] = {{{0, 0}, {63, 0}, {0, 63}}, {{63, 0}, {63, 63}, {0, 63}}};
         const HdPiece& piece = hd_picture_piece(number, uv[half]);
         for (const HdShape& s : piece.shapes) for (int j = 2; j < s.n; j++) {
-            const HdPoint q[3] = {piece.pts[s.first], piece.pts[(size_t)s.first + (size_t)j - 1], piece.pts[(size_t)s.first + (size_t)j]};
+            HdPoint q[3] = {piece.pts[s.first], piece.pts[(size_t)s.first + (size_t)j - 1], piece.pts[(size_t)s.first + (size_t)j]};
+            for (HdPoint& p : q) { // from how far it is along the face's two sides to where it is in the picture, of 63
+                const float along = p.x, down = p.z;
+                const int (&f)[3][2] = uv[half];
+                p.x = f[0][0] + along * (f[1][0] - f[0][0]) + down * (f[2][0] - f[0][0]);
+                p.z = f[0][1] + along * (f[1][1] - f[0][1]) + down * (f[2][1] - f[0][1]);
+            }
             const float ax = q[0].x * k, ay = q[0].z * k, bx = q[1].x * k - ax, by = q[1].z * k - ay, cx = q[2].x * k - ax, cy = q[2].z * k - ay, det = bx * cy - by * cx;
             if (std::fabs(det) < 1e-6f) continue;
             const float low = ay + std::min({0.f, by, cy}), high = ay + std::max({0.f, by, cy}), left = ax + std::min({0.f, bx, cx}), right = ax + std::max({0.f, bx, cx});

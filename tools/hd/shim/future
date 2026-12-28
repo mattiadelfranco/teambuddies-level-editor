@@ -1,0 +1,25 @@
+// The browser's painter has one thread: what the game starts beside its own is done at once, and is there when it is asked for.
+#pragma once
+#include <functional>
+#include <thread>
+#include <type_traits>
+namespace std {
+enum class launch { async = 1, deferred = 2 };
+enum class future_status { ready, timeout, deferred };
+template <class T> struct future {
+    T value; bool there = false;
+    bool valid() const { return there; }
+    T get() { there = false; return std::move(value); }
+};
+template <> struct future<void> {
+    bool there = false;
+    bool valid() const { return there; }
+    void get() { there = false; }
+};
+template <class F> auto async(launch, F f) {
+    future<invoke_result_t<F>> o;
+    if constexpr (is_void_v<invoke_result_t<F>>) f(); else o.value = f();
+    o.there = true;
+    return o;
+}
+}
