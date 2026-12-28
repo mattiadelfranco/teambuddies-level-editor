@@ -1,6 +1,6 @@
-// The game's own runtime/hd_buddy.cpp with one door more, for models.cpp: a buddy's body, hands and boots as they are, at rest,
+// The game's own game/hd/buddies/hd_buddy.cpp with one door more, for models.cpp: a buddy's body, hands and boots as they are, at rest,
 // not as they are seen from one side.
-#include "hd_buddy.cpp"
+#include "game/hd/buddies/hd_buddy.cpp"
 #include <cstring>
 #include <functional>
 using Give = std::function<void(const float (&p)[3], const float (&n)[3], const float (&out)[3], const u8 (&rgb)[3], float low, bool ink)>;

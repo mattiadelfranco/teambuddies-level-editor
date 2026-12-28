@@ -1,6 +1,6 @@
-// The game's own runtime/hd_simpler.cpp for the level editor's page: web/js/hdsimpler.wasm, made by build.sh. A level's own HD
+// The game's own game/hd/models/hd_simpler.cpp for the level editor's page: web/js/hdsimpler.wasm, made by build.sh. A level's own HD
 // model goes in, its simpler versions come out: lists of corners, for when it is seen small (web/js/simpler.js).
-#include "hd_simpler.h"
+#include "game/hd/models/hd_simpler.h"
 #include <cstdlib>
 #define API extern "C" __attribute__((visibility("default")))
 
