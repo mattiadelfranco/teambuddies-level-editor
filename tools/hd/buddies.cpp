@@ -7,7 +7,7 @@ using Give = std::function<void(const float (&p)[3], const float (&n)[3], const 
 
 int tb_buddy_look(const char* name) { // -1: not a buddy
     static const struct { const char* name; int look; } K[] = {{"BUDDY", K_TROOPER}, {"COMMANDO", K_COMMANDO}, {"MEDIC", K_MEDIC}, {"STEALTH", K_STEALTH}, {"SUPER", K_SUPERB}, {"CYBORG", K_CYBORG}, {"NINJA", K_NINJA},
-        {"ESKIMO", K_ESKIMO}, {"LEGION", K_LEGION}, {"FARMER", K_FARMER}, {"SHEPHERD", K_SHEPHERD}, {"YETI", K_YETI}, {"BAYWATCH", K_BAYWATCH}, {"TARZAN", K_TARZAN}, {"HIKER", K_HIKER}, {"HOSTAGE", K_HOSTAGE}, {"SCIENTIST", K_SCIENTIST}};
+        {"ESKIMO", K_ESKIMO}, {"LEGION", K_LEGION}, {"FARMER", K_FARMER}, {"SHEPHERD", K_SHEPHERD}, {"YETI", K_YETI}, {"BAYWATCH", K_BAYWATCH}, {"TARZAN", K_TARZAN}, {"HIKER", K_HIKER}, {"HOSTAGE", K_HOSTAGE}, {"SCIENTIST", K_SCIENTIST}, {"ALIEN", K_ALIEN}};
     for (const auto& k : K) if (!strcmp(name, k.name)) return k.look;
     return -1;
 }

@@ -34,7 +34,6 @@ bool hd_ground_virtual() { return s_virtual; }
 std::string hd_file(const char*) { return {}; }
 HdPacket hd_src_packet(u32) { return {-1, 0, 0}; }
 bool hd_src_park_now() { return false; } // the story's map, which the editor does not open
-int hd_pad_part(u32, int, int, bool&) { return -1; } // hd_land.cpp's: the pads of 3 x 3 crates keep the game's pictures here
 
 // ---------------------------------------------------------------- what comes out
 struct Vert { float p[3], n[3], u, v; u8 rgb[3], low; }; // 36 bytes; low: how light it is where it is turned away, of 255
