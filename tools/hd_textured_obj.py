@@ -5,9 +5,10 @@ and a PNG, or from a GLB, which has its picture in it (hd_model_files.py says wh
   hd_textured_obj.py MODEL.obj PICTURE.png HASH [OPTIONS]
   hd_textured_obj.py MODEL.glb HASH [OPTIONS]
 
-Options: [--dat hd/hd_arms.dat] [--axes x,y,z] [--scale 1.0] [--no-outline]
+Options: [--dat hd/hd_arms.dat] [--box=x,y,z,x,y,z] [--axes x,y,z] [--scale 1.0] [--no-outline]
 
-HASH: the game's mesh the model stands for, as hd/hd_arms.dat names it (eight hex digits). The model is laid where the port's
+HASH: the game's mesh the model stands for, as hd/hd_arms.dat names it (eight hex digits). A vehicle's part is not in there:
+--box=... says where its mesh lies, its lowest corner and its highest one (docs/TBWEAPONS_FORMAT.md says how to learn them). The model is laid where the port's
 own drawing for that mesh lies: the middle of its box on the middle of that one's, as large as fits in it. --axes says which
 of the model's axes each of the mesh's three is, with a minus to turn one round (default: the longest on the longest, and so on).
 Every face needs texture coordinates. The model's normals say how the light falls; without them faces that meet at less than
@@ -67,6 +68,14 @@ def laid(triangles, box, axes=None, scale=1.0):
     return [t[::-1] for t in out] if mirrored else out
 
 
+def box_of_text(text):
+    """What --box says: the lowest corner and the highest one."""
+    values = [float(v) for v in text.split(",")]
+    if len(values) != 6 or any(low > high for low, high in zip(values[:3], values[3:])):
+        raise ValueError("--box is six numbers: the lowest x, y and z, then the highest")
+    return values[:3], values[3:]
+
+
 def picture_only(png):
     """The PNG without what is not the picture: when it was made, with what program, by whom."""
     out, at = png[:8], 8
@@ -100,10 +109,13 @@ def record(triangles, png, outline=True):
 
 
 def main(argv):
-    names, options, outline = [], {"--dat": hd_arm_obj.DRAWINGS, "--axes": None, "--scale": "1"}, True
+    names, options, outline = [], {"--dat": hd_arm_obj.DRAWINGS, "--box": None, "--axes": None, "--scale": "1"}, True
     words = iter(argv[1:])
     for word in words:
-        if word == "--no-outline":
+        name, equals, value = word.partition("=")
+        if equals and name in options:  # a value that begins with a minus reads better so
+            options[name] = value
+        elif word == "--no-outline":
             outline = False
         elif word in options:
             options[word] = next(words, "")
@@ -116,7 +128,8 @@ def main(argv):
     triangles, png = hd_model_files.read_model(names[0], names[1] if len(names) == 3 else None)
     png = picture_only(png)
     hd_arm_obj.png_rows(png)  # refuses one the game could not read
-    triangles = laid(with_normals(triangles), hd_arm_obj.box_of(mesh, options["--dat"]), hd_arm_obj.axes_of(options["--axes"]), float(options["--scale"]))
+    box = box_of_text(options["--box"]) if options["--box"] else hd_arm_obj.box_of(mesh, options["--dat"])
+    triangles = laid(with_normals(triangles), box, hd_arm_obj.axes_of(options["--axes"]), float(options["--scale"]))
     made = record(triangles, png, outline)
     if len(made) > hd_arm_obj.MAX_BYTES:
         raise ValueError("the model is %d bytes, %d of them its picture, more than the %d a set takes" % (len(made), len(png), hd_arm_obj.MAX_BYTES))

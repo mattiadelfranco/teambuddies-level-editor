@@ -136,16 +136,18 @@ function formBox() {
   if (again) again.onchange = () => chosen(again.files, f.of);
   return box;
 }
+const sizeOf = bytes => (bytes < 100 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / (1 << 20)).toFixed(1)} MB`);
 function modelBox(name) {
-  const facts = scene().models[name], n = placedAs(name).length, looks = wornBy(name), box = document.createElement('div');
+  const facts = scene().models[name], n = scene().placed.filter(o => o.model === name).length, looks = wornBy(name), box = document.createElement('div');
   box.className = 'box own-model';
   const look = looks.length > 1 ? `the look of ${looks.length} kinds of object` : looks.length ? `the look of “${modelName(looks[0].object)}”` : '';
+  const off = store.view.hd ? '' : ' disabled title="Make it an HD map first: only the HD graphics show it"';
   const used = [n ? `${n} on the map` : '', look].filter(Boolean).join(', ');
   box.innerHTML = `<span class="cat-pic"></span><div><b>${esc(title(name))}</b><small>${esc(used || 'Not used yet')}</small>
-    <small>${plural(facts.triangles, 'triangle')}, ${(facts.bytes / (1 << 20)).toFixed(1)} MB</small></div>
-    <div class="line"><button type="button" class="pill main" data-do="place">Put on the map</button>
-      <button type="button" class="pill" data-do="give" title="An object of the map takes this look">Give to an object</button></div>
-    <div class="line"><label class="link">Newer version<input ${PICK}></label>${n ? '<button type="button" class="link" data-do="select">Select them</button>' : ''}
+    <small>${plural(facts.triangles, 'triangle')}, ${sizeOf(facts.bytes)}</small></div>
+    <div class="line"><button type="button" class="pill main" data-do="place"${off}>Put on the map</button>
+      <button type="button" class="pill" data-do="give"${off || ' title="An object of the map takes this look"'}>Give to an object</button></div>
+    <div class="line"><label class="link">Newer version<input ${PICK}></label>${n && store.view.hd ? '<button type="button" class="link" data-do="select">Select them</button>' : ''}
       <button type="button" class="link" data-do="off">Remove</button></div>`;
   TH.ownThumb(name).then(u => {
     if (!u) { box.querySelector('.cat-pic').textContent = '?'; return; }
