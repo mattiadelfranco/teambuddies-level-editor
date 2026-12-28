@@ -2,7 +2,7 @@
 # Makes web/js/hd.wasm, the HD ground's painter, web/js/hdmodels.wasm, that of the things on it, and web/js/hdsimpler.wasm, which
 # makes simpler versions of a level's own models, from the game's own source.
 # Joins the game's own drawings of bases, turrets, weapons and vehicles too (hd/hd_arms.dat, hd/shapes_*.dat).
-#   sh tools/hd/build.sh <the game's repository>      (team-buddies-online, its game/hd/ folder)
+#   sh tools/hd/build.sh <the game's repository>      (team-buddies-online from 4fbe9ab on, whose HD look is in game/hd/)
 # Needs clang and lld with the WASI libraries (Debian, Ubuntu: clang lld wasi-libc libc++-18-dev-wasm32
 # libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32). The results are the same files on every system: they run in the browser.
 set -eu
