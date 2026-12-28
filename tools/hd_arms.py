@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trial of the HD look: packs the port's own drawings of weapons and other things for runtime/hd_arms.cpp.
+"""Trial of the HD look: packs the port's own drawings of weapons and other things for game/hd/models/hd_arms.cpp.
 
   hd_arms.py PACKAGE.json.gz... PLACES.json OUT.bin
 

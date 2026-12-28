@@ -18,7 +18,7 @@ import base64, json, os, struct, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hd_arms
 
-MAX_BYTES = 192 * 1024  # runtime/weapon_set.cpp
+MAX_BYTES = 192 * 1024  # game/battle/weapons/weapon_set.cpp
 DRAWINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hd", "hd_arms.dat")
 
 

@@ -2,8 +2,8 @@
 // build.sh from the game's own hd_model.cpp, hd_sheets.h, hd_arms.cpp and hd_tone.cpp, taken as they are. The game redraws a model's faces
 // one by one as it sends them to its renderer (gpu.cpp, draw_polygon); here a whole model is made once, for WebGL.
 // Nothing of a level is in here: the page hands it the models and pictures from the player's own disc.
-#include "hd_arms.cpp"
-#include "hd_buddy.h"
+#include "game/hd/models/hd_arms.cpp"
+#include "game/hd/buddies/hd_buddy.h"
 #include <cstdarg>
 #include <functional>
 #include <map>
@@ -169,10 +169,14 @@ static void put_arm(const Arm& a, const Part& p, const float (&team)[2][3]) {
     for (const Node& n : a.nodes) for (u32 k = 0; k < n.faces; k++) {
         const Face& f = a.faces[n.first + k];
         const Look& l = a.looks[f.look];
-        const Spot out = placed(p, n.n[0], n.n[1], n.n[2], false) * (f.turned ? -1 : 1);
+        Spot out = placed(p, n.n[0], n.n[1], n.n[2], false) * (f.turned ? -1 : 1);
         u8 rgb[3] = {l.r, l.g, l.b};
         if (l.team) for (int i = 0; i < 3; i++) rgb[i] = (u8)std::min(255.f, team[l.team - 1][i] * (a.world ? l.r / 255.f : 1.f) + 0.5f);
         auto at = [&](u32 j) { return a.corners[a.index[f.first + j]]; };
+        if (a.loose) { // its one node has no plane: a face looks where its corners do
+            out = {0, 0, 0};
+            for (u32 j = 0; j < f.n; j++) out = out + placed(p, at(j).n[0], at(j).n[1], at(j).n[2], false);
+        }
         for (u32 j = 2; j < f.n; j++) {
             Corner c[3] = {at(0), at(j - 1), at(j)};
             auto where = [&](int i) { return placed(p, c[i].p[0], c[i].p[1], c[i].p[2]); };
