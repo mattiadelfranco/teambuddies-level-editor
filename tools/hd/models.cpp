@@ -1,10 +1,14 @@
 // The game's HD things (trees, houses, bases, turrets, vehicles) for the level editor's page: web/js/hdmodels.wasm, made by
-// build.sh from the game's own hd_model.cpp, hd_sheets.h, hd_arms.cpp and hd_tone.cpp, taken as they are. The game redraws a model's faces
-// one by one as it sends them to its renderer (gpu.cpp, draw_polygon); here a whole model is made once, for WebGL.
+// build.sh from the game's own hd_arms.cpp, hd_canvas.cpp, thing_drawings.cpp, pad_pictures.cpp and hd_tone.cpp, taken as they are. The
+// game keeps a solid of each part for its renderer (scene_mesh_look.cpp); here a whole model is made once, for WebGL.
 // Nothing of a level is in here: the page hands it the models and pictures from the player's own disc.
 #include "game/hd/models/hd_arms.cpp"
+#include "game/battle/pictures/thing_pictures.h"
 #include "game/hd/buddies/hd_buddy.h"
+#include "game/hd/models/hd_canvas.h"
+#include "game/hd/models/picture_part.h"
 #include "game/hd/scene/scene_mesh_look.h"
+#include "shared/team_colours.h"
 #include "tiles.h"
 #include <cstdarg>
 #include <functional>
@@ -12,16 +16,10 @@
 #include <string>
 
 // ---------------------------------------------------------------- what those files take from the rest of the game
-static u16 s_vram[1024 * 512];
 static const u32 MODEL = 0x80100000u; // where in the game's memory the model being made lies
 static int s_size;                      // ...and how long it is
 static bool s_virtual;
 u64 g_dbg_frames;
-u16* gpu_vram() { return s_vram; }
-// how often the page has given it pictures: hd_model.cpp keeps what it has read of them until then
-static u32 s_vram_written = 1;
-u32 gpu_vram_now() { return s_vram_written; }
-u32 gpu_vram_changed(int, int, int, int) { return s_vram_written; }
 void plog(const char* f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); }
 static u8 s_memory[0x200000];
 u8* g_ram = s_memory; u8 g_scratch[1024];
@@ -42,13 +40,11 @@ struct Batch { s32 kind, tex, first, n; float box[4]; }; // box, a crown's: the 
 static std::vector<Vert> s_verts;
 static std::vector<Batch> s_batches;
 
-int tb_small(const char* name, int& u, int& v);                               // sheets.cpp
-int tb_small_picture(int sheet, u32 page, u32 clut, const int (&box)[4]);
-void tb_team(u32 clut, u32 hash, bool loose, float (&two)[2][3]);
-struct Tim { int page, u, v, clut, w, h, small; bool ok; };
-static std::vector<Tim> s_tims;
-static std::vector<std::string> s_names;
-static int s_large;
+// A level's pictures, by the numbers that the game's drawings ask for them with (thing_pictures.h): 1 for the first, then the next
+static std::deque<thing_pictures::Picture> s_pictures; // one that is no picture of sixteen colours has no first_row
+static const thing_pictures::Picture NO_PICTURE;
+const thing_pictures::Picture& thing_pictures::picture(Number number) { return number && number <= s_pictures.size() ? s_pictures[number - 1] : NO_PICTURE; }
+
 
 struct Spot { double x, y, z; };
 static Spot operator-(Spot a, Spot b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -90,7 +86,7 @@ static bool read_model(Model& best) {
             p.mesh = h + 72; p.colour = (u32)word_at(h + 8) & 0xFFFFFF;
             const std::string tex = upper(text(h + 28, 8));
             p.tex = -1;
-            for (size_t k = 0; k < s_names.size(); k++) if (s_names[k] == tex) p.tex = (int)k;
+            for (size_t k = 0; k < s_pictures.size(); k++) if (s_pictures[k].name == tex) p.tex = (int)k;
             const double turn = 2 * std::acos(-1.0) / 256;
             const double ax = -(double)(w0 >> 16 & 255) * turn, ay = -(double)(w0 >> 8 & 255) * turn, az = -(double)(w0 & 255) * turn;
             const double cx = std::cos(ax), sx = std::sin(ax), cy = std::cos(ay), sy = std::sin(ay), cz = std::cos(az), sz = std::sin(az);
@@ -194,13 +190,22 @@ static int arm_of(u32 hash, const std::string& name) { // hd_arm_of(), which loo
         const Arm& a = s_arms[(size_t)i->second];
         if (!a.at) { plain = i->second; continue; }
         if (name.find(std::string(a.tag, 4)) != std::string::npos) return i->second;
-        first = i->second;
+        if (!a.loose) first = i->second; // a loose one is for the model it names, and for no other
     }
     return plain >= 0 ? plain : first;
 }
 static void team_of(int colour, float (&two)[2][3]) {
     const u8 (&own)[2][3] = hd_buddy_team(colour);
     for (int i = 0; i < 2; i++) for (int k = 0; k < 3; k++) two[i][k] = i && colour == 8 ? own[0][k] * 0.8f : own[i][k]; // the yellow buddies' dark one is brown
+}
+// The colours of a thing of the scenery that is no team's, as the game has them (scene_scenery.cpp: tint_of, tint_of_pole)
+static void nobodys(u32 hash, const std::string& name, const std::string& picture, float (&two)[2][3]) {
+    const u32 POLE = 0x6F32AFB5; // a flag's
+    const int COLOUR = 0;        // what a thing has that shows no team's
+    painting::Worn worn = painting::worn_by_thing(name, picture, COLOUR);
+    if (hash == POLE) worn.cloth = worn.band = painting::hex(team_colours::of(COLOUR).plain);
+    const painting::Rgb* all[2] = {&worn.cloth, &worn.band};
+    for (int i = 0; i < 2; i++) { two[i][0] = all[i]->r; two[i][1] = all[i]->g; two[i][2] = all[i]->b; }
 }
 
 // ---------------------------------------------------------------- trees and rocks in plain colours (the game's scene_scenery.cpp and scene_plants.cpp)
@@ -323,40 +328,31 @@ static void box_of(const Poly& f, int (&b)[4]) {
     for (int k = 0; k < f.n; k++) { b[0] = std::min(b[0], f.u[k]); b[2] = std::max(b[2], f.u[k]); b[1] = std::min(b[1], f.v[k]); b[3] = std::max(b[3], f.v[k]); }
 }
 
-// A face with a picture of the port's own (gpu.cpp, draw_polygon: what it does to the corners' places in the picture). False: the game has none.
-static bool put_picture(Poly f, const Tim& tim, bool& open) {
-    const u32 page = (u32)tim.page, clut = (u32)tim.clut;
-    for (int k = 0; k < f.n; k++) { f.u[k] = tim.u + std::min(f.u[k], tim.w - 1); f.v[k] = tim.v + std::min(f.v[k], tim.h - 1); } // some go one texel into what is next to it
+// A face with a picture of the port's own, as the game finds it (scene_face_look.cpp: drawing_for, put_drawing). False: the game has none.
+static bool put_picture(Poly f, int tex) {
+    const thing_pictures::Picture& its = s_pictures[(size_t)tex];
+    for (int k = 0; k < f.n; k++) { f.u[k] = std::min(f.u[k], (int)its.width - 1); f.v[k] = std::min(f.v[k], (int)its.height - 1); } // some go one texel into what is next to it
     int box[4];
     box_of(f, box);
-    const int n = f.n;
-    auto find = [&](int x0, int y0, int x1, int y1) { return tim.small >= 0 ? tb_small_picture(tim.small, page, clut, {x0, y0, x1, y1}) : hd_picture_of(page, clut, x0, y0, x1, y1); };
-    int p = find(box[0], box[1], box[2], box[3]);
-    auto widen = [&](int (&a)[4], const int (&b)[4], int lo, int hi, bool across) { // one row or column of it all across: two texels
-        const int to = (lo & 31) == 31 ? -1 : 1;
-        if (n == 3) {
-            int k = 0;
-            for (int i = 1; i < 3; i++) if (std::abs(b[(i + 1) % 3] - b[(i + 2) % 3]) > std::abs(b[(k + 1) % 3] - b[(k + 2) % 3])) k = i;
-            a[k] += to;
-        } else for (int k : {3, std::abs(b[0] - b[1]) < std::abs(b[0] - b[2]) ? 1 : 2}) a[k] += to;
-        (void)hi;
-        p = across ? find(box[0], box[1] + std::min(to, 0), box[2], box[3] + std::max(to, 0)) : find(box[0] + std::min(to, 0), box[1], box[2] + std::max(to, 0), box[3]);
-    };
-    if (p >= 0 && box[1] == box[3] && box[2] - box[0] > 8 && hd_picture_widens(p)) widen(f.v, f.u, box[1], box[3], true);
-    if (p >= 0 && box[0] == box[2] && box[3] - box[1] > 8 && (n == 3 ? hd_picture_plain(p) : hd_picture_widens(p))) widen(f.u, f.v, box[0], box[2], false);
+    auto find = [&] { return hd_picture_of({(thing_pictures::Number)tex + 1, its.first_row, box[0], box[1], box[2], box[3]}); };
+    int p = find();
     if (p < 0) return false;
-    open = hd_picture_open(p, box[3]);
-    const bool half = hd_picture_half(p);
-    for (int k = 0; k < n; k++) { f.u[k] = half ? (f.u[k] & 127) / 2 : f.u[k] & 63; f.v[k] = half ? (f.v[k] & 127) / 2 : f.v[k] & 63; }
-    const float none[4][2] = {};
+    if (hd_picture_plain(p)) { // one line of a picture all across the face looks like a plain colour, and is not
+        const int LONG = 8, HALF_SHEET = 32;
+        auto beside = [&](int& low, int& high) { if (low % HALF_SHEET == HALF_SHEET - 1) low--; else high++; };
+        if (box[1] == box[3] && box[2] - box[0] > LONG) { beside(box[1], box[3]); p = find(); }
+        else if (box[0] == box[2] && box[3] - box[1] > LONG) { beside(box[0], box[2]); p = find(); }
+    }
+    if (p < 0) return false;
     if (hd_picture_plain(p)) {
-        const HdPiece& q = hd_picture_piece(p, {{0, 0}, {63, 0}, {0, 63}});
-        const u8 rgb[3] = {q.pts.empty() ? (u8)0 : q.pts[0].r, q.pts.empty() ? (u8)0 : q.pts[0].g, q.pts.empty() ? (u8)0 : q.pts[0].b};
-        put_poly(PLAIN, -1, f, none, rgb, 0.62f);
+        const HdPoint colour = hd_picture_shapes(p).at(0).at(0);
+        const float none[4][2] = {};
+        put_poly(PLAIN, -1, f, none, {colour.r, colour.g, colour.b}, 0.62f);
         return true;
     }
+    const float SIDE = 64; // of what hd_picture_place() tells
     float uv[4][2];
-    for (int k = 0; k < n; k++) { uv[k][0] = f.u[k] / 63.f; uv[k][1] = f.v[k] / 63.f; }
+    for (int k = 0; k < f.n; k++) { uv[k][0] = hd_picture_place(p, (float)f.u[k]) / SIDE; uv[k][1] = hd_picture_place(p, (float)f.v[k]) / SIDE; }
     static const u8 FULL[3] = {255, 255, 255};
     put_poly(PICTURE, p, f, uv, FULL, 0.62f);
     return true;
@@ -380,35 +376,14 @@ API int tb_arms(const u8* d, int n) { // the game's hd/hd_arms.dat, before the f
     return (int)s_arms.size();
 }
 API void tb_start(int as_virtual) { // the pictures that follow are another level's; 1: a virtual map, whose things keep their colours
-    std::memset(s_vram, 0, sizeof s_vram);
-    s_vram_written++;
-    s_tims.clear(); s_names.clear(); s_large = 0; s_virtual = as_virtual != 0;
+    s_pictures.clear(); s_virtual = as_virtual != 0;
 }
-API int tb_tim(const char* name, const u8* d, int n) { // a .TIM as it is: into the video memory, 64 x 64 to a place
-    s_vram_written++;
-    auto w16 = [&](int a) { return a + 2 <= n ? d[a] | d[a + 1] << 8 : 0; };
-    Tim t{};
-    const int i = (int)s_tims.size(), kind = w16(4);
-    int o = 8;
-    const int cw = w16(o + 8);
-    o += w16(o) | w16(o + 2) << 16;
-    const int clut = 20;
-    int at_u = 0, at_v = 0;
-    t.w = w16(o + 8) * 4; t.h = w16(o + 10);
-    static const int PAGES[14] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14}; // the game's tests give 13 and 15 a meaning
-    const bool large = t.w == 128 && t.h == 128; // the towers' and the great robot's: in the lower half of a page of their own
-    t.ok = kind == 8 && cw == 16 && ((t.w <= 64 && t.h <= 64) || large) && i < 14 * 8;
-    if (t.ok) {
-        t.page = PAGES[i / 8]; t.u = i % 4 * 64; t.v = i / 4 % 2 * 64;
-        if (large) { t.page = PAGES[13 - s_large++ % 14]; t.u = 0; t.v = 128; }
-        t.small = t.w == 32 && t.h == 32 ? tb_small(upper(name).c_str(), at_u, at_v) : -1;
-        t.u += at_u; t.v += at_v;
-        t.clut = (480 + i / 64) << 6 | i % 64;
-        for (int k = 0; k < 16; k++) s_vram[(480 + i / 64) * 1024 + i % 64 * 16 + k] = (u16)w16(clut + k * 2);
-        for (int y = 0; y < t.h; y++) for (int x = 0; x < t.w / 4; x++) s_vram[(t.v + y) * 1024 + t.page * 64 + t.u / 4 + x] = (u16)w16(o + 12 + (y * (t.w / 4) + x) * 2);
-    }
-    s_tims.push_back(t); s_names.push_back(upper(name));
-    return i;
+API int tb_tim(const char* name, const u8* d, int n) { // a .TIM as it is
+    thing_pictures::Picture& its = s_pictures.emplace_back();
+    const bool is_whole = disc_pictures::read(d, (size_t)n, its) && !its.dots.empty();
+    its.first_row = is_whole && its.colours_in_row == thing_pictures::IN_ROW && its.colours.size() >= thing_pictures::IN_ROW ? 1 : 0;
+    its.name = upper(name);
+    return (int)s_pictures.size() - 1;
 }
 API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the game's number of the colour of the team whose it is, -1: nobody's, its own picture's. How much of it is redrawn: 0 nothing, 1 some, 2 all
     if (n < 40 || n > 0xF0000) return 0;
@@ -430,12 +405,13 @@ API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the g
         const int arm = arm_of(hash, m.name);
         if (arm >= 0) {
             float two[2][3];
-            if (team >= 0 || s_arms[(size_t)arm].world || p.tex < 0) team_of(std::max(team, 0), two); else tb_team((u32)s_tims[(size_t)p.tex].clut, hash, s_arms[(size_t)arm].loose, two);
+            const bool is_a_teams = team >= 0 || s_arms[(size_t)arm].world || p.tex < 0;
+            if (is_a_teams) team_of(std::max(team, 0), two); else nobodys(hash, m.name, s_pictures[(size_t)p.tex].name, two);
             put_arm(s_arms[(size_t)arm], p, two);
             ours++;
             continue;
         }
-        const Tim* tim = p.tex >= 0 && s_tims[(size_t)p.tex].ok ? &s_tims[(size_t)p.tex] : nullptr;
+        const bool has_picture = p.tex >= 0 && s_pictures[(size_t)p.tex].first_row;
         const std::vector<Poly> polys = polys_of(p);
         const HdLook look = thing.look == LOOK_CROWN && i == 0 ? LOOK_TRUNK : thing.look;
         Spot lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
@@ -444,7 +420,6 @@ API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the g
         for (const Poly& f : polys) {
             const float none[4][2] = {};
             const u8 game[3] = {(u8)std::min(255u, (p.colour & 255) * 255 / 127), (u8)std::min(255u, (p.colour >> 8 & 255) * 255 / 127), (u8)std::min(255u, (p.colour >> 16 & 255) * 255 / 127)};
-            bool open = false;
             int box[4];
             box_of(f, box);
             if (look == LOOK_CROWN) {
@@ -464,10 +439,10 @@ API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the g
                 put_poly(PLAIN, -1, f, none, rgb, look == LOOK_SNOW_ROCK && little ? 0.69f : 0.61f);
                 if (look == LOOK_SNOW_ROCK && f.n == 4 && box[3] - box[1] > 24 && f.v[1] < f.v[0] && f.v[3] < f.v[2]) { u8 white[3] = {WHITE[0], WHITE[1], WHITE[2]}; tone(white); trim(f, middle, true, white); }
                 ours++;
-            } else if (f.tex && tim && put_picture(f, *tim, open)) ours++;
+            } else if (f.tex && has_picture && put_picture(f, p.tex)) ours++;
             else if (f.tex && p.tex >= 0) {
                 float uv[4][2];
-                for (int k = 0; k < f.n; k++) { uv[k][0] = (f.u[k] + 0.5f) / (float)std::max(1, s_tims[(size_t)p.tex].w); uv[k][1] = (f.v[k] + 0.5f) / (float)std::max(1, s_tims[(size_t)p.tex].h); }
+                for (int k = 0; k < f.n; k++) { uv[k][0] = (f.u[k] + 0.5f) / (float)std::max(1u, s_pictures[(size_t)p.tex].width); uv[k][1] = (f.v[k] + 0.5f) / (float)std::max(1u, s_pictures[(size_t)p.tex].height); }
                 put_poly(OLD, p.tex, f, uv, game, 0.62f);
                 theirs++;
             } else { // no picture in the game either: its plain colour
@@ -477,7 +452,7 @@ API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the g
                 ours++;
             }
             static const u8 DEEP[3] = {6, 64, 20}; // a crown's line
-            if (!open) put_poly(INK, -1, f, none, look == LOOK_CROWN ? DEEP : BLACK, 1);
+            put_poly(INK, -1, f, none, look == LOOK_CROWN ? DEEP : BLACK, 1);
         }
     }
     if (!fruit.empty()) { // all of a tree's of one size
@@ -502,25 +477,22 @@ API int tb_batch_count() { return (int)s_batches.size(); }
 
 API const u8* tb_old(int i) { // the game's own picture, for a face that has no other: 4 bytes a texel
     static std::vector<u8> out;
-    const Tim& t = s_tims[(size_t)i];
-    out.assign((size_t)(t.w * t.h * 4), 0);
-    if (!t.ok) return out.data();
-    for (int y = 0; y < t.h; y++) for (int x = 0; x < t.w; x++) {
-        const int at = s_vram[(t.v + y) * 1024 + t.page * 64 + (t.u + x) / 4] >> ((t.u + x) & 3) * 4 & 15;
-        const u16 c = s_vram[(t.clut >> 6) * 1024 + (t.clut & 63) * 16 + at];
-        u8* o = &out[(size_t)(y * t.w + x) * 4];
-        for (int k = 0; k < 3; k++) o[k] = (u8)((c >> k * 5 & 31) * 255 / 31);
-        o[3] = c ? 255 : 0;
+    const thing_pictures::Picture& its = s_pictures[(size_t)i];
+    out.assign((size_t)its.width * its.height * 4, 0);
+    if (its.first_row) for (size_t dot = 0; dot < its.dots.size(); dot++) {
+        const u16 c = its.colours[its.dots[dot]];
+        for (size_t k = 0; k < 3; k++) out[dot * 4 + k] = (u8)((c >> k * 5 & 31) * 255 / 31);
+        out[dot * 4 + 3] = c ? 255 : 0;
     }
     return out.data();
 }
-API int tb_old_size(int i) { return s_tims[(size_t)i].w | s_tims[(size_t)i].h << 16; }
+API int tb_old_size(int i) { return (int)(s_pictures[(size_t)i].width | s_pictures[(size_t)i].height << 16); }
 
 // The pads lie in the ground's pictures. tb_atlas: as painter.cpp has it, in place of a level's things (tb_start). tb_pad: the
 // number of the picture for a tile of it, lit along its two sides from there; -1: that tile is not a pad's.
 API void tb_atlas(const u8* idx, int w, int h, const u8* rgb, int cluts) { tiles_take(idx, w, h, rgb, cluts); }
 API int tb_pad(int u, int v, int clut, float lx, float ly) { // u, v: the tile's first texel in the atlas
-    return hd_pad_picture_of(hd_tile({u / HD_TILE, (u32)(v / HD_TILE), (u32)clut}), lx, ly);
+    return hd_pad_picture_of(hd_tile({(u32)u / HD_TILE, (u32)(v / HD_TILE), (u32)clut}), lx, ly);
 }
 
 // A picture as an image: size x size, 4 bytes each, straight alpha (the leaves of some have nothing between them).
