@@ -1,6 +1,7 @@
 #!/bin/sh
 # Makes web/js/hd.wasm, the HD ground's painter, web/js/hdmodels.wasm, that of the things on it, and web/js/hdsimpler.wasm, which
 # makes simpler versions of a level's own models, from the game's own source.
+# Takes the teams' colours from the game's table of them too (web/js/teamcolours.js).
 # Joins the game's own drawings of bases, turrets, weapons and vehicles too (hd/hd_arms.dat, hd/shapes_*.dat).
 #   sh tools/hd/build.sh <the game's repository>      (team-buddies-online from 4fbe9ab on, whose HD look is in game/hd/)
 # Needs clang and lld with the WASI libraries (Debian, Ubuntu: clang lld wasi-libc libc++-18-dev-wasm32
@@ -20,4 +21,8 @@ make() { # <file> <source>...
 make hd.wasm "$HERE/painter.cpp" "$HD/ground/hd_neon.cpp" "$HD/ground/hd_net.cpp" "$HD/models/hd_tone.cpp" "$HD/ground/hd_pad_cells.cpp"
 make hdmodels.wasm "$HERE/models.cpp" "$HERE/sheets.cpp" "$HERE/buddies.cpp" "$HD/models/hd_kept.cpp" "$HD/models/hd_tone.cpp" "$HD/ground/hd_pad_cells.cpp"
 make hdsimpler.wasm "$HERE/simpler.cpp" "$HD/models/hd_simpler.cpp"
+COLOURS=$(mktemp -d)
+${CXX:-clang++} -std=c++17 -I"$GAME" "$HERE/colours.cpp" -o "$COLOURS/colours"      # a program for this computer
+"$COLOURS/colours" > "$WEB/teamcolours.js"
+rm -r "$COLOURS"
 python3 "$HERE/join_drawings.py" "$GAME/hd" "$WEB/hd_arms.dat"

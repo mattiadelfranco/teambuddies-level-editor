@@ -80,7 +80,7 @@ function teamCard(F, i) {
   if ($('if-p1')) $('if-p1').onclick = () => { change(() => T.makePlayer1(i)); selectTeam(0); };
   if (whole) $('if-alone').onchange = e => (e.target.checked
     ? store.apply(() => It.setSelection([{ k: 's0', i }]), 'select') : selectTeam(i));
-  return { title: `Team ${i + 1}`, whole: whole && alone ? 'Delete only the pad' : 'Delete team', colour: T.COLORS[i % T.COLORS.length] };
+  return { title: `Team ${i + 1}`, whole: whole && alone ? 'Delete only the pad' : 'Delete team' };
 }
 
 // ---- a crate zone ----
@@ -323,7 +323,7 @@ export function render() {
   const o = (team >= 0 ? teamCard(F, team) : sel.length > 1 ? groupCard(F, sel) : C[one.k](F, one.i)) || { title: item(one.k, one.i).lbl };
   card.querySelector('h3').textContent = o.title.split(':')[0];
   const pic = card.querySelector('.card-pic');
-  if (team >= 0) pic.innerHTML = `<i class="chip" style="background:${o.colour}">${team + 1}</i>`;
+  if (team >= 0) pic.innerHTML = `<i class="chip" style="${T.chipStyle(team)}">${team + 1}</i>`;
   else if (sel.length < 2 && It.isRules(one.k)) pic.innerHTML = one.k === 'bc' ? crateIcon(2, 26) : `<i class="dot" style="background:${item('sw', one.i).col}"></i>`;
   else if (sel.length < 2 && (one.k === 'pu' || one.k === 'hw')) { pic.innerHTML = dropPics(item(one.k, one.i)); fillPics(pic); }
   else if (sel.length < 2 && one.k === 'ea') pic.innerHTML = glyph(item('ea', one.i).kind, 38);

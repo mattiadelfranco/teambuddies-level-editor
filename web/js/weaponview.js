@@ -4,14 +4,14 @@
 import { api, b64u8 } from './api.js';
 import { draw as drawModel, picture } from './hdmodels.js';
 import { image } from './sheet.js';
+import { COLOURS } from './teamcolours.js';
 
 const SMOOTH = 3, HULL = 6, INK = 5, OLD = 0, PICTURE = 1, SIZE = 36;      // models.cpp: Kind, Vert
 const BLACK = [14, 13, 13];
 const TILE = 512;
-// the game's number of a team's colour, and its two shades on a weapon (hd_buddy_shapes.inc: TEAMS)
-export const TEAMS = [
-  { n: 0, name: 'Blue', two: [[56, 110, 182], [34, 66, 130]] }, { n: 7, name: 'Red', two: [[222, 62, 32], [150, 28, 34]] },
-  { n: 2, name: 'Green', two: [[127, 174, 62], [76, 110, 38]] }, { n: 8, name: 'Yellow', two: [[226, 230, 42], [148, 150, 14]] }];
+// the teams a weapon is shown with: the game's number of the colour, and its two shades
+const shade = c => [1, 3, 5].map(at => parseInt(c.slice(at, at + 2), 16));
+export const TEAMS = [0, 7, 2, 8].map(n => ({ n, name: COLOURS[n].name[0].toUpperCase() + COLOURS[n].name.slice(1), two: [shade(COLOURS[n].cloth), shade(COLOURS[n].band)] }));
 
 export const hex = (r, g, b) => [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
 const rgb = h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));

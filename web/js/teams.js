@@ -9,10 +9,16 @@
 // alliesTouched.
 import { store, tos16, CORNER } from './store.js';
 import * as It from './items.js';
+import { COLOURS } from './teamcolours.js';
 import { map } from './size.js';
 
 export const WAS = 4, SIDE = 5;
-export const COLORS = ['#4c9bff', '#ff5a5f', '#37c978', '#f2b33d', '#b98cff', '#ff8fc7', '#b07a4e', '#4fd3e0', '#c6e34d', '#ff9a4c', '#9aa7b8', '#d6c3a0'];      // the pads' own, in the game's order; from 5 on the port's
+// The pads' colours: the game's numbers of the ones its first four players have, then of the others as a battle gives them
+const OF_PADS = [0, 7, 2, 8, 1, 4, 5, 6, 10, 11, 12, 13];
+export const COLORS = OF_PADS.map(n => COLOURS[n].cloth);
+const DARK = 80;         // a colour less bright than this, of 255, has its number in white
+const brightness = c => [[1, .3], [3, .59], [5, .11]].reduce((sum, [at, part]) => sum + part * parseInt(c.slice(at, at + 2), 16), 0);
+export const chipStyle = i => `background:${COLORS[i % COLORS.length]}${brightness(COLORS[i % COLORS.length]) < DARK ? ';color:#fff' : ''}`;      // of the square with a team's number
 export const SIDE_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
 const FAR = 24 * 8;      // the farthest a base has its nearest crate zone in the game's own maps: 23 tiles
 

@@ -4,7 +4,7 @@
 import { store } from './store.js';
 import { AREAS, heightAt, isSelected, shown, wpAt } from './items.js';
 import { crateIcon, isOn, GAME_DEFAULT } from './zonecard.js';
-import { COLORS } from './teams.js';
+import { chipStyle } from './teams.js';
 import { dropPics, fillPics } from './hiddenpicker.js';
 
 const TAGGED = ['s0', 'cz', 'tp', 'hw', 'pu', 'fs', 'sw', 'bc', 'ea'];
@@ -16,7 +16,7 @@ let tags = [], html = '', rev = -1;       // [{it, el, w, h, x, y}]
 function text(it) {
   if (it.k === 's0') {
     const t = store.ed.teams, first = it.i === 0 && (!t.battles.length || t.starts === 'fixed');
-    return `<i class="chip" style="background:${COLORS[it.i % COLORS.length]}">${it.i + 1}</i>${it.lbl}${first ? ' <em>★</em>' : ''}`;
+    return `<i class="chip" style="${chipStyle(it.i)}">${it.i + 1}</i>${it.lbl}${first ? ' <em>★</em>' : ''}`;
   }
   if (it.k === 'cz') {
     const row = store.ed.zcfg[it.i] || GAME_DEFAULT, on = [0, 1].filter(k => isOn(row, k));
