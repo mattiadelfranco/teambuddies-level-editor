@@ -7,6 +7,7 @@ Formato .LOD (reversato 28 lug 2026, validato su tutti i 121 modelli dei livelli
   file:   name[32]  u32 (0x80000000 | n_lod)  lod_block x n_lod
   lod:    u32 0x28  u16 959(ver)  u16 n_parts  name[32]  part x n_parts
   part:   u32 0x48  header[72]  geometria[gsz]
+  The lowest bit of the two lengths 0x28 and 0x48 is a mark: 0 or 1.
   header: u32 0x7fc0(scala?) u32 ? u32 colore RGB (0x7f=neutro)
           bbox min/max 2x(3h+pad)  char[8] nome texture ("no_tex!"=nessuna)
           char[28] nome bound  u32 0  u32 gsz
@@ -23,10 +24,19 @@ Formato .LOD (reversato 28 lug 2026, validato su tutti i 121 modelli dei livelli
   - aux bit15=1: primitiva: v0=f0, v2=f1, v3=f2 (slot); v1=((aux&0xff)>>2)-1,
       v1<0 -> triangolo (v0,v2,v3), altrimenti quad strip (v0,v1,v2,v3).
       aux bit14=1: seguono 8B = 4 coppie UV u8 (ordine v0,v1,v2,v3; tri: 3+pad).
+  Without a disc the game gives only a model's measures (its converter/measures.h): the same blocks and parts, MEASURED in
+  the high half of the count, and in the place of gsz the number of the part's shape, with no geometry after it.
   Assi modello: a=verticale (positivo=su), b/c orizzontali; unita' = 1/64 di
   unita' dato mondo (1 tile = 512 unita' modello).
 """
 import math, struct, os, io
+
+
+MEASURED = 0x8001
+
+
+def is_measured(d):
+    return struct.unpack_from("<I", d, 0x20)[0] >> 16 == MEASURED
 
 
 def _cstr(b):
@@ -47,14 +57,14 @@ def parse_lod(d):
         if o + 8 > len(d):
             break
         marker, = struct.unpack_from("<I", d, o)
-        if marker != 0x28:
+        if marker & ~1 != 0x28:
             raise ValueError(f"atteso blocco LOD (0x28) a 0x{o:x}, trovato 0x{marker:x}")
         ver, n_parts = struct.unpack_from("<HH", d, o + 4)
         o += 8 + 32                     # ver/count + nome LOD
         lod = {"parts": []}
         for _p in range(n_parts):
             m, = struct.unpack_from("<I", d, o)
-            if m != 0x48:
+            if m & ~1 != 0x48:
                 raise ValueError(f"atteso part (0x48) a 0x{o:x}, trovato 0x{m:x}")
             h = o + 4
             w0, w1 = struct.unpack_from("<II", d, h)
@@ -62,7 +72,10 @@ def parse_lod(d):
             bbox = struct.unpack_from("<3h2x3h2x", d, h + 12)
             tex = _cstr(d[h + 28:h + 36])
             gsz, = struct.unpack_from("<I", d, h + 68)
-            part = _parse_geo(d, h + 72, gsz)
+            if is_measured(d):
+                gsz, part = 0, {"verts": [], "norms": [], "prims": []}
+            else:
+                part = _parse_geo(d, h + 72, gsz)
             part["tex"] = None if tex in ("no_tex!", "") else tex
             part["color"] = ((color >> 0) & 255, (color >> 8) & 255, (color >> 16) & 255)
             part["bbox"] = bbox
@@ -147,9 +160,8 @@ def placed(part):
 
 
 def best_lod(model):
-    """il livello di dettaglio piu' ricco (di solito il primo)"""
-    return max(model["lods"],
-               key=lambda l: sum(len(p["verts"]) for p in l["parts"]))
+    """the finest form, the first; a second one with more to it is what is left of the thing once broken"""
+    return model["lods"][0]
 
 
 def parse_bind(d):

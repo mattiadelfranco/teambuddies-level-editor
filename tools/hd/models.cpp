@@ -61,49 +61,52 @@ static void put(int kind, int tex, Spot p, Spot n, float u, float v, const u8 (&
 
 // ---------------------------------------------------------------- the pictures, one after the other
 static int word_at(int at) { return (int)mem_read32(MODEL + (u32)at); }
-struct Part { int mesh; double m[3][3], t[3]; u32 colour; int tex; };
+// Of a model of the battles' own files (made without a disc) only the measures are there, and in the place of a part's mesh the number of
+// its shape, by which its drawing is known (the game's converter/measures.h)
+constexpr int MEASURED = 0x8001;
+struct Part { int mesh; bool is_measured; double m[3][3], t[3]; u32 colour; int tex; };
 struct Model { std::string name; std::vector<Part> parts; };
 
 static std::string text(int at, int most) { std::string s; for (int i = 0; i < most; i++) { const char c = (char)mem_read8(MODEL + (u32)(at + i)); if (!c) break; s += c; } return s; }
 static std::string upper(std::string s) { for (char& c : s) c = (char)(c >= 'a' && c <= 'z' ? c - 32 : c); const size_t dot_ = s.rfind('.'); return dot_ == std::string::npos ? s : s.substr(0, dot_); }
+static int length_at(int at) { return word_at(at) & ~1; } // of a head; its lowest bit is a mark
 static int bits(u32 v, int n) { v &= (1u << n) - 1; return v >> (n - 1) ? (int)v - (1 << n) : (int)v; }
 
-// the model in its finest form (tools/tb_lod.py: parse_lod, best_lod, part_transform)
-static bool read_model(Model& best) {
-    const int size = s_size, forms = word_at(0x20) & 0xFFFF;
-    int most = -1, o = 0x24;
-    for (int f = 0; f < forms; f++) {
-        while (o + 4 <= size && !word_at(o)) o += 4;
-        if (o + 40 > size || word_at(o) != 0x28) break;
-        const int n = word_at(o + 4) >> 16 & 0xFFFF;
-        o += 40;
-        Model m; int corners = 0;
-        for (int i = 0; i < n; i++) {
-            if (o + 76 > size || word_at(o) != 0x48) return most >= 0;
-            const int h = o + 4;
-            const u32 w0 = (u32)word_at(h), w1 = (u32)word_at(h + 4);
-            Part p;
-            p.mesh = h + 72; p.colour = (u32)word_at(h + 8) & 0xFFFFFF;
-            const std::string tex = upper(text(h + 28, 8));
-            p.tex = -1;
-            for (size_t k = 0; k < s_pictures.size(); k++) if (s_pictures[k].name == tex) p.tex = (int)k;
-            const double turn = 2 * std::acos(-1.0) / 256;
-            const double ax = -(double)(w0 >> 16 & 255) * turn, ay = -(double)(w0 >> 8 & 255) * turn, az = -(double)(w0 & 255) * turn;
-            const double cx = std::cos(ax), sx = std::sin(ax), cy = std::cos(ay), sy = std::sin(ay), cz = std::cos(az), sz = std::sin(az);
-            const double m3[3][3] = {{cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx}, {sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx}, {-sy, cy * sx, cy * cx}};
-            for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) p.m[r][c] = m3[r][c];
-            p.t[0] = bits((w0 >> 30 & 1) << 12 | (w0 >> 24 & 63) << 6 | w1 >> 26, 13); p.t[1] = bits(w1 >> 13, 13); p.t[2] = bits(w1, 13);
-            for (int a = p.mesh; a + 4 <= size;) { const u32 w = (u32)word_at(a); if (!w) break; if (w >> 31) a += w >> 30 & 1 ? 12 : 4; else { a += 40; corners += 3; } }
-            m.parts.push_back(p);
-            o = h + 72 + word_at(h + 68);
-        }
-        if (corners > most) { most = corners; best = m; }
+// the model in its first form, the finest; a second may be what is left of it once broken (tools/tb_lod.py: parse_lod, best_lod, part_transform)
+static bool read_model(Model& m) {
+    const int size = s_size;
+    const bool is_measured = (word_at(0x20) >> 16 & 0xFFFF) == MEASURED;
+    int o = 0x24;
+    while (o + 4 <= size && !word_at(o)) o += 4;
+    if (o + 40 > size || length_at(o) != 0x28) return false;
+    const int n = word_at(o + 4) >> 16 & 0xFFFF;
+    o += 40;
+    m = {};
+    m.name = text(0, 32);
+    for (int i = 0; i < n; i++) {
+        if (o + 76 > size || length_at(o) != 0x48) return false;
+        const int h = o + 4;
+        const u32 w0 = (u32)word_at(h), w1 = (u32)word_at(h + 4);
+        Part p;
+        p.mesh = is_measured ? h + 68 : h + 72; p.is_measured = is_measured; p.colour = (u32)word_at(h + 8) & 0xFFFFFF;
+        const std::string tex = upper(text(h + 28, 8));
+        p.tex = -1;
+        for (size_t k = 0; k < s_pictures.size(); k++) if (s_pictures[k].name == tex) p.tex = (int)k;
+        const double turn = 2 * std::acos(-1.0) / 256;
+        const double ax = -(double)(w0 >> 16 & 255) * turn, ay = -(double)(w0 >> 8 & 255) * turn, az = -(double)(w0 & 255) * turn;
+        const double cx = std::cos(ax), sx = std::sin(ax), cy = std::cos(ay), sy = std::sin(ay), cz = std::cos(az), sz = std::sin(az);
+        const double m3[3][3] = {{cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx}, {sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx}, {-sy, cy * sx, cy * cx}};
+        for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) p.m[r][c] = m3[r][c];
+        p.t[0] = bits((w0 >> 30 & 1) << 12 | (w0 >> 24 & 63) << 6 | w1 >> 26, 13); p.t[1] = bits(w1 >> 13, 13); p.t[2] = bits(w1, 13);
+        m.parts.push_back(p);
+        o = is_measured ? h + 72 : h + 72 + word_at(h + 68);
     }
-    best.name = text(0, 32);
-    return most >= 0;
+    return true;
 }
 
-static u32 hash_of(u32 a) { // as hd_model.cpp does it
+static u32 shape_of(const Part& p) { // the number of what it looks like, as the game's draw_kept.cpp has it
+    if (p.is_measured) return (u32)word_at(p.mesh);
+    u32 a = MODEL + (u32)p.mesh;
     u32 h = 2166136261u;
     for (int guard = 0; guard < 4096; guard++) {
         const u32 w = mem_read32(a);
@@ -123,6 +126,7 @@ static Spot placed(const Part& p, double x, double y, double z, bool off = true)
 }
 static std::vector<Poly> polys_of(const Part& p) {
     std::vector<Poly> out;
+    if (p.is_measured) return out;
     Spot slot[64] = {};
     for (int a = p.mesh; a + 4 <= s_size;) {
         const u32 w = (u32)word_at(a);
@@ -400,7 +404,7 @@ API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the g
     std::vector<Fruit> fruit;
     for (size_t i = 0; i < m.parts.size(); i++) {
         const Part& p = m.parts[i];
-        const u32 hash = hash_of(MODEL + (u32)p.mesh);
+        const u32 hash = shape_of(p);
         if (buddy >= 0 && put_buddy(hash, buddy, std::max(team, 0), p)) { ours++; continue; }
         const int arm = arm_of(hash, m.name);
         if (arm >= 0) {
@@ -492,7 +496,9 @@ API int tb_old_size(int i) { return (int)(s_pictures[(size_t)i].width | s_pictur
 // number of the picture for a tile of it, lit along its two sides from there; -1: that tile is not a pad's.
 API void tb_atlas(const u8* idx, int w, int h, const u8* rgb, int cluts) { tiles_take(idx, w, h, rgb, cluts); }
 API int tb_pad(int u, int v, int clut, float lx, float ly) { // u, v: the tile's first texel in the atlas
-    return hd_pad_picture_of(hd_tile({(u32)u / HD_TILE, (u32)(v / HD_TILE), (u32)clut}), lx, ly);
+    const HdTileNumber number = {(u32)u / HD_TILE, (u32)(v / HD_TILE), (u32)clut};
+    constexpr char PAD = 'A';                  // of TileLook::kind
+    return hd_tile_look(number).kind == PAD ? hd_pad_picture_of(hd_pad_look(number), lx, ly) : -1;
 }
 
 // A picture as an image: size x size, 4 bytes each, straight alpha (the leaves of some have nothing between them).

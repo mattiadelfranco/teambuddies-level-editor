@@ -39,6 +39,19 @@ recovered from the BIND header instead. This quirk is also why a naïve
 "append and update sector" repack hangs the game: see `tb_rebuild.py`, which
 writes `size[next] = new_extent + 4` in the shifted column.
 
+## Without the disc
+
+The PC port's `--editor-data DIR` with no disc writes `DIR/estratto/files/<entry>.bin`, the archive's files that its battles have, made of
+its own texts; `estratto/toys/` (its drawings of the toys, and `names.txt`) and `estratto/battles.txt`. `tools/tb_ours.py` puts them in
+the folders of the disc's, by the disc's names, so every tool reads them the same way. What differs inside:
+
+- **Ground**: each cell of a level's atlas is a drawing of the port's that stands for a picture of the game's. Its two upper rows of dots are
+  two 64-bit numbers, a dot for each bit (`tools/tb_drawn.py`): the picture and one of its colourings. The lowest bits of the 16 colours of a
+  row are the number of the colouring shown, so all the colourings of a picture share a cell.
+- **Models**: a `.LOD` whose version is `0x8001` has no faces: where a part's stream and its length would be is the number of its shape, by which
+  the HD look knows it. The lowest bit of the lengths `0x28` and `0x48` is a mark in both kinds.
+- **Pictures** of things: `PMAS`, eight words with what they measure.
+
 ## BIND — nested container
 
 504 of the DAT entries are BIND containers (levels, config bundles).

@@ -5,6 +5,7 @@
 
 // dots: a byte each, row by row; colours: 3 bytes each, 16 to a row. Both are copied
 void tiles_take(const u8* dots, int width, int height, const u8* colours, int rows);
+bool tile_is_drawn(const HdTileNumber& number);      // it is one of the game's own drawings, in a level made without a disc (shared/ground/tile_drawing.h)
 
 // A square of the table that painter.cpp keeps for hd_land.cpp, 8 half words of it. Its corners as the game counts them: the first, the
 // one along x, the one along z, the one along both

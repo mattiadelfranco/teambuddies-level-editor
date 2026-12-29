@@ -44,7 +44,7 @@ import tb_scene  # noqa: E402
 import tb_weapons  # noqa: E402
 import tb_toys  # noqa: E402
 import tb_teams  # noqa: E402
-from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE, has_disc, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 EXPORT = os.path.join(CACHE, "export")
 MODES = ("deathmatch", "bombball", "domination", "capture")
@@ -88,6 +88,11 @@ def saved_manifest(entry):
         return json.load(open(os.path.join(MODS, str(entry).zfill(4), "tbmap.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def look_of_new():
+    """what a new map is made for until its author says: without a disc there are only the HD graphics"""
+    return "sd" if has_disc() else "hd"
 
 
 def graphics(man):
@@ -560,7 +565,7 @@ def new(entry, name="", author="", out_dir=None, look=""):
     src_name = level_files(entry)[1][3].rsplit(".", 1)[0].title()
     name = name.strip() or src_name + " custom"
     mod_id = free_id(f"{slug(author)}.{slug(name)}", out_dir)
-    man = {"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": n, "graphics": look or "sd"}
+    man = {"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": n, "graphics": look or look_of_new()}
     if n in BATTLE_MAPS:
         base = entry
         dst = os.path.join(MODS, base)
@@ -711,7 +716,7 @@ def new_empty(name="", author="", out_dir=None, look=""):
     out_dir = out_dir or PORT_MAPS or EXPORT
     mod_id = free_id(f"{slug(author)}.{slug(name)}", out_dir)
     json.dump({"id": mod_id, "name": name, "author": author, "version": "1.0.0", "base": EMPTY_BASE,
-               "graphics": look or "sd"},
+               "graphics": look or look_of_new()},
               open(os.path.join(dst, "tbmap.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     r = export(entry, os.path.join(out_dir, mod_id + ".tbmap"), name, author, "1.0.0", mod_id)
     return _made(r, entry, look, empty=True)

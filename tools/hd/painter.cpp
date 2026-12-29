@@ -10,6 +10,7 @@ static u16* const s_table = s_ram + T / 2; static u16* const s_vertex = s_ram + 
 u8 g_scratch[1024]; u16 io_read16(u32) { return 0; }
 u8* g_ram = (u8*)s_ram; // the two tables the game keeps in its RAM
 void plog(const char* f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); }
+static const int SHEETS_FREE_ROWS = 2;
 struct Tree { float x, z, size; };
 static std::vector<Tree> s_wood;
 // what hd_ground.cpp gives hd_land.cpp in the game
@@ -38,8 +39,24 @@ API void tb_map(const s16* h, const u8* rec) { // the editor's heights and its r
     }
 }
 API void tb_trees(const float* p, int n) { s_wood.clear(); for (int i = 0; i < n; i++) s_wood.push_back({p[i * 3], p[i * 3 + 1], p[i * 3 + 2]}); }
-API int tb_layers() { // everything but the painting
-    read_map(T, V); s_pads.clear(); s_neon = hd_neon_read(T, V);
+// A sheet is no map: tiles side by side, whose rock or bank takes the colours of the plain ground there is around it. So that each
+// finds its own, the last rows, which the page leaves free (web/js/hdground.js), are plain ground of every colour its tiles have.
+static void lay_the_grounds_of_a_sheet() {
+    std::vector<Rgb> grounds;
+    for (const auto& row : s.look) for (const Look& look : row) for (int c = 0; c < 4; c++)
+        if (look.plain[c] && std::none_of(grounds.begin(), grounds.end(), [&](Rgb ground) { return apart(ground, look.corner[c]) < 1; })) grounds.push_back(look.corner[c]);
+    for (size_t i = 0; i < grounds.size() && i < (size_t)(SHEETS_FREE_ROWS * N); i++) {
+        Look& look = s.look[N - 1 - (int)i / N][(int)i % N];
+        look = {};
+        look.kind = 'P';
+        look.mean = look.whole = grounds[i];
+        for (int c = 0; c < 4; c++) { look.plain[c] = true; look.corner[c] = grounds[i]; }
+    }
+}
+API int tb_layers(int is_sheet) { // everything but the painting
+    read_map(T, V); s_pads.clear();
+    if (is_sheet) lay_the_grounds_of_a_sheet();
+    s_neon = hd_neon_read(T, V);
     if (!s_neon) { lay_walls(); lay_decks(); lay_materials(); lay_light(); std::memset(s.patch, 0, sizeof s.patch); lay_borders(); lay_things(); s_stars.clear(); } // without the patches and stars the painter adds by itself: the editor shows what the squares hold; the pads' shadow is the page's (hdground.js), as they move
     if (s_pieces.size() != 4096) s_pieces.assign(4096, {});
     s_on = true;
@@ -86,6 +103,7 @@ API const void* tb_mesh_at() { return s_out.data(); }
 API int tb_tris() { return (int)s_tri.size(); }
 API const void* tb_tris_at() { return s_tri.data(); }
 API int tb_has(int i) { return hd_land_has(i); }
+API int tb_drawn(int i) { return tile_is_drawn(hd_tile_shown(T, (u32)i).number); }
 API int tb_single(int i) { // its picture shows one ground from edge to edge: it can be painted among others of its own
     const Look& l = s.look[i / N][i % N];
     if (l.kind == 'W') return 2; // a liquid is drawn its own way

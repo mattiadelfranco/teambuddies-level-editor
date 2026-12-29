@@ -43,7 +43,7 @@ import tb_aidesk
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS, MODS, CACHE, WORK, EDIT_LEVEL, WEAPON_SETS, level_entry  # noqa: E402
+from tb_paths import DATA, PORT_MAPS, MODS, CACHE, TOYS, WORK, EDIT_LEVEL, WEAPON_SETS, has_disc, level_entry  # noqa: E402
 BIND = os.path.join(DATA, "dat_estratto/bind")
 DAT = os.path.join(DATA, "estratto/BUDDIES.DAT")
 DAT_ORIG = DAT + ".orig"
@@ -1596,18 +1596,26 @@ def custom_map():
 
 
 def base_ground(entry):
-    """the ground of the game's level a level is made from, as the disc has it (64 x 64): heights, tiles, moving pictures"""
+    """the ground of the game's level a level is made from, as the disc has it (64 x 64): heights, tiles, moving pictures.
+    Of a level whose atlas is not that level's here (tb_padart.is_of_home) its own ground, the first 64 x 64 of it"""
     made = tb_tbmap.saved_manifest(entry).get("made_from")
     folder = os.path.join(BIND, f"{512 + made:04d}" if isinstance(made, int) else entry)
     if not os.path.isdir(folder):
         folder = os.path.join(BIND, entry)
+    edit = tb_level.level_folder(entry)[0]
+    if not tb_padart.is_of_home(BIND, edit, entry):
+        folder = edit
     name = next(n for n in sorted(os.listdir(folder)) if n.upper().endswith(".PND"))
     with open(os.path.join(folder, name), "rb") as f:
         d = f.read()
     _, _, hm, _ = _tiles_layout(d)
-    tiles = hm + 65 * 65 * 2
-    return {"hm": base64.b64encode(d[hm:hm + 65 * 65 * 2]).decode(), "tiles": base64.b64encode(d[tiles:tiles + 4096 * 28]).decode(),
-            "frames": tb_level.anim_frames(d, tiles + 4096 * 32)}
+    side = tb_padart.side_of(d)
+    tiles = hm + (side + 1) * (side + 1) * 2
+    first = lambda at, wide, count, size: b"".join(d[at + z * wide * size:at + (z * wide + count) * size] for z in range(count))
+    frames = [f[:3] + [f[3] // side * 64 + f[3] % side] for f in tb_level.anim_frames(d, tiles + side * side * 32)
+              if f[3] // side < 64 and f[3] % side < 64]
+    return {"hm": base64.b64encode(first(hm, side + 1, 65, 2)).decode(), "tiles": base64.b64encode(first(tiles, side, 64, 28)).decode(),
+            "frames": frames}
 
 
 def check_edit(body, entry):
@@ -1823,7 +1831,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/catalogs":
             return self._json(tb_level.catalogs())
         if self.path == "/api/toyicons":
-            return self._json(tb_toys.icons(BIND))
+            return self._json(tb_toys.icons(BIND, None if has_disc() else TOYS))
         if self.path == "/api/weapons":
             try:
                 return self._json(game_weapons())
@@ -1873,6 +1881,7 @@ class H(BaseHTTPRequestHandler):
                     lvl["s2"] = tb_tbmap.own_hidden(entry, lvl["s2"])
                     lvl["weapons"] = tb_weapons.level_set(edit) if is_mod else {}
                     lvl["scene"] = tb_scene.level_scene(edit)
+                    lvl["onlyHd"] = not has_disc() or tb_padart.is_drawn(tb_padart.atlas_of(edit))
                     lvl["pictures"] = tb_pictures.of_level(edit)
                 return self._json(lvl)
             except Exception as e:

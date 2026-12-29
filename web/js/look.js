@@ -11,6 +11,7 @@ const KINDS = [
   { id: 'hd', name: 'HD', beta: true, text: 'The ground, the pads and the things on the map redrawn. The few things the game has no HD drawing of keep their original one.' },
 ];
 const SIZES = [64, 72, 80, 88, 96, 104, 112, 120];
+const onlyHd = () => !!store.lvl && !!store.lvl.onlyHd;      // the original pictures are not here: there is nothing to choose
 let now = 'sd', isNew = false, isEmpty = false, entry = '', turn = 0; // turn: one more at every map and every choice, so that what was read before a choice doesn't undo it
 
 function render() {
@@ -18,6 +19,7 @@ function render() {
     box.innerHTML = KINDS.map(k => `<label class="look"><input type="radio" name="look${n}" value="${k.id}"${k.id === now ? ' checked' : ''}>
       <b>${k.name}${k.beta ? ' <i>BETA</i>' : ''}</b><small>${k.text}</small></label>`).join('');
   });
+  document.querySelectorAll('.look-choice').forEach(box => { box.hidden = onlyHd(); });
   $('hd-mark').hidden = now !== 'hd';
 }
 function show(kind) {
@@ -34,7 +36,7 @@ async function load() {
   if (of !== store.entry || mine !== turn) return;
   isNew = !!s.new;
   isEmpty = isNew && !!s.empty && new URLSearchParams(location.search).get('go') !== 'ai';      // Create with AI has its own Map size
-  show(s.graphics === 'hd' ? 'hd' : 'sd');
+  show(s.graphics === 'hd' || onlyHd() ? 'hd' : 'sd');
   if (asked) ask();
 }
 export async function choose(kind, size) {
@@ -52,6 +54,7 @@ let asked = false;
 export function ask() { // a map just made: before anything else
   asked = true;
   if (!isNew || entry !== store.entry || $('look-ask').open) return;
+  if (onlyHd() && !isEmpty) { choose('hd'); return; }
   $('look-size-row').hidden = !isEmpty;
   $('look-title').textContent = isEmpty ? 'Your new map' : 'How should this map look?';
   $('look-ask').showModal();

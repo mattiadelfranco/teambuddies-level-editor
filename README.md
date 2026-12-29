@@ -54,7 +54,8 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
 
 - Python 3 (no third-party packages needed)
 - `git`, `cmake` and a C++ compiler (to build [mkpsxiso])
-- **your own dump** of Team Buddies (Europe) (SCES-02986) as a `.bin` disc image
+- **your own dump** of Team Buddies (Europe) (SCES-02986) as a `.bin` disc image. From the PC game's launcher (0.20 on) none is needed:
+  the game gives the editor its own maps, drawings and numbers, and the maps are made for its HD graphics
 
 > **No game data is included in this repository** — you must dump the disc you
 > own. Other regional versions are untested.

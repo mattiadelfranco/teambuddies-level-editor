@@ -345,6 +345,8 @@ def tileinfo(entry):
         cell_clut.setdefault(cell, clut)
     # animated-texture frames (12B records after the 32B/tile reserved area)
     anim = off + 131072
+    for across, down, clut, _ in anim_frames(d, anim):
+        cell_clut.setdefault(down * cols + across, clut)
     cell_anim = set()
     if anim + 2 <= len(d):
         n1, = struct.unpack_from("<h", d, anim)
@@ -481,7 +483,7 @@ def catalogs():
         s6m[slot] = 1004 + slot
     for slot, kw in special.items():
         hit = next((e for n, e in sorted(lodindex.items())
-                    if n.startswith(kw)), None)
+                    if n.replace("_", "").startswith(kw)), None)
         if hit:
             s6m[slot] = hit
     # capture variants reuse the plain animal models

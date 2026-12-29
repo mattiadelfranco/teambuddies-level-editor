@@ -139,8 +139,21 @@ def tim_png(d):
             + chunk(b"IDAT", zlib.compress(b"".join(lines))) + chunk(b"IEND", b""))
 
 
-def icons(bind):
-    """{toy id: its icon as a data: address}; a toy without one is left out"""
+def as_address(png):
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+def icons(bind, drawn=None):
+    """{toy id: its icon as a data: address}; a toy without one is left out. drawn: the folder of the game's own drawings of them
+    (toy_<id>.png), where the disc's are not there"""
+    if drawn:
+        out = {}
+        for name in os.listdir(drawn) if os.path.isdir(drawn) else []:
+            m = re.fullmatch(r"toy_(\d+)\.png", name)
+            if m:
+                with open(os.path.join(drawn, name), "rb") as f:
+                    out[int(m.group(1))] = as_address(f.read())
+        return out
     with open(os.path.join(bind, "0953/TOYS.BIN"), "rb") as f:
         table = f.read()
     with open(os.path.join(bind, "0953/WEAPONS.BIN"), "rb") as f:
@@ -163,7 +176,7 @@ def icons(bind):
             with open(path, "rb") as f:
                 d = f.read()
             try:
-                out[toy] = "data:image/png;base64," + base64.b64encode(tim_png(d)).decode()
+                out[toy] = as_address(tim_png(d))
             except (ValueError, IndexError, struct.error):
                 continue   # shown by its name alone
     return out
