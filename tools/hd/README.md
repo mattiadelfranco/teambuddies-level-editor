@@ -12,10 +12,11 @@ A map made for HD looks in the editor as it does in the game, because the game's
 They hold nothing from the game's disc: the pictures and the shapes are made in the browser from the player's own. The same files
 run on Windows, macOS and Linux.
 
-- Built from team-buddies-online, `main`, commit `6561f22`, `hd_arms.dat` with them. The game's files are taken unchanged. From the same
+- Built from team-buddies-online, `main`, commit `4b36eda`, `hd_arms.dat` with them. The game's files are taken unchanged. From the same
   commit are `tools/hd_arms.py`, which reads and writes such drawings, and the tools that read a 3D model from a file
   (`tools/hd_arm_obj.py`, `hd_textured_obj.py`, `hd_model_files.py`, `hd_scene_model.py`).
-- To build them again: `sh tools/hd/build.sh <the game's repository>`, then change the commit above. It takes the game's folders as they are from `4fbe9ab` on.
+- To build them again: `sh tools/hd/build.sh <the game's repository>`, then change the commit above. It takes the game's folders as they are from `4d59466` on.
+- `tiles.cpp` gives the game's drawing the ground's picture as the page hands it over: the game's own `hd_tiles.cpp` has it from a battle.
 - `painter.cpp` is what the page calls for the ground (`web/js/hdwork.js`; `web/js/hdground.js` says how the pictures are used).
 - `models.cpp`, `sheets.cpp` and `buddies.cpp` are what it calls for things and pads (`web/js/hdmodelwork.js`,
   `web/js/hdmodels.js`): a model of the disc goes in, triangles and pictures come out.
