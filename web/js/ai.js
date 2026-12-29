@@ -133,6 +133,7 @@ async function ask() {      // what is new; also tells the server whether this p
       render();
     }
   } catch (e) { /* the editor's window was closed, or it is busy: asked again */ }
+  if (way === 'app') await apps(true);      // an app that was opened again, or has another editor since
   asking = false;
   timer = setTimeout(ask, state && state.busy ? 900 : 2500);
 }
@@ -151,7 +152,7 @@ const send = async text => { if (await act('send', { text })) $('ai-text').value
 
 // ---- an AI app ----
 // what each app needs after it has the editor: again (how it notices it), tip
-const QUIT = 'Only the first time. Quit it completely (⌘Q on a Mac): closing its window is not enough.';
+const QUIT = 'Quit it completely (⌘Q on a Mac): closing its window is not enough.';
 const APPS = {
   claude: { again: QUIT },
   chatgpt: { again: QUIT, tip: 'In the ChatGPT desktop app or Codex, not on the website. The desktop app keeps such tools under Settings, MCP servers.' },
@@ -159,7 +160,7 @@ const APPS = {
   antigravity: { again: QUIT, tip: 'Google’s app for Gemini, and its command line.' },
   copilot: { again: QUIT, tip: 'In VS Code with the Copilot session, or in the Copilot command line.' },
   lmstudio: { again: QUIT, tip: 'Runs on your computer. Pick a model that can use tools and see pictures: small ones may not manage.' },
-  code: { name: 'Claude Code', add: 'Run this in a terminal', field: 'ai-line', key: 'line', again: 'Only the first time: sessions already open don’t have it.', open: 'Start a new session' },
+  code: { name: 'Claude Code', add: 'Run this in a terminal', field: 'ai-line', key: 'line', again: 'Sessions already open don’t have it.', open: 'Start a new session' },
   other: { name: 'Other app', add: 'Add this to the app’s MCP servers', field: 'ai-json', key: 'json', again: QUIT, open: 'Quit the app and open it again', tip: 'Any app that takes local MCP servers.' },
 };
 let app = '', known = null;
@@ -173,10 +174,13 @@ function copyable(id, text, label) {
   return d;
 }
 function drawApp() {
-  const all = [...known.apps, { id: 'code' }, { id: 'other' }], now = all.find(a => a.id === app) || all.find(a => a.connected) || all.find(a => a.here) || all[0];
+  const all = [...known.apps, { id: 'code', ...known.code }, { id: 'other' }], now = all.find(a => a.id === app) || all.find(a => a.connected || a.other) || all.find(a => a.here) || all[0];
   const more = APPS[now.id], name = now.name || more.name;
   app = now.id;
-  $('ai-has-app').hidden = !known.apps.some(a => a.connected);
+  const wrong = all.find(a => a.other), closed = all.find(a => a.opened === false), badge = $('ai-has-app');
+  badge.hidden = !wrong && !all.some(a => a.connected);
+  badge.className = wrong || closed ? 'warn' : '';
+  badge.textContent = wrong ? 'Has another editor' : closed ? 'To be reopened' : 'Added';
   $('ai-apps').replaceChildren(...all.map(a => {
     const b = el('button', '', a.name || APPS[a.id].name);
     b.type = 'button';
@@ -191,24 +195,37 @@ function drawApp() {
   }));
   const step = $('ai-add');
   step.classList.toggle('done', !!now.connected);
-  if (more.field) step.replaceChildren(el('b', '', more.add), copyable(more.field, known[more.key], more.add));
+  if (more.field) step.replaceChildren(...otherEditor(now, name), el('b', '', more.add), copyable(more.field, known[more.key], more.add));
   else if (!now.here) step.replaceChildren(el('b', '', `Get ${name}`), el('p', 'hint', `${name} was not found on this computer. Install it, open it once, then come back here.`));
   else {
-    const b = el('button', now.connected ? 'link' : 'pill main', now.connected ? 'Add again' : `Add to ${name}`);
+    const b = el('button', now.connected ? 'link' : 'pill main', now.connected ? 'Add again' : now.other ? `Use this editor in ${name}` : `Add to ${name}`);
     b.type = 'button';
     b.onclick = async () => {
       try { await api.ai('connect', { app: now.id }); } catch (e) { return bad(e); }
       apps();
     };
-    step.replaceChildren(el('b', '', now.connected ? `The editor is in ${name}` : `Add the editor to ${name}`), b);
+    step.replaceChildren(...otherEditor(now, name), ...(now.other ? [] : [el('b', '', now.connected ? `The editor is in ${name}` : `Add the editor to ${name}`)]), b);
   }
+  $('ai-again').classList.toggle('done', now.opened === true);
   $('ai-again').querySelector('b').textContent = more.open || `Quit ${name} and open it again`;
-  $('ai-again').querySelector('p').textContent = more.again;
+  $('ai-again').querySelector('p').textContent = now.opened === false ? `${name} has not started this editor yet: until it does, it works with what it had when it was opened. ${more.again}` : more.again;
   $('ai-tip').textContent = more.tip || '';
   $('ai-tip').hidden = !more.tip;
 }
-async function apps() {
-  try { known = await api.ai('apps'); } catch (e) { return bad(e); }
+// the app has an entry already, for another editor on this computer (or this one, set up in another way)
+function otherEditor(a, name) {
+  if (!a.other) return [];
+  const o = a.other, which = o.version && o.version !== '0' ? `version ${o.version}` : o.version ? 'one without a version' : 'one that is no longer there';
+  return [el('b', 'warn', o.same ? `${name} has an old setup of this editor` : `${name} uses another level editor`),
+    el('p', 'hint', o.same ? 'The folders of the game’s files have changed since. Update it, or its maps don’t come here.' :
+      `It has ${which}, of the game in “${o.game}”. This one is ${known.version === '0' ? 'without a version' : `version ${known.version}`}, of the game in “${known.game}”. Maps you ask for there are made by the other one, with what that one can do.`)];
+}
+let drawn = '';
+async function apps(quiet = false) {
+  try { known = await api.ai('apps'); } catch (e) { return quiet ? undefined : bad(e); }
+  const now = JSON.stringify(known);
+  if (quiet && now === drawn) return;
+  drawn = now;
   drawApp();
 }
 async function copy(b) {
