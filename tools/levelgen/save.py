@@ -133,15 +133,21 @@ def files(canvas, kit):
 # crates at once and then steadily; the zone everybody fights for has the blue ones too
 HOME_ZONE = [4, 0, 0, 0, -30, 0, 90, 0, 5, 0]
 MIDDLE_ZONE = [6, 0, 0, 900, -30, -30, 75, 900, 6, 1]
+RATE, MOST = 6, 8               # where a row has the wait between crates and the most that lie there; the next one is for blue crates
 
 
-def zone_rows(canvas):
+def zone_rows(canvas, pace=1):
+    """pace: times the wait between crates; fewer than 1, and more of them lie there at once"""
     rows = []
     for zone in canvas.zones:
         z, x = np.mean(zone, 0) / 2 + .25
         rows.append(list(MIDDLE_ZONE if abs(x - SZ.M) + abs(z - SZ.M) < 6 else HOME_ZONE))
     if rows and MIDDLE_ZONE not in rows:                    # none in the middle: every zone has some
         rows = [HOME_ZONE[:3] + [1500, -30, -30, 90, 1500, 5, 1] for _ in rows]
+    if pace != 1:
+        for r in rows:
+            r[RATE], r[RATE + 1] = round(r[RATE] * pace), round(r[RATE + 1] * pace)
+            r[MOST], r[MOST + 1] = round(r[MOST] / pace ** .5), round(r[MOST + 1] / pace ** .5)
     return rows
 
 
@@ -161,13 +167,13 @@ def base_for(world, teams):
 TOYS_OF = {"woods": ("WOOD", "FOREST"), "snow": ("SNOW", "ICE")}      # words of the names of a world's sets of toys
 
 
-def recipes(canvas, kit, base):
-    """what the 12 piles of pads of 3 x 3 crates build: the world's own set of toys and, for the bigger piles, others of
+def recipes(canvas, kit, base, small=None):
+    """what the 12 piles of pads of 3 x 3 crates build: small or the world's own set of toys and, for the bigger piles, others of
     the game's; no vehicle among those when a battle would have more than its 8"""
     sets, toys = tb_toys.battle_sets(kit.data), tb_toys.catalog(kit.data)
     words = TOYS_OF.get(kit.world.name, (kit.world.name.upper(),))
     n = next((i for i, s in enumerate(sets) if any(w in s["name"].upper() for w in words)), 0)
-    small, more = sets[n]["pairs"], tb_toys.bigger_piles(sets, toys)[n]
+    small, more = small or sets[n]["pairs"], tb_toys.bigger_piles(sets, toys)[n]
     with open(os.path.join(kit.data, "0955", "LEVELS.BIN"), "rb") as f:
         own = struct.unpack_from("<2H", f.read(), 4 + base * 0x80 + 0x7c)
     built = [t for p in small + more[:6] for t in p] + [t for t in own if t < len(toys)]
@@ -175,12 +181,15 @@ def recipes(canvas, kit, base):
     return small + more[:5] + [more[5] if vehicles <= 8 else more[6]]
 
 
-def package(canvas, kit, path, name, author, ident, description="", goal="deathmatch"):
+def package(canvas, kit, path, name, author, ident, description="", goal="deathmatch", toys=None, pace=1):
+    """toys, pace: the plan's"""
     man = {"format": 2, "id": ident, "version": "1.0.0", "name": name, "author": author, "description": description,
            "base": base_for(kit.world, len(canvas.pads)), "battles": [{"type": goal, "players": len(canvas.pads)}],
-           "zones": zone_rows(canvas), "graphics": "sd"}
+           "zones": zone_rows(canvas, pace), "graphics": "sd"}
+    if toys:
+        man["crates"] = toys
     if canvas.pad == 3:
-        man["pad_size"], man["crates"] = 3, recipes(canvas, kit, man["base"])
+        man["pad_size"], man["crates"] = 3, recipes(canvas, kit, man["base"], toys)
     if canvas.timers:
         man["powerups"] = canvas.timers
     if any(v >= 0 for v in canvas.items):

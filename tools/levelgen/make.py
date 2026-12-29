@@ -1,7 +1,9 @@
 """From a wish to a level: design, build, check, keep the best."""
 import numpy as np
 
-from . import build, check, design, extras, objectives, size
+import tb_toys
+
+from . import build, check, degrees, design, extras, objectives, size
 from .kit import WORLDS, Kit
 
 
@@ -26,30 +28,37 @@ def goals(kit):
     return check.goals(kit, lambda e: kit.read(kit.data, e)[:2])
 
 
-def make(kit, seed=0, teams=4, tries=24, what="", name="", goal="deathmatch", special=()):
-    """the best of several designs: (builder, score, measures). special: which of extras.KINDS to put on the map"""
-    size.set(64)            # the designs of design.py are the size of the game's maps
+def make(kit, seed=0, teams=4, tries=24, what="", name="", goal="deathmatch", special=(), crazy=0, side=64, tell=None):
+    """the best of several designs: (builder, score, measures). special: which of extras.KINDS to put on the map; crazy: how
+    far from the game's own, one of degrees.DEGREES by its number; side: the map's, in tiles; tell: called with how many are done"""
+    size.set(side)
+    degree = degrees.DEGREES[crazy]
     want, best, why = goals(kit), None, []
     special = set(special) & extras.able(kit, goal)
     for i in range(tries * 5):
         if i >= tries and best:                          # more tries only while none has passed
             break
-        plan = design.plan(kit, seed * 1000 + i, teams, name, what, goal)
-        plan.update(extras.random_ones(np.random.default_rng(plan["seed"]), kit, plan, special))
+        if tell:
+            tell(i)
+        plan = design.plan(kit, seed * 1000 + i, teams, name, what, goal, degree, side)
+        plan.update(extras.random_ones(np.random.default_rng(plan["seed"]), kit, plan, special, degree))
         try:
             b = build.build(kit, plan)
         except build.Failed as x:
             why.append(str(x))
             continue
-        s, bad, now, mine = check.score(b.canvas, kit, want)
+        s, bad, now, mine = check.score(b.canvas, kit, want, degree.like)
         if bad:
             why += bad
             continue
-        s += .25 * len(b.notes) + len(special - extras.got(b.canvas))
+        s = round(s + .25 * len(b.notes) + len(special - extras.got(b.canvas)), 6)
         if best is None or s < best[1]:
             best = b, s, {"play": now, "style": mine}
     if best is None:
         raise build.Failed("no design passed the checks: " + "; ".join(sorted(set(why))))
+    if goal != "bombball":                               # no crates fall there
+        toys = degrees.toys(degrees.generator(seed), degree, tb_toys.battle_sets(kit.data), tb_toys.catalog(kit.data))
+        best[0].plan.update({k: v for k, v in (("toys", toys), ("pace", degrees.pace(degree, len(best[0].canvas.zones)))) if v not in (None, 1)})
     return best
 
 

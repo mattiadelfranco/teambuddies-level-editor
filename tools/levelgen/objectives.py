@@ -12,6 +12,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tb_mission  # noqa: E402
+from .exact import cos, sin  # noqa: E402
 from . import size as SZ
 
 
@@ -88,7 +89,7 @@ def place_pens(b):
     c.pens = [None] * len(c.pads)
     for i in range(0, len(c.pads), b.folds):
         x, z = c.pads[i]
-        spots = [(abs(d - 7.5) * .5 + b.rng.uniform(0, 1.5), x + d * math.cos(a), z + d * math.sin(a))
+        spots = [(abs(d - 7.5) * .5 + b.rng.uniform(0, 1.5), x + d * cos(a), z + d * sin(a))
                  for d in np.arange(6, 16, .5) for a in np.arange(0, 2 * math.pi, .2)]
         for _, px, pz in sorted(spots):
             piece, wide = found[b.rng.integers(len(found))]
@@ -139,7 +140,7 @@ def route(b, points=12):
     from .build import Failed
     wall = b.canvas.blocked() | ~b.reach
     for far in (9, 11, 7, 13, 15, 17, 5):
-        ring = [(SZ.M + far * math.cos(2 * math.pi * k / points), SZ.M + far * math.sin(2 * math.pi * k / points)) for k in range(points)]
+        ring = [(SZ.M + far * cos(2 * math.pi * k / points), SZ.M + far * sin(2 * math.pi * k / points)) for k in range(points)]
         steps = [(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t) for p, q in zip(ring, ring[1:] + ring[:1]) for t in np.arange(0, 1, .1)]
         if not any(wall[int(z), int(x)] for x, z in steps):
             return ring

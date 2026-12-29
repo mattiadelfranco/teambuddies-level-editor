@@ -1,6 +1,7 @@
 """Outlines on the 65 x 65 grid corners, in the game's manner: straight sides, corners cut at 45 degrees."""
 import numpy as np
 from . import size as SZ
+from .exact import cos, sin
 
 Z, X = np.mgrid[:SZ.N + 1, :SZ.N + 1]
 
@@ -38,7 +39,7 @@ def blob(x, z, w, h, rng):
     r = max(1.6, min(w, h) / 3.2)
     for _ in range(int(3 + w * h / (r * r * 5))):
         a, q = rng.uniform(0, 2 * np.pi), rng.uniform(0, 1) ** .5
-        out |= octagon(round(x + np.cos(a) * q * max(w / 2 - r, 0)), round(z + np.sin(a) * q * max(h / 2 - r, 0)),
+        out |= octagon(round(x + cos(a) * q * max(w / 2 - r, 0)), round(z + sin(a) * q * max(h / 2 - r, 0)),
                        r * rng.uniform(.8, 1.15))
     return smooth(out | octagon(x, z, max(w / 5, 1.5), max(h / 5, 1.5)))
 

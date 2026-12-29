@@ -8,6 +8,7 @@ import numpy as np
 
 from . import extras, objectives, shapes
 from .canvas import ALL, FREE, KEPT, PIECE, TAKEN, Canvas, grow, moved, turned, yaw  # noqa: F401
+from .exact import atan2, cos, hypot, sin
 from .kit import DEEP
 from .pieces import grounds, label
 from . import size as SZ
@@ -127,8 +128,8 @@ class Builder:
         for dz in np.arange(-reach, reach + 1, step):
             for dx in np.arange(-reach, reach + 1, step):
                 a, b = round(x - half) + half + dx, round(z - half) + half + dz
-                d = math.hypot(dx, dz)
-                if (best is None or d < best[0]) and d <= reach and all(math.hypot(a - p, b - q) > n for p, q, n in away) \
+                d = hypot(dx, dz)
+                if (best is None or d < best[0]) and d <= reach and all(hypot(a - p, b - q) > n for p, q, n in away) \
                         and self.flat(a, b, r):
                     best = d, float(a), float(b)
         return best and best[1:]
@@ -136,7 +137,7 @@ class Builder:
     def keep(self, x, z, r):
         c = self.canvas
         zz, xx = np.mgrid[:SZ.N, :SZ.N] + .5
-        near = np.hypot(xx - x, zz - z) <= r
+        near = (xx - x) ** 2 + (zz - z) ** 2 <= r * r
         c.use[near & (c.use == FREE)] = KEPT
 
     # -------------------------------------------------------------- bases --
@@ -178,12 +179,12 @@ class Builder:
         """a team's house and flag, behind its pad as seen from the middle"""
         c = self.canvas
         x, z = pad
-        back = math.atan2(z - SZ.M, x - SZ.M)
+        back = atan2(z - SZ.M, x - SZ.M)
         houses, flags = self.models("bse_"), self.models("base_flag")
         spots = []
         for d in np.arange(5, 11.5, .5):
             for a in np.arange(-2, 2.01, .25):
-                spots.append((abs(a) * 2 + abs(d - 6.5) * .4 + self.rng.uniform(0, .8), x + d * math.cos(back + a), z + d * math.sin(back + a)))
+                spots.append((abs(a) * 2 + abs(d - 6.5) * .4 + self.rng.uniform(0, .8), x + d * cos(back + a), z + d * sin(back + a)))
         for _, hx, hz in sorted(spots):
             hx, hz = float(round(hx)), float(round(hz))
             if not self.flat(hx, hz, 2):
@@ -196,16 +197,16 @@ class Builder:
             if got is None or not got.any():
                 c.use = mark
             home = houses and (houses[0][0] if self.rng.random() < .7 else houses[self.rng.integers(len(houses))][0])
-            quarter = round(math.atan2(z - hz, x - hx) / (math.pi / 2)) * 1024
+            quarter = round(atan2(z - hz, x - hx) / (math.pi / 2)) * 1024
             side = back + math.pi / 2
             flag = None
             for d in (3, 3.5, 4, 4.5, 5):
                 for s in (1, -1):
                     for lean in (0, .6, -.6, 1.2, -1.2):
-                        fx = (x * .35 + hx * .65) + d * math.cos(side + lean) * s
-                        fz = (z * .35 + hz * .65) + d * math.sin(side + lean) * s
+                        fx = (x * .35 + hx * .65) + d * cos(side + lean) * s
+                        fz = (z * .35 + hz * .65) + d * sin(side + lean) * s
                         fx, fz = math.floor(fx) + .5, math.floor(fz) + .5
-                        if flag is None and self.level_tile(fx, fz) and math.hypot(fx - x, fz - z) > 2.3 + c.pad / 4 and math.hypot(fx - hx, fz - hz) > 2:
+                        if flag is None and self.level_tile(fx, fz) and hypot(fx - x, fz - z) > 2.3 + c.pad / 4 and hypot(fx - hx, fz - hz) > 2:
                             flag = fx, fz
             if flag is None:
                 continue
@@ -438,16 +439,16 @@ class Builder:
         """where the computer's buddies wait: at home by their pad and house, forward by the crates and between"""
         c = self.canvas
         for x, z in c.pads:
-            back = math.atan2(z - SZ.M, x - SZ.M)
+            back = atan2(z - SZ.M, x - SZ.M)
             for a in (-.9, .9):
-                c.homes.append(self._stand(x + 4 * math.cos(back + a), z + 4 * math.sin(back + a)))
+                c.homes.append(self._stand(x + 4 * cos(back + a), z + 4 * sin(back + a)))
             for t, a in ((.35, .35), (.35, -.35)):
-                d = math.hypot(x - SZ.M, z - SZ.M)
-                c.posts.append(self._stand(x - d * t * math.cos(back + a), z - d * t * math.sin(back + a)))
+                d = hypot(x - SZ.M, z - SZ.M)
+                c.posts.append(self._stand(x - d * t * cos(back + a), z - d * t * sin(back + a)))
         for zone in c.zones[:4]:
             z, x = np.mean(zone, 0) / 2 + .25
             c.posts.append(self._stand(x + 2.5, z))
-        c.finale = [self._stand(SZ.M + 6 * math.cos(a), SZ.M + 6 * math.sin(a), 2) for a in (.4, 2, 3.5, 5.1)]
+        c.finale = [self._stand(SZ.M + 6 * cos(a), SZ.M + 6 * sin(a), 2) for a in (.4, 2, 3.5, 5.1)]
 
     def _stand(self, x, z, room=1):
         steep = self.canvas.blocked()
