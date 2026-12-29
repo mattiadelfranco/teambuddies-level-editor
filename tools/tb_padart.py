@@ -23,6 +23,7 @@ import os
 import struct
 from collections import Counter
 
+import tb_drawn
 import tb_pictures
 
 REC = 28                      # bytes of a tile's record
@@ -59,10 +60,11 @@ def tiles_offset(d):
     return off_extra + 2 + struct.unpack_from("<H", d, off_extra)[0] * 20 + (SIDE + 1) * (SIDE + 1) * 2
 
 
-def span(size):
-    """the tiles of a pad's picture, from its first one"""
-    if SIDE != 64:
-        return tuple(z * SIDE + x for z in range(size) for x in range(size))
+def span(size, side=None):
+    """the tiles of a pad's picture, from its first one; side: of the map, if it is not the one that is worked on"""
+    side = side or SIDE
+    if side != 64:
+        return tuple(z * side + x for z in range(size) for x in range(size))
     return NINE if size == 3 else QUAD
 
 
@@ -106,29 +108,29 @@ class PadArt:
     def __init__(self, pnd, pld):
         off = tiles_offset(pnd)
         ent = _entries(pnd, off)
-        self.size = 2         # crates across; its picture's tiles from the first one
-        self.span = QUAD
+        self.size = pad_size(pld)      # crates across; its picture's tiles from the first one
+        self.span = span(self.size)
         pads = pad_tiles(pld)
-        recs = {i: [bytes(pnd[off + (t + q) * REC:off + (t + q + 1) * REC]) for q in QUAD]
+        recs = {i: [bytes(pnd[off + (t + q) * REC:off + (t + q + 1) * REC]) for q in self.span]
                 for i, t in enumerate(pads) if t is not None}
         self.pads = {}        # pad number in that level -> {"recs", "anim", "frames"}
         self.bare = set()     # its pads (first tile) the game itself leaves without a picture
         for i, r in recs.items():
-            anim = [ent.get(pads[i] + q) for q in QUAD]
+            anim = [ent.get(pads[i] + q) for q in self.span]
             if all(a and a[2] == 1 for a in anim):
                 runs = [struct.unpack_from("<I", a, 12)[0] for a in anim]
                 size = [struct.unpack_from("<H", a, 8)[0] for a in anim]
-                at = off + ANIM + 2
+                at = _anim(off) + 2
                 self.pads[i] = {"recs": r, "anim": anim,
                                 "frames": [bytes(pnd[at + s * 12:at + (s + n) * 12]) for s, n in zip(runs, size)]}
         if not self.pads and len(recs) == len(pads) >= 2 and len({tuple(x[:7] for x in r) for r in recs.values()}) == 1:
             self.pads = {i: {"recs": r, "anim": None, "frames": None} for i, r in recs.items()}
         # in the woods that still picture is the grass itself: what looks like it elsewhere is no pad's
         still = {r[0][:7] for r in recs.values()} if self.pads and not next(iter(self.pads.values()))["anim"] else set()
-        self.grass = bool(still) and sum(bytes(pnd[o:o + 7]) in still for o in range(off, off + 4096 * REC, REC)) > 8 * len(pads)
+        self.grass = bool(still) and sum(bytes(pnd[o:o + 7]) in still for o in range(off, off + SIDE * SIDE * REC, REC)) > 8 * len(pads)
         self.goal = bool(still) and not self.grass     # on a football pitch: larger, it runs over the goal and its posts
         self.bare = {pads[i] for i in recs if i not in self.pads}
-        self.looks = [{p["recs"][k][:7] for p in self.pads.values()} for k in range(4)]   # texture, not colour
+        self.looks = [{p["recs"][k][:7] for p in self.pads.values()} for k in range(len(self.span))]   # texture, not colour
         self.big = None       # the PadArt of its pads of 3 x 3 crates, and for the page its cells (enlarge())
         self.cells = None
         self.room = True
@@ -375,6 +377,39 @@ def _cell(d, c):
     return [px + (c // cols * 64 + y) * row + c % cols * 32 for y in range(64)]
 
 
+def _rows(d, c):
+    return [bytes(d[at:at + 32]) for at in _cell(d, c)]
+
+
+def is_drawn(tim):
+    """is it the atlas of a level made without a disc (tb_drawn.py)?"""
+    _, _, _, cols, lines = _tim(tim)
+    return tb_drawn.is_drawn([_rows(tim, c) for c in range(cols * lines)])
+
+
+def is_of_home(bind, folder, entry):
+    """Has a level's edit the atlas of the game's level it was made from, as this editor has that? One made without a disc has not,
+    where there is one, nor the other way round: the same picture is another cell then"""
+    here, there = atlas_of(folder), atlas_of(home(bind, folder, entry))
+    return not (here and there) or is_drawn(here) == is_drawn(there)
+
+
+def _own(bind, folder, write):
+    """The pads' picture from the level itself, whose atlas is no other level's here (is_of_home())"""
+    with open(_one(folder, ".PND"), "rb") as a, open(_one(folder, ".PLD"), "rb") as b:
+        d, p = a.read(), b.read()
+    with sized(side_of(d)):
+        art = PadArt(d, p)
+        art.span = span(art.size, 64)
+    if art.pads and art.size == 2:
+        art.tim = atlas_of(folder)
+        return art
+    small = lend(bind, folder, write)
+    if small and art.pads:
+        small.big = art
+    return small or art
+
+
 def lend(bind, folder, write=False):
     """The PadArt of a level whose atlas has no pad picture, from LENDER's: its two cells and its colours looked for in
     the folder's .TIM and, with write, put into free cells of it when they are not there. None: they are not there."""
@@ -557,14 +592,21 @@ def _free_cells(tim, pnd, art=None, pads=()):
     return free + sorted(_small_cells(art, cols) - others - set(free))
 
 
+def _wide_cells(art, tim):
+    """the three cells of the larger picture with the lamps off and, when the level's pads have lamps, those with them lit"""
+    first = next(iter(art.pads.values()))
+    lamps = [first["recs"][0]] + ([_lit(first["frames"][0])] if first["frames"] else [])
+    if tb_drawn.is_drawing(_rows(tim, _cell_of(lamps[0], _tim(tim)[3]))):
+        return tb_drawn.wide_pads()[:len(lamps)]
+    return [_big_cells(_pixels(tim, rec)) for rec in lamps]
+
+
 def restore_small(art, tim):
     """The cells of the 2 x 2 picture that enlarge() used for the larger one get their own again (tim: bytearray).
     True: some did"""
     if not (art.tim and art.cells):
         return False
-    first = next(iter(art.pads.values()))
-    looks = [art.cells] + ([_big_cells(_pixels(art.tim, _lit(first["frames"][0])))] if first["frames"] else [])
-    big = {b"".join(c) for look in looks for c in look}
+    big = {b"".join(c) for look in _wide_cells(art, art.tim) for c in look}
     changed = False
     for c in _small_cells(art, _tim(tim)[3]):
         if b"".join(bytes(tim[o:o + 32]) for o in _cell(tim, c)) in big:
@@ -596,7 +638,7 @@ def enlarge(art, tim, pnd, make=False, pads=()):
     the lamps off (art.cells) and whether the atlas has room for them (art.room). tim: the level's atlas, a bytearray:
     with make, the cells that are not in it are put into free ones (True: some were); without, art.big stays None until
     they are there. pads: the pads of 2 x 2 crates still on the ground, whose picture's cells may be used too."""
-    if not art.pads:
+    if not art.pads or art.big:
         return False
     if all(len({r[:7] for r in p["recs"]}) == 1 for p in art.pads.values()):   # the same tile 4 times: here it is 9
         big = copy.copy(art)
@@ -605,10 +647,7 @@ def enlarge(art, tim, pnd, make=False, pads=()):
         big.looks = [{p["recs"][0][:7] for p in big.pads.values()}] * 9
         art.big = big
         return False
-    first = next(iter(art.pads.values()))
-    looks = [_big_cells(_pixels(art.tim or tim, first["recs"][0]))]            # the lamps off, and lit
-    if first["frames"]:
-        looks.append(_big_cells(_pixels(art.tim or tim, _lit(first["frames"][0]))))
+    looks = _wide_cells(art, art.tim or tim)
     art.cells = looks[0]
     _, _, _, cols, rows = _tim(tim)
     have = {}
@@ -771,6 +810,8 @@ def home(bind, folder, entry):
 
 def _source(bind, folder, entry, write):
     src = home(bind, folder, entry)
+    if folder != src and _one(folder, ".PND") and _one(folder, ".PLD") and not is_of_home(bind, folder, entry):
+        return _own(bind, folder, write), set()
     pnd, pld = _one(src, ".PND"), _one(src, ".PLD")
     if not (pnd and pld):
         return None, set()

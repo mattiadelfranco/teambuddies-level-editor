@@ -10,7 +10,7 @@ const OLD = 0, PICTURE = 1, PLAIN = 2, SMOOTH = 3, CROWN = 4, INK = 5;      // m
 export const HULL = 6, PHOTO = 7;      // HULL is one of them too; PHOTO: one picture over all of a model, with its own light (ownmodels.js)
 const models = new Map(), pictures = new Map(), waiting = new Map();      // models: null while they are being made
 let painter = null, ids = 0, broken = false;
-export const on = () => HD.on && HD.ready && !broken;
+export const on = () => HD.on && (HD.ready || HD.again) && !broken;
 export const look = () => (on() ? HD.plain ? '/hd-plain' : '/hd' : ''); // what a picture made of a thing is kept under, besides its name
 
 async function start() {

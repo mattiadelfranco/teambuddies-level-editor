@@ -109,6 +109,19 @@ export async function loadAtlas(entry, again) {
     if (!T.cellClut.has(+cell)) T.cellClut.set(+cell, [clut, 0]);
 }
 
+// an atlas as the editor shows it: this many cells in a row, large enough to tell apart
+export const ACROSS = 8;
+// how many of an atlas' cells to show: up to the last one that has a picture, those after it are free
+export function cellsFilled(a) {
+  const across = a.w >> 6, filled = cell => {
+    const at = (cell / across | 0) * 64 * a.w + cell % across * 64;
+    for (let y = 0; y < 64; y++) if (a.idx.subarray(at + y * a.w, at + y * a.w + 64).some(dot => dot)) return true;
+    return false;
+  };
+  let n = across * (a.h >> 6);
+  while (n > 1 && !filled(n - 1)) n--;
+  return n;
+}
 export function cellsX() { return T.atlas ? T.atlas.w >> 6 : 16; }
 export function autoClutFor(cell) {
   const e = T.cellClut && T.cellClut.get(cell);
@@ -243,10 +256,10 @@ function idxAt(tx, tz) {
 }
 
 // the record of a tile as the brush puts it: neutral vertex colors, no flags
-export function record(cell, clut, orient) {
+export function record(cell, clut, orient, across = cellsX()) {      // across: the cells in a row of its atlas
   const r = new Uint8Array(28), dv = new DataView(r.buffer), o = ORIENTS[orient];
-  dv.setUint16(0, (cell % cellsX()) * 64 + o.u0, true);
-  r[2] = (cell / cellsX() | 0) * 64 + o.v0;
+  dv.setUint16(0, (cell % across) * 64 + o.u0, true);
+  r[2] = (cell / across | 0) * 64 + o.v0;
   o.d.forEach((v, k) => dv.setInt8(3 + k, v));
   r[7] = clut;
   for (let k = 0; k < 4; k++) r.set([128, 128, 128, 0], 8 + k * 4);

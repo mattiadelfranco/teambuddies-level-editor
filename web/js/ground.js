@@ -136,7 +136,7 @@ function beside(b) {
 }
 
 // ---- palette ----
-const ACROSS = 8;      // tiles in a row: the atlas has them in sixteens, too small to tell apart here
+const { ACROSS } = TL;
 function rotStamp() { TL.T.stamp.orient = (TL.T.stamp.orient & 4) | ((TL.T.stamp.orient + 1) & 3); store.emit('stamp'); }
 // what is in hand, a quarter turn on: the copy to paste, or the tile to paint with
 export function turn() {
@@ -148,6 +148,7 @@ export function turn() {
 }
 function mirStamp() { TL.T.stamp.orient ^= 4; store.emit('stamp'); }
 
+const shownCells = () => (IM.pickActive() ? TL.cellsX() * (TL.T.atlas.h >> 6) : TL.cellsFilled(TL.T.atlas));      // free ones too while a place for a tile is chosen
 export function drawPalette() {
   if (!TL.T.atlas) return;
   // keep the CLUT dropdown in sync with this level's atlas
@@ -158,14 +159,14 @@ export function drawPalette() {
       + Array.from({ length: n }, (_, i) => `<option value="${i}">${i}</option>`).join('');
     selEl.value = [...selEl.options].some(o => o.value === cur) ? cur : '-1';
   }
-  const cx = TL.cellsX(), rows = TL.T.atlas.h >> 6;
+  const cells = shownCells();
   const cvp = $('pl-atlas');
-  cvp.width = ACROSS * 32; cvp.height = Math.ceil(cx * rows / ACROSS) * 32;
+  cvp.width = ACROSS * 32; cvp.height = Math.ceil(cells / ACROSS) * 32;
   const x = cvp.getContext('2d');
   const clutSel = +($('pl-clut').value || -1);
   const tmp = document.createElement('canvas');
   tmp.width = tmp.height = 64;
-  for (let cell = 0; cell < cx * rows; cell++) {
+  for (let cell = 0; cell < cells; cell++) {
     const clut = clutSel < 0 ? TL.autoClutFor(cell) : clutSel;
     tmp.getContext('2d').putImageData(TL.tileImage(cell, clut, 0), 0, 0);
     x.imageSmoothingEnabled = !!TL.T.look;
@@ -194,7 +195,7 @@ function initPalette() {
   $('pl-atlas').onclick = e => {
     const r = $('pl-atlas').getBoundingClientRect();
     const cell = Math.floor((e.clientY - r.top) / r.height * $('pl-atlas').height / 32) * ACROSS + Math.floor((e.clientX - r.left) / r.width * ACROSS);
-    if (cell < 0 || cell >= TL.cellsX() * (TL.T.atlas.h >> 6)) return;
+    if (cell < 0 || cell >= shownCells()) return;
     if (IM.pickActive()) return IM.pickDst(cell);   // import destination pick
     TL.T.stamp.cell = cell;
     const clutSel = +($('pl-clut').value || -1);

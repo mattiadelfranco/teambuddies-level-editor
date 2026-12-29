@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-prepare.py - the editor's data from the files the PC port's game takes off the disc (TeamBuddies --editor-data DIR):
-DIR/estratto/BUDDIES.DAT.orig and the game's code files. Unpacks BUDDIES.DAT (tb_extract.py) and draws each level's
+prepare.py - the editor's data from the files the PC port's game writes (TeamBuddies --editor-data DIR): with a disc
+DIR/estratto/BUDDIES.DAT.orig and the game's code files, without one DIR/estratto/files/, the same archive's files
+as the game's own battles have them (tb_ours.py). Unpacks them (tb_extract.py) and draws each level's
 terrain (render_ground.py), as tools/setup.py does from a disc image, without mkpsxiso. Idempotent: what is there is
 kept. The launcher runs it before the editor, with TB_EDITOR_DATA=DIR; "PROGRESS n m what" lines say how far it got.
 
@@ -14,32 +15,48 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import ROOT, DATA  # noqa: E402
+import tb_ours  # noqa: E402
+from tb_paths import ROOT, DATA, DISC as ORIG, FILES, has_disc  # noqa: E402
 
 EST = os.path.join(DATA, "estratto")
 DAT = os.path.join(EST, "BUDDIES.DAT")
-ORIG = DAT + ".orig"
 OUT = os.path.join(DATA, "dat_estratto")
 GROUNDS = os.path.join(DATA, "grounds")
+READY = os.path.join(OUT, "manifest.tsv")          # written last
 
 
 def progress(n, m, what):
     print(f"PROGRESS {n} {m} {what}", flush=True)
 
 
-def main():
-    if not os.path.exists(ORIG):
-        sys.exit(f"no {ORIG}: run the game with --editor-data first")
+def unpack_disc():
     if not os.path.exists(DAT):   # the archive the editor repacks into (a copy: the .orig stays as the disc has it)
         try:
             os.link(ORIG, DAT + ".tmp")
         except OSError:
             shutil.copyfile(ORIG, DAT + ".tmp")
         os.replace(DAT + ".tmp", DAT)
-    if not os.path.exists(os.path.join(OUT, "manifest.tsv")):
+    if not os.path.exists(READY):
         progress(0, 1, "unpacking BUDDIES.DAT")
         subprocess.run([sys.executable, os.path.join(ROOT, "tools/tb_extract.py"), ORIG, OUT], check=True,
                        stdout=subprocess.DEVNULL)
+
+
+def unpack_ours():
+    if not os.path.exists(READY):
+        progress(0, 1, "unpacking the game's files")
+        tb_ours.unpack(OUT)
+        with open(READY, "w") as f:
+            f.write("made without a disc\n")
+
+
+def main():
+    if has_disc():
+        unpack_disc()
+    elif os.path.isdir(FILES):
+        unpack_ours()
+    else:
+        sys.exit(f"no {ORIG} and no {FILES}: run the game with --editor-data first")
     os.makedirs(GROUNDS, exist_ok=True)
     todo = []
     for folder in sorted(glob.glob(os.path.join(OUT, "bind/*"))):

@@ -1,5 +1,6 @@
 // tiles.cpp - see tiles.h. In the game the same questions are answered by its own hd_tiles.cpp, from a battle's memory.
 #include "tiles.h"
+#include "shared/ground/tile_drawing.h"
 #include <algorithm>
 #include <vector>
 
@@ -29,14 +30,23 @@ void tiles_take(const u8* dots, int width, int height, const u8* colours, int ro
     s_ground.times_taken++;
 }
 
-HdTile hd_tile(const HdTileNumber& number) {
-    HdTile tile;
+namespace {
+
+ground::Tile dots_of(const HdTileNumber& number) {
+    ground::Tile tile;
     if (number.colours < s_ground.rows.size()) tile.colours = s_ground.rows[number.colours];
     const int left = (int)number.across * HD_TILE, top = (int)number.down * HD_TILE;
     if (left + HD_TILE > s_ground.width || top + HD_TILE > s_ground.height) return tile;
     for (int y = 0; y < HD_TILE; y++) std::copy_n(s_ground.dots.begin() + (top + y) * s_ground.width + left, HD_TILE, tile.dots[(size_t)y].begin());
     return tile;
 }
+
+} // namespace
+
+ground::TileLook hd_tile_look(const HdTileNumber& number) { return ground::look_of(dots_of(number)); }
+ground::NeonLook hd_neon_look(const HdTileNumber& number) { return ground::neon_look_of(dots_of(number)); }
+ground::PadLook hd_pad_look(const HdTileNumber& number) { return ground::pad_look_of(dots_of(number)); }
+bool tile_is_drawn(const HdTileNumber& number) { return ground::drawn_tile(dots_of(number)) != nullptr; }
 
 HdTileShown hd_tile_shown(u32 squares, u32 number) {
     const auto word = [&](u32 which) { return mem_read16(squares + (number * TILE_HALF_WORDS + which) * 2); };
@@ -54,10 +64,3 @@ HdTileShown hd_tile_shown(u32 squares, u32 number) {
 }
 
 u32 hd_tiles_battle() { return s_ground.times_taken; }
-
-u64 hd_tile_hash(const HdTile& tile) {
-    u64 hash = 0xCBF29CE484222325ull;
-    for (const auto& row : tile.dots)
-        for (const u8 dot : row) hash = (hash ^ dot) * 0x100000001B3ull;
-    return hash;
-}

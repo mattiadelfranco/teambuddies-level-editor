@@ -15,9 +15,9 @@ import * as OP from './ownpictures.js';
 
 const BIG = 2048, SHELF = 2048, CELL = 128, SLOTS = 256, THUMB = 8; // what is painted at a time; the library: 16 x 16 pictures of 128
 const BASE = 1, TILE = 2, PLAIN = 3, PAD = 4, BARE = 5; // what a square shows: its part of the painting, the library's picture, the original one, a pad on the ground there, nothing of its own
-// on: this map is an HD one; ready: its pictures are there; plain: a virtual one, whose colours stay as they are; has: the squares drawn here (the others are the ground's own);
+// on: this map is an HD one; ready: its pictures are there; again: they were, and are being painted anew; plain: a virtual one, whose colours stay as they are; has: the squares drawn here (the others are the ground's own);
 // onReady, onChange: told when the pictures come or go, and when squares changed; tell: what to say meanwhile
-export const HD = { on: false, ready: false, plain: false, has: new Uint8Array(4096), use: new Uint8Array(4096), slots: new Map(), onReady: null, onChange: null, tell: null };
+export const HD = { on: false, ready: false, again: false, plain: false, has: new Uint8Array(4096), use: new Uint8Array(4096), slots: new Map(), onReady: null, onChange: null, tell: null };
 let gl = null, P = null, fb = null, quad = null, big = null, small = null, shelf = null, one = null, half = null, part = null, bare = null;
 let team = null, wasm = null, base = null, side = 1024, blocks = [], canvas = null;
 const kept = new Map(); // the painting under the squares that show something else
@@ -96,9 +96,11 @@ function tiny(tex) { // a block at 8 x 8 a square
   into(small, 0, 0, 64); put(tex, WHOLE);
   return read(64, new Uint8Array(64 * 64 * 4));
 }
+// where in a block's painting the corners of the picture of square i are
+const cornersOf = (i, turn) => WHOLE.map((_, q) => { const c = turn.indexOf(q); return [((i & 7) + (c & 1)) / 8, ((i >> 6 & 7) + (c >> 1)) / 8]; });
 function shelve(from, i, n, turn) { // the picture of square i of a block of the game's level, upright, into the library
   into(shelf, (n & 15) * CELL, (n >> 4) * CELL, CELL);
-  put(from, WHOLE.map((_, q) => { const c = turn.indexOf(q); return [((i & 7) + (c & 1)) / 8, ((i >> 6 & 7) + (c >> 1)) / 8]; }));
+  put(from, cornersOf(i, turn));
 }
 
 // ---------------------------------------------------------------- the painters: the game's level is 64 x 64, 8 x 8 blocks
@@ -143,6 +145,7 @@ function got({ data: d }) {
   });
   for (const i of d.has) base.has[i] = 1;
   for (const [i, k] of d.single) base.single[i] = k; // 1 a ground, 2 a liquid
+  for (const i of d.drawn) base.drawn.add(tileOf(base.tiles, i * 28));
 }
 
 // ---------------------------------------------------------------- the library
@@ -229,39 +232,55 @@ function library() { // for every tile the place on the game's level that shows 
   const more = rec => { const s = add(rec); if (s) flat.push(s); }, tl = store.ed.tiles;
   for (let o = 0; o < tl.length; o += 28) if (!HD.slots.has(tileOf(tl, o))) more(tl.slice(o, o + 28));
   for (let c = 0; c < TL.cellsX() * (TL.T.atlas.h >> 6); c++) more(TL.record(c, TL.autoClutFor(c), 0));
-  sheets(flat);
+  shelveBest(flat);
 }
 // Tiles of one ground, and those the level doesn't show, are painted each in the middle of 5 x 5 of its own on a flat map:
-// on the level a bank or a shadow may lie on every one of them.
+// on the level a bank or a shadow may lie on every one of them. each: told of every one that is in `big`, by its place in recs and
+// the square it is painted on; done: after the last.
 const STEP = 5, ROW = 12;
-function sheets(flat) {
+function sheets(recs, atlas, each, done) {
   const mark = round, all = [];
-  for (let j = 0; j < flat.length; j += ROW * ROW) all.push(flat.slice(j, j + ROW * ROW));
-  if (!all.length) return finish();
+  for (let j = 0; j < recs.length; j += ROW * ROW) all.push(recs.slice(j, j + ROW * ROW));
+  if (!all.length) return done();
+  const squareAt = j => ((j / ROW | 0) * STEP + 2) * 64 + (j % ROW) * STEP + 2;
   const w = worker(({ data: d }) => {
     if (mark !== round) { w.terminate(); working.delete(w); return; }
-    if (d.done !== undefined) { if (d.done === all.length - 1) { w.terminate(); finish(); } return; }
-    const has = new Set(d.has), single = new Map(d.single);
+    if (d.done !== undefined) { if (d.done === all.length - 1) { w.terminate(); working.delete(w); done(); } return; }
+    const seen = { has: new Set(d.has), single: new Map(d.single), drawn: new Set(d.drawn) };
     offscreen(() => {
       paintBlock(d);
-      const t = tiny(big);
-      all[d.n].forEach((s, j) => {
-        const i = ((j / ROW | 0) * STEP + 2) * 64 + (j % ROW) * STEP + 2;
-        if (blockOf(i) !== d.k) return;
-        const turn = turnOf(s.rec, 0), l = has.has(i) && thumbOf(t, i, turn), m = l && measure(s.o, coarse(l));
-        if (m && (!s.m || worse(m) < worse(s.m) + (s.single === 2 ? 25 : 6))) { // in favour of the clean one, a liquid's most: a bank's edge on it would come again at every square
-          if (!s.m) s.single = single.get(i) || 0;
-          s.m = m;
-          shelve(big, i, s.n, turn);
-        }
-      });
+      const small = tiny(big);
+      all[d.n].forEach((_, j) => { if (blockOf(squareAt(j)) === d.k) each(d.n * ROW * ROW + j, squareAt(j), small, seen); });
     });
   });
   all.forEach((list, n) => {
-    const tiles = new Uint8Array(4096 * 28), at = new Set();
-    for (let i = 0; i < 4096; i++) tiles.set((list[Math.min(ROW - 1, (i & 63) / STEP | 0) + Math.min(ROW - 1, (i >> 6) / STEP | 0) * ROW] || list[0]).rec.subarray(0, 24), i * 28);
-    list.forEach((_, j) => at.add(blockOf(((j / ROW | 0) * STEP + 2) * 64 + (j % ROW) * STEP + 2)));
-    w.postMessage({ n, atlas: base.atlas, hm: new Int16Array(4225), tiles, trees: new Float32Array(0), blocks: [...at] });
+    const tiles = new Uint8Array(4096 * 28);
+    for (let i = 0; i < 4096; i++) tiles.set((list[Math.min(ROW - 1, (i & 63) / STEP | 0) + Math.min(ROW - 1, (i >> 6) / STEP | 0) * ROW] || list[0]).subarray(0, 24), i * 28);
+    w.postMessage({ n, sheet: true, atlas, hm: new Int16Array(4225), tiles, trees: new Float32Array(0), blocks: [...new Set(list.map((_, j) => blockOf(squareAt(j))))] });
+  });
+}
+function shelveBest(flat) { // those of the library that show better on a sheet than on the level
+  sheets(flat.map(s => s.rec), base.atlas, (j, i, small, seen) => {
+    const s = flat[j];
+    if (seen.drawn.has(i)) base.drawn.add(tileOf(s.rec, 0));
+    const turn = turnOf(s.rec, 0), l = seen.has.has(i) && thumbOf(small, i, turn), m = l && measure(s.o, coarse(l));
+    if (m && (!s.m || worse(m) < worse(s.m) + (s.single === 2 ? 25 : 6))) { // in favour of the clean one, a liquid's most: a bank's edge on it would come again at every square
+      if (!s.m) s.single = seen.single.get(i) || 0;
+      s.m = m;
+      shelve(big, i, s.n, turn);
+    }
+  }, finish);
+}
+// The HD pictures of another map's tiles, 64 x 64 each, null for one the painter has none of; atlas: that map's (TL.decodeAtlas)
+export function picturesOf(recs, atlas) {
+  const pictures = recs.map(() => null);
+  return new Promise(done => {
+    sheets(recs, colours(atlas), (j, i, _, seen) => {
+      if (!seen.has.has(i)) return;
+      into(small, 0, 0, 64);
+      put(big, cornersOf(i, turnOf(recs[j], 0)));
+      pictures[j] = new ImageData(new Uint8ClampedArray(read(64, new Uint8Array(64 * 64 * 4)).buffer), 64, 64);
+    }, () => { waiting(false); done(pictures); });
   });
 }
 const finish = () => ended().catch(failed);
@@ -283,7 +302,7 @@ async function ended() {
   }
   const n = SHELF / 2;
   offscreen(() => { into(half, 0, 0, n); put(shelf, WHOLE); base.shelf = read(n, new Uint8Array(n * n * 4)); });
-  for (const s of HD.slots.values()) s.good = !!s.own || good(s) || !!s.m && ALIKE.has(sum(TL.renderRec(s.rec.slice().fill(128, 8, 24), 0, false).data));
+  for (const [k, s] of HD.slots) s.good = !!s.own || !!s.m && base.drawn.has(k) || good(s) || !!s.m && ALIKE.has(sum(TL.renderRec(s.rec.slice().fill(128, 8, 24), 0, false).data));
   for (const [u, v, clut, i] of base.frames) { // moving water: its other pictures look like the one the level shows
     const s = HD.slots.get(v << 16 | u << 8 | clut), like = HD.slots.get(tileOf(base.tiles, i * 28));
     if (s && !s.good && like && like.good) { s.n = like.n; s.good = true; }
@@ -298,7 +317,7 @@ async function ended() {
   canvas.width = canvas.height = px;
   base.pics = new Map();
   waiting(false);
-  HD.ready = dirty = fresh = true;
+  HD.ready = dirty = fresh = true; HD.again = false;
   if (HD.tell) HD.tell('');
   sync();
   look(true);
@@ -357,6 +376,19 @@ function pictureOf(t, o) {
 }
 function look(on) { // what the palette, the view from above and the pointer take their pictures from
   TL.T.look = on ? { rec: pictureOf, get canvas() { sync(); return canvas; } } : null;
+  TL.T.lookN++;
+  if (HD.onReady) HD.onReady();
+}
+
+// While the painters work, a map without the original pictures shows its last painting, or a bare ground when it has none yet
+const NO_GROUND = '#3b4248';
+function lookMeanwhile(sameMap) {
+  HD.again = sameMap;
+  const last = canvas, still = document.createElement('canvas'), x = still.getContext('2d');
+  still.width = still.height = map.n * TL.tilePx();
+  if (sameMap && last && last.width === still.width) x.drawImage(last, 0, 0);
+  else { x.fillStyle = NO_GROUND; x.fillRect(0, 0, still.width, still.width); }
+  TL.T.look = { rec: () => null, canvas: still };
   TL.T.lookN++;
   if (HD.onReady) HD.onReady();
 }
@@ -475,11 +507,12 @@ function failed(e) {
   round++;
   waiting(false);
   rest();
-  HD.ready = false;
+  HD.ready = HD.again = false;
   if (HD.tell) HD.tell('', 'The HD look can’t be drawn here. The map shows its original pictures; nothing of it has changed. To try again, choose Original and then HD in Map info.');
   look(false);
 }
 const sum = (a, h = 2166136261) => { for (let i = 0; i < a.length; i++) h = Math.imul(h ^ a[i], 16777619); return h >>> 0; };
+const colours = a => ({ w: a.w, h: a.h, idx: a.idx, rgb: Uint8Array.from(a.cluts.flatMap(c => c.flatMap(q => q.slice(0, 3)))) }); // an atlas for the painters
 // after every change of the page's: starts the painting when this map, its tiles or its look are others
 export async function update() {
   const A = TL.T.atlas;
@@ -491,12 +524,14 @@ export async function update() {
   }
   const there = A && TL.T.entry === store.entry, want = HD.on && there ? store.entry + ' ' + map.n + ' ' + (A.sum || (A.sum = sum(A.idx, sum(A.cluts.flat(2))))) : '';
   if (want === key) return;
+  const sameMap = HD.ready && want.split(' ')[0] === key.split(' ')[0];
   key = want;
   const mark = ++round, was = HD.ready;
-  HD.ready = false; busy = 0;
+  HD.ready = HD.again = false; busy = 0;
   waiting(!!want);
   drop();
-  if (was) look(false);
+  if (want && store.lvl.onlyHd) lookMeanwhile(sameMap);
+  else if (was) look(false);
   if (HD.tell) HD.tell(want ? 'Drawing the ground in HD…' : '');
   if (!want) return;
   try {
@@ -505,8 +540,9 @@ export async function update() {
     wasm = wasm || await WebAssembly.compile(await (await fetch('/js/hd.wasm')).arrayBuffer());
     if (mark !== round) return;
     const h = b64u8(r.hm), tiles = b64u8(r.tiles), n = map.n;
-    base = { tiles, frames: r.frames, has: new Uint8Array(4096), single: new Uint8Array(4096), mine: n === 64 && mostly(tiles, store.ed.tiles),
-      atlas: { w: A.w, h: A.h, idx: A.idx, rgb: Uint8Array.from(A.cluts.flatMap(c => c.flatMap(q => q.slice(0, 3)))) } };
+    // drawn: the tiles whose picture is one of the game's own drawings, in a level made without a disc: there is no original to be told by
+    base = { tiles, drawn: new Set(), frames: r.frames, has: new Uint8Array(4096), single: new Uint8Array(4096), mine: n === 64 && mostly(tiles, store.ed.tiles),
+      atlas: colours(A) };
     HD.slots = new Map(); HD.has = new Uint8Array(n * n); HD.use = new Uint8Array(n * n);
     now = new Uint32Array(n * n); seen = -1; side = navigator.deviceMemory <= 4 ? 512 : 1024;
     if (!team) team = Array.from({ length: Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)) }, () => worker(got));

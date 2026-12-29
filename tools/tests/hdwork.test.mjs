@@ -15,7 +15,7 @@ function start(file, instantiate) {
 }
 const ground = () => {
   const memory = { buffer: new ArrayBuffer(1 << 16) }, none = () => 0;
-  return { exports: { memory, _initialize: none, tb_alloc: none, tb_free: none, tb_atlas: none, tb_trees: none, tb_map: none, tb_layers: none, tb_paint: none, tb_mesh: none, tb_tris: none, tb_mesh_at: none, tb_tris_at: none, tb_has: none, tb_single: none } };
+  return { exports: { memory, _initialize: none, tb_alloc: none, tb_free: none, tb_atlas: none, tb_trees: none, tb_map: none, tb_layers: none, tb_paint: none, tb_mesh: none, tb_tris: none, tb_mesh_at: none, tb_tris_at: none, tb_has: none, tb_drawn: none, tb_single: none } };
 };
 const job = { n: 7, atlas: { w: 1, h: 1, idx: new Uint8Array(1), rgb: new Uint8Array(48) }, hm: new Int16Array(1), tiles: new Uint8Array(1), trees: new Float32Array(0), blocks: [0, 1] };
 

@@ -857,7 +857,8 @@ function pickChoice(mx, my) {
     if (!P.armed.kinds.includes(it.k)) continue;
     let d = Infinity;
     if (it.k === 'cz') { if (g && Math.abs(g[0] - it.tx) <= 4 && Math.abs(g[1] - it.tz) <= 4) d = Math.hypot(g[0] - it.tx, g[1] - it.tz); } else {
-      const ms = (E3.models && E3.models[(it.raw || '').toUpperCase()]) || [{ lo: [-0.5, 0, -0.5], hi: [0.5, 1, 0.5] }], y = (it.alt || 0) / 8, a = instYaw(it.rot), c = Math.cos(a), s = Math.sin(a);
+      const name = (it.raw || '').toUpperCase(), hd = HDM.on() && HDM.model(String(homeOf(name)), name).mesh;
+      const ms = (E3.models && E3.models[name]) || (hd ? [hd] : [{ lo: [-0.5, 0, -0.5], hi: [0.5, 1, 0.5] }]), y = (it.alt || 0) / 8, a = instYaw(it.rot), c = Math.cos(a), s = Math.sin(a);
       const lo = [0, 1, 2].map(k => Math.min(...ms.map(b => b.lo[k]))), hi = [0, 1, 2].map(k => Math.max(...ms.map(b => b.hi[k]))), p = [];
       for (const x of [lo[0], hi[0]]) for (const u of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) p.push(project([it.tx + x * c - z * s, y + u, it.tz + x * s + z * c], E3.vp, w, h));
       if (p.some(q => !q)) continue;

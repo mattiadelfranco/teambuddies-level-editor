@@ -22,7 +22,7 @@ const SPECIAL = [
   ['vehicles', 'Vehicles', () => toyPicture(toyNamed('medium tank'))],
   ['jumps', 'Launch pads', () => { const b = el('span', 'toy-pic'); b.innerHTML = PAD; return b; }, 'not in Park, Temple'],
   ['powerups', 'Power-ups', () => toyPicture(toyNamed('shield'))], ['items', 'Items on the ground', () => toyPicture(toyNamed('bazooka')), 'only Bomb Ball'],
-  ['bigpads', '3 × 3 pads', () => { const b = el('span', 'toy-pic'); b.append(drawPad(3)); return b; }, 'European disc'],
+  ['bigpads', '3 × 3 pads', () => { const b = el('span', 'toy-pic'); b.append(drawPad(3)); return b; }],
 ];
 function count() {
   const n = SPECIAL.filter(([k]) => state.special[k]).length;

@@ -289,8 +289,8 @@ export function render() {
   if (now === shown) return;
   shown = now;
   tab.replaceChildren(div('rc-label', 'Pads, for every team'), sizeChoice());
-  if (big) tab.append(div('hint', `3 × 3 pads work in the PC game with the European disc${cfg.port ? '' : ', not in an ISO'}.`));
-  else if (onGoal()) tab.append(div('hint', 'No 3 × 3 here: on a football pitch the pad is the goal, and a larger one would run over its posts.'));
+  if (big && !cfg.port) tab.append(div('hint', '3 × 3 pads work in the PC game, not in an ISO.'));
+  if (!big && onGoal()) tab.append(div('hint', 'No 3 × 3 here: on a football pitch the pad is the goal, and a larger one would run over its posts.'));
   if (big && store.lvl.padArt && !store.lvl.padArt.room) tab.append(div('rc-warn', '⚠ The textures of this map have no room left for the picture of a 3 × 3 pad: the pads would work, but nobody would see them in the game.'));
   tab.append(div('rc-label', 'Toys'));
   const seg = div('seg');

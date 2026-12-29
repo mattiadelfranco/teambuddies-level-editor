@@ -9,6 +9,7 @@ import { store } from './store.js';
 import { api, b64u8 } from './api.js';
 import * as TL from './tiles.js';
 import * as SF from './surface.js';
+import { HD, picturesOf } from './hdground.js';
 import * as OP from './ownpictures.js';
 import { mapName } from './statics.js';
 import { map as MAP } from './size.js';
@@ -19,13 +20,13 @@ const IM = {
   entry: null,        // source level currently shown, null = none
   atlas: null,        // decoded source atlas {w,h,idx,cluts}
   info: null,         // /api/tileinfo of the source (cellClut for "auto")
+  hd: null,           // the HD pictures of its cells, while the map is an HD one
   cell: -1,           // selected source cell
   pick: null,         // {anim:Set} while choosing a destination cell
 };
 export const pickActive = () => !!IM.pick;
 
-const srcCols = () => IM.atlas ? IM.atlas.w >> 6 : 16;
-const srcRows = () => IM.atlas ? IM.atlas.h >> 6 : 4;
+const { ACROSS } = TL;
 function srcClut() {
   const sel = +($('im-clut').value || -1);
   if (sel >= 0) return sel;
@@ -35,6 +36,7 @@ function srcClut() {
 
 // plain orient-0 preview of a cell (v-flip, same look as the main palette)
 function cellImage(A, cell, clutIdx) {
+  if (IM.hd && IM.hd[cell] && +($('im-clut').value || -1) < 0) return IM.hd[cell];
   const cu = (cell % (A.w >> 6)) * 64, cv = (cell / (A.w >> 6) | 0) * 64;
   const cl = A.cluts[Math.min(clutIdx, A.cluts.length - 1)];
   const im = new ImageData(64, 64);
@@ -50,7 +52,7 @@ function cellImage(A, cell, clutIdx) {
 }
 
 async function loadSrc(entry) {
-  IM.entry = null; IM.atlas = null; IM.info = null; IM.cell = -1;
+  IM.entry = IM.atlas = IM.info = IM.hd = null; IM.cell = -1;
   $('im-go').disabled = true;
   if (!entry) { drawSrc(); return; }
   const [a, info] = await Promise.all([
@@ -64,6 +66,15 @@ async function loadSrc(entry) {
   sel.innerHTML = '<option value="-1">automatic</option>'
     + Array.from({ length: n }, (_, i) => `<option value="${i}">${i}</option>`).join('');
   drawSrc();
+  await drawInHd();
+}
+async function drawInHd() {      // the originals show until the HD ones are there
+  const of = IM.atlas;
+  if (!of || IM.hd || !HD.ready) return;
+  const hd = await picturesOf(Array.from({ length: TL.cellsFilled(of) }, (_, cell) => TL.record(cell, IM.info.cellClut[cell] || 0, 0, of.w >> 6)), of);
+  if (of !== IM.atlas) return;
+  IM.hd = hd;
+  drawSrc();
 }
 
 function drawSrc() {
@@ -71,22 +82,22 @@ function drawSrc() {
   cv.style.display = show ? '' : 'none';
   $('im-ctl').style.display = show ? '' : 'none';
   if (!show) return;
-  const cols = srcCols(), rows = srcRows();
-  cv.width = cols * 32; cv.height = rows * 32;
+  const cells = TL.cellsFilled(IM.atlas);
+  cv.width = ACROSS * 32; cv.height = Math.ceil(cells / ACROSS) * 32;
   const x = cv.getContext('2d');
   const clutSel = +($('im-clut').value || -1);
   const tmp = document.createElement('canvas');
   tmp.width = tmp.height = 64;
-  for (let cell = 0; cell < cols * rows; cell++) {
+  for (let cell = 0; cell < cells; cell++) {
     const clut = clutSel >= 0 ? clutSel
       : (IM.info.cellClut[cell] === undefined ? 0 : IM.info.cellClut[cell]);
     tmp.getContext('2d').putImageData(cellImage(IM.atlas, cell, clut), 0, 0);
-    x.imageSmoothingEnabled = false;
-    x.drawImage(tmp, (cell % cols) * 32, (cell / cols | 0) * 32, 32, 32);
+    x.imageSmoothingEnabled = !!IM.hd;
+    x.drawImage(tmp, (cell % ACROSS) * 32, (cell / ACROSS | 0) * 32, 32, 32);
   }
   if (IM.cell >= 0) {
     x.strokeStyle = '#fff'; x.lineWidth = 2;
-    x.strokeRect((IM.cell % cols) * 32 + 1, (IM.cell / cols | 0) * 32 + 1, 30, 30);
+    x.strokeRect((IM.cell % ACROSS) * 32 + 1, (IM.cell / ACROSS | 0) * 32 + 1, 30, 30);
     const tmp2 = $('im-prev');
     tmp2.getContext('2d').putImageData(cellImage(IM.atlas, IM.cell, srcClut()), 0, 0);
   }
@@ -156,7 +167,7 @@ export async function pickDst(cell) {
   let r, does = null;      // what the ground under it does on its own map
   try {
     const l = await api.level(IM.entry);
-    if (l.pth) does = SF.learn(b64u8(l.tiles), b64u8(l.pth), srcCols()).get(IM.cell);
+    if (l.pth) does = SF.learn(b64u8(l.tiles), b64u8(l.pth), IM.atlas.w >> 6).get(IM.cell);
     r = await api.importCell(body);
   } catch (e) { r = { err: e.message }; }
   if (r.err) { store.say('⚠ The tile was not taken: ' + r.err); return; }
@@ -180,12 +191,16 @@ export function initImport() {
   $('im-clut').onchange = drawSrc;
   $('im-atlas').onclick = e => {
     const r = $('im-atlas').getBoundingClientRect();
-    IM.cell = Math.floor((e.clientY - r.top) / r.height * srcRows()) * srcCols()
-            + Math.floor((e.clientX - r.left) / r.width * srcCols());
+    const cell = Math.floor((e.clientY - r.top) / r.height * $('im-atlas').height / 32) * ACROSS + Math.floor((e.clientX - r.left) / r.width * ACROSS);
+    if (cell >= TL.cellsFilled(IM.atlas)) return;
+    IM.cell = cell;
     $('im-go').disabled = false;
     drawSrc();
   };
   $('im-go').onclick = () => startPick()
     .catch(err => store.say('⚠ That didn’t work: ' + err.message));
-  store.onChange(what => { if (what === 'level') cancelPick(); });
+  store.onChange(what => {
+    if (what === 'level') cancelPick();
+    if (what === 'look') { if (!HD.on) { IM.hd = null; drawSrc(); } else drawInHd(); }
+  });
 }

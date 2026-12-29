@@ -21,7 +21,7 @@ Output:
   <out>/bind/NNNN/<nomi>    - contenuto dei BIND spacchettato con i nomi originali
   <out>/manifest.tsv        - indice completo per il repack
 """
-import struct, os, sys
+import os, struct, sys
 
 SECTOR = 2048
 
@@ -50,10 +50,22 @@ def parse_bind_header(f, sector):
     for i in range(n):
         name = tbl[i * 40:i * 40 + 32].split(b"\0")[0].decode("ascii", "replace")
         off, size = struct.unpack_from("<II", tbl, i * 40 + 32)
+        if not name and not size:
+            continue                        # a place kept free, in a file made without a disc (tb_ours.py)
         if not name or off < 8 or size > 50_000_000:
             return None
         entries.append((name, off, size))
     return entries
+
+
+def write_folder(out, idx, blob, inner):
+    """a BIND's files (inner: parse_bind_header's list) into out/bind/<idx>/"""
+    folder = os.path.join(out, "bind", f"{idx:04d}")
+    os.makedirs(folder, exist_ok=True)
+    for name, off, size in inner:
+        clean = name.replace("\\", "_").lstrip("_").replace("..", "__")
+        with open(os.path.join(folder, clean), "wb") as f:
+            f.write(blob[off:off + size])
 
 
 def main():
@@ -77,12 +89,8 @@ def main():
         with open(os.path.join(out, "raw", f"{idx:04d}.bin"), "wb") as o:
             o.write(blob)
         if inner:
-            bdir = os.path.join(out, "bind", f"{idx:04d}")
-            os.makedirs(bdir, exist_ok=True)
+            write_folder(out, idx, blob, inner)
             for name, foff, fsize in inner:
-                clean = name.replace("\\", "_").lstrip("_").replace("..", "__")
-                with open(os.path.join(bdir, clean), "wb") as o:
-                    o.write(blob[foff:foff + fsize])
                 manifest.write(f"{idx}\t{tsize}\t{sector}\t{real}\tBIND\t{name}\t{fsize}\n")
         else:
             manifest.write(f"{idx}\t{tsize}\t{sector}\t{real}\tRAW\t\t{real}\n")

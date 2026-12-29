@@ -13,6 +13,19 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.environ.get("TB_EDITOR_DATA") or os.path.join(ROOT, "teambudd")
 # TB_PORT_MAPS: the PC port's maps folder; with it the editor runs for the launcher (no ISO build, packages go there)
+# The player's disc, as the game copies it here. Without one the game writes FILES instead: each of the archive's files as its own battles
+# have it, with nothing of the disc's in it. The ground's pictures are small drawings, the models only their measures: the HD look knows
+# them and draws them, and it is the only look there is
+DISC = os.path.join(DATA, "estratto", "BUDDIES.DAT.orig")
+FILES = os.path.join(DATA, "estratto", "files")
+TOYS = os.path.join(DATA, "estratto", "toys")       # and with them its drawings of the crates' toys
+BATTLES = os.path.join(DATA, "estratto", "battles.txt")   # and the battles that each map has
+
+
+def has_disc():
+    return os.path.exists(DISC)
+
+
 PORT_MAPS = os.environ.get("TB_PORT_MAPS", "")
 # TB_EDITOR_WORK: the custom map's own folder (its edit, its ground pictures, its export)
 WORK = os.environ.get("TB_EDITOR_WORK", "")

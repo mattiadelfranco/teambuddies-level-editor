@@ -33,6 +33,13 @@ def mesh_hash(d, at):
     return h
 
 
+def shape_of(d, h, end):
+    """the number of a part's shape, None: it has none. Of a model that is only its measures it is there, in the mesh's place"""
+    if tb_lod.is_measured(d):
+        return struct.unpack_from("<I", d, h + 68)[0] or None
+    return mesh_hash(d, h + 72) if end - h - 72 > 4 else None
+
+
 def _name(b):
     return b.split(b"\0")[0].decode("latin-1")
 
@@ -47,7 +54,7 @@ def parts(d):
         o += 40
         for _ in range(count):
             h = o + 4
-            end = h + 72 + struct.unpack_from("<I", d, h + 68)[0]
+            end = h + 72 + (0 if tb_lod.is_measured(d) else struct.unpack_from("<I", d, h + 68)[0])
             form.append((_name(d[h + 36:h + 64]), h, end))
             o = end
         size = lambda f: sum(end - h for _, h, end in f)
@@ -106,8 +113,9 @@ def _model(folder, names):
     out = []
     for name, h, end in parts(d):
         part = {"name": name, "place": place(*struct.unpack_from("<2I", d, h))}
-        if end - h - 72 > 4:
-            part.update(hash=f"{mesh_hash(d, h + 72):08X}", model=base64.b64encode(_alone(d, h, end)).decode())
+        shape = shape_of(d, h, end)
+        if shape is not None:
+            part.update(hash=f"{shape:08X}", model=base64.b64encode(_alone(d, h, end)).decode())
         out.append(part)
     return out
 
@@ -120,7 +128,7 @@ def _shared(bind, row):
     """MULTI2.TIM, the picture the disc's weapon models share, with one of its rows of colours in the first one's place:
     which row a weapon has is fixed in the game's code by its number (ROWS)"""
     d = bytearray(_read(os.path.join(bind, "0000"), "MULTI2.TIM"))
-    if 0 < row < struct.unpack_from("<H", d, 18)[0]:
+    if d[:4] == b"\x10\0\0\0" and 0 < row < struct.unpack_from("<H", d, 18)[0]:
         d[20:52] = d[20 + row * 32:52 + row * 32]
     return ["MULTI2.TIM", base64.b64encode(bytes(d)).decode()]
 

@@ -14,8 +14,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb_paths import DATA, PORT_MAPS, MODS, CACHE  # noqa: E402
-DAT_ORIG = os.path.join(DATA, "estratto/BUDDIES.DAT.orig")
+from tb_paths import DATA, DISC, FILES, PORT_MAPS, MODS, CACHE, has_disc  # noqa: E402
 SYS_BIN = os.path.join(DATA, "estratto/SYS.BIN")
 ENTRY_BASE = 558          # slot s -> DAT entry 558+s (settore della
                           # tabella risorse SYS 0x800450e4, id 0x22f+m; la
@@ -438,9 +437,13 @@ def battle_slot(mission, mode):
 
 
 def disc_bytes(slot):
-    """a slot's script as the disc has it (settore+size dalla tabella SYS: i raw estratti hanno size sfasate)"""
+    """a slot's script as the disc has it (settore+size dalla tabella SYS: i raw estratti hanno size sfasate), or as the game
+    writes it where there is no disc"""
+    if not has_disc():
+        with open(os.path.join(FILES, f"{ENTRY_BASE + slot:04d}.bin"), "rb") as f:
+            return f.read()
     sec, size = _res(slot)
-    with open(DAT_ORIG, "rb") as f:
+    with open(DISC, "rb") as f:
         f.seek(sec * 2048)
         return f.read(size)
 
@@ -464,7 +467,7 @@ def save(slot, ms):
     la tabella SYS va aggiornata: lo fa sync_restable() alla build."""
     os.makedirs(MODS, exist_ok=True)
     out = serialize(ms)
-    _, size = _res(slot)
+    size = len(disc_bytes(slot))
     if len(out) < size:
         out += b"\0" * (size - len(out))
     with open(slot_path(slot), "wb") as f:
