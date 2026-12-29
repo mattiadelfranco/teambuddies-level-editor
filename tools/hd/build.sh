@@ -19,7 +19,8 @@ make() { # <file> <source>...
   ls -l "$WEB/$out"
 }
 make hd.wasm "$HERE/painter.cpp" "$HERE/tiles.cpp" "$HD/ground/hd_neon.cpp" "$HD/ground/hd_net.cpp" "$HD/models/hd_tone.cpp" "$HD/ground/hd_pad_cells.cpp"
-make hdmodels.wasm "$HERE/models.cpp" "$HERE/tiles.cpp" "$HERE/sheets.cpp" "$HERE/buddies.cpp" "$HD/models/hd_kept.cpp" "$HD/models/hd_tone.cpp" "$HD/ground/hd_pad_cells.cpp"
+make hdmodels.wasm "$HERE/models.cpp" "$HERE/tiles.cpp" "$HERE/pictures.cpp" "$HERE/buddies.cpp" \
+  "$GAME/game/data/disc_pictures.cpp" "$HD/models/hd_canvas.cpp" "$HD/models/thing_drawings.cpp" "$HD/models/pad_pictures.cpp" "$HD/models/hd_model.cpp" "$HD/models/hd_kept.cpp" "$HD/models/hd_tone.cpp" "$HD/ground/hd_pad_cells.cpp"
 make hdsimpler.wasm "$HERE/simpler.cpp" "$HD/models/hd_simpler.cpp"
 COLOURS=$(mktemp -d)
 ${CXX:-clang++} -std=c++17 -I"$GAME" "$HERE/colours.cpp" -o "$COLOURS/colours"      # a program for this computer

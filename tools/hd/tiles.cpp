@@ -32,7 +32,7 @@ void tiles_take(const u8* dots, int width, int height, const u8* colours, int ro
 HdTile hd_tile(const HdTileNumber& number) {
     HdTile tile;
     if (number.colours < s_ground.rows.size()) tile.colours = s_ground.rows[number.colours];
-    const int left = number.across * HD_TILE, top = (int)number.down * HD_TILE;
+    const int left = (int)number.across * HD_TILE, top = (int)number.down * HD_TILE;
     if (left < 0 || left + HD_TILE > s_ground.width || top + HD_TILE > s_ground.height) return tile;
     for (int y = 0; y < HD_TILE; y++) std::copy_n(s_ground.dots.begin() + (top + y) * s_ground.width + left, HD_TILE, tile.dots[(size_t)y].begin());
     return tile;
@@ -49,7 +49,7 @@ HdTileShown hd_tile_shown(u32 squares, u32 number) {
         top = std::min(top, down);
         shown.turn[i] = (u8)(is_far(across) | is_far(down) << 1);
     }
-    shown.number = {(word(TILE_PAGE) * PAGE + left) / HD_TILE, (u32)(top / HD_TILE), word(TILE_COLOURS)};
+    shown.number = {(word(TILE_PAGE) * (u32)PAGE + (u32)left) / HD_TILE, (u32)top / HD_TILE, word(TILE_COLOURS)};
     return shown;
 }
 
