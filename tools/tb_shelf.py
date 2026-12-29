@@ -157,6 +157,13 @@ def given(ident, code, mark):
     stored(MADE, {**stored(MADE), ident: {"code": code, "mark": mark}})
 
 
+def not_given(ident):
+    """a new custom map can have the id of one that is no longer there: it was given nothing yet"""
+    all_given = stored(MADE)
+    if all_given.pop(ident, None):
+        stored(MADE, all_given)
+
+
 def made_here(now):
     """(code, was it changed by hand since) of a custom map, {"id", "mark"}; ("", False) when it was not made here"""
     was = stored(MADE).get(now.get("id", ""), {})

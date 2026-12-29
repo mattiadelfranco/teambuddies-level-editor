@@ -29,6 +29,17 @@ ALL = frozenset(tb_mapcode.SPECIAL)
 MADE = ("33JH-Z000-0Q8Q", "2CGB-Z000-153S", "2PG5-Z000-1YAE", "3H1D-Z000-2C1A")
 
 
+class ShelfTest(unittest.TestCase):
+    def test_a_new_map_has_no_code_of_an_older_one_with_its_id(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tb_shelf, "SHELF", d), mock.patch.object(tb_shelf, "MADE", os.path.join(d, "given.json")):
+            os.mkdir(os.path.join(d, "abc"))
+            tb_shelf.stored(os.path.join(d, "abc", "info.json"), {"name": "Farm 1"})
+            tb_shelf.given("me.random-map", "abc", "1")
+            self.assertEqual(tb_shelf.made_here({"id": "me.random-map", "mark": "2"}), ("abc", True))
+            tb_shelf.not_given("me.random-map")
+            self.assertEqual(tb_shelf.made_here({"id": "me.random-map", "mark": "1"}), ("", False))
+
+
 class CodeTest(unittest.TestCase):
     ONE = Choices("snow", "domination", 12, 120, 4, ALL - {"items"}, tb_mapcode.SEEDS - 1)
 
