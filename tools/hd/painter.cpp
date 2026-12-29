@@ -2,17 +2,13 @@
 // build.sh. The editor's heights and tiles go into the two tables the painter reads from the game's memory, its shapes come
 // out as triangles. Nothing of a level is in here: the page hands it the pictures from the player's own disc.
 #include "game/hd/ground/hd_land.cpp"
+#include "tiles.h"
 #include <cstdarg>
-static u16 s_vram[1024 * 512], s_ram[0x20000];
+static u16 s_ram[0x20000];
 static const u32 T = 0x1000, V = 0x20000;
 static u16* const s_table = s_ram + T / 2; static u16* const s_vertex = s_ram + V / 2;
 u8 g_scratch[1024]; u16 io_read16(u32) { return 0; }
 u8* g_ram = (u8*)s_ram; // the two tables the game keeps in its RAM
-u16* gpu_vram() { return s_vram; }
-// how often the page has given it pictures: hd_land.cpp keeps what it has read of them until then
-static u32 s_vram_written = 1;
-u32 gpu_vram_now() { return s_vram_written; }
-u32 gpu_vram_changed(int, int, int, int) { return s_vram_written; }
 void plog(const char* f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); }
 struct Tree { float x, z, size; };
 static std::vector<Tree> s_wood;
@@ -27,11 +23,8 @@ static std::vector<u8> s_idx; static std::vector<u16> s_clut;
 #define API extern "C" __attribute__((visibility("default")))
 API void* tb_alloc(int n) { return malloc((size_t)n); }
 API void tb_free(void* p) { free(p); }
-API void tb_atlas(const u8* idx, int w, int h, const u8* rgb, int cluts) { // one byte a texel, up to 512 words wide below row 256, where the palettes lie beside them; 16 colours of 3 bytes each
-    std::memset(s_vram, 0, sizeof s_vram);
-    s_vram_written++;
-    for (int y = 0; y < h && y < 512; y++) for (int x = 0; x < w && x < 2048; x++) s_vram[y * 1024 + x / 4] |= (u16)(idx[y * w + x] << (x & 3) * 4);
-    for (int c = 0; c < cluts; c++) for (int i = 0; i < 16; i++) { const u8* q = rgb + (c * 16 + i) * 3; s_vram[(256 + c / 32) * 1024 + 512 + (c % 32) * 16 + i] = (u16)(q[0] >> 3 | q[1] >> 3 << 5 | q[2] >> 3 << 10); }
+API void tb_atlas(const u8* idx, int w, int h, const u8* rgb, int cluts) { // the ground's picture (tiles.h)
+    tiles_take(idx, w, h, rgb, cluts);
 }
 API void tb_map(const s16* h, const u8* rec) { // the editor's heights and its records of 28 bytes
     for (int i = 0; i < 65 * 65; i++) s_vertex[i * 4] = (u16)(s16)(-64 * h[i]);
@@ -39,9 +32,9 @@ API void tb_map(const s16* h, const u8* rec) { // the editor's heights and its r
         const u8* t = rec + i * 28; const s8* d = (const s8*)t + 3;
         const int U = t[0] | t[1] << 8, u = U & 255, v = t[2], c = t[7];
         auto uv = [&](int a, int b) { return (u16)(((u + a) & 255) | ((v + b) & 255) << 8); };
-        u16* o = s_table + i * 8;
+        u16* o = s_table + i * (int)TILE_HALF_WORDS;
         o[0] = uv(0, 0); o[2] = uv(d[0], d[1]); o[4] = uv(d[2], d[3]); o[6] = uv(d[0] + d[2], d[1] + d[3]);
-        o[1] = (u16)((256 + c / 32) << 6 | (32 + c % 32)); o[3] = (u16)(U >> 8); o[5] = (u16)(t[24] & 3);
+        o[TILE_COLOURS] = (u16)c; o[TILE_PAGE] = (u16)(U >> 8); o[5] = (u16)(t[24] & 3);
     }
 }
 API void tb_trees(const float* p, int n) { s_wood.clear(); for (int i = 0; i < n; i++) s_wood.push_back({p[i * 3], p[i * 3 + 1], p[i * 3 + 2]}); }

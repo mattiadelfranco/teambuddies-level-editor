@@ -5,6 +5,7 @@
 #include "game/hd/models/hd_arms.cpp"
 #include "game/hd/buddies/hd_buddy.h"
 #include "game/hd/scene/scene_mesh_look.h"
+#include "tiles.h"
 #include <cstdarg>
 #include <functional>
 #include <map>
@@ -33,8 +34,6 @@ bool hd_on() { return true; }
 u32 gte_read_ctrl(u32) { return 0; }
 bool hd_ground_virtual() { return s_virtual; }
 std::string hd_file(const char*) { return {}; }
-HdPacket hd_src_packet(u32) { return {-1, 0, 0}; }
-bool hd_src_park_now() { return false; } // the story's map, which the editor does not open
 
 // ---------------------------------------------------------------- what comes out
 struct Vert { float p[3], n[3], u, v; u8 rgb[3], low; }; // 36 bytes; low: how light it is where it is turned away, of 255
@@ -207,10 +206,12 @@ static void team_of(int colour, float (&two)[2][3]) {
 // ---------------------------------------------------------------- trees and rocks in plain colours (the game's scene_scenery.cpp and scene_plants.cpp)
 using scene::HdLook, scene::LOOK_NONE, scene::LOOK_CROWN, scene::LOOK_TRUNK, scene::LOOK_ROCK, scene::LOOK_SNOW_ROCK;
 using scene::ON_CROWN_NOTHING, scene::ON_CROWN_APPLES, scene::ON_CROWN_LEMONS, scene::ON_CROWN_FLOWERS, scene::ON_CROWN_CAP;
-struct Thing { HdLook look = LOOK_NONE; int fruit = ON_CROWN_NOTHING; u32 wood = 0; };
-static Thing thing_of(const std::string& name) {
+struct Growing { // how a tree or a rock looks
+    HdLook look = LOOK_NONE; int fruit = ON_CROWN_NOTHING; u32 wood = 0;
+};
+static Growing thing_of(const std::string& name) {
     auto is = [&](const char* s) { return name.compare(0, strlen(s), s) == 0; };
-    Thing t;
+    Growing t;
     if (is("INF_TREE_") || is("FRN_TREELONG_") || is("FRN_TREE_ROUND")) {
         t.look = LOOK_CROWN;
         t.fruit = is("INF_TREE_APPLE") ? ON_CROWN_APPLES : is("INF_TREE_LEMON") ? ON_CROWN_LEMONS : is("INF_TREE_FLOWER") ? ON_CROWN_FLOWERS : is("FRN_") ? ON_CROWN_CAP : ON_CROWN_NOTHING;
@@ -329,7 +330,7 @@ static bool put_picture(Poly f, const Tim& tim, bool& open) {
     int box[4];
     box_of(f, box);
     const int n = f.n;
-    auto find = [&](int x0, int y0, int x1, int y1) { return tim.small >= 0 ? tb_small_picture(tim.small, page, clut, {x0, y0, x1, y1}) : hd_picture_of(page, clut, x0, y0, x1, y1, false); };
+    auto find = [&](int x0, int y0, int x1, int y1) { return tim.small >= 0 ? tb_small_picture(tim.small, page, clut, {x0, y0, x1, y1}) : hd_picture_of(page, clut, x0, y0, x1, y1); };
     int p = find(box[0], box[1], box[2], box[3]);
     auto widen = [&](int (&a)[4], const int (&b)[4], int lo, int hi, bool across) { // one row or column of it all across: two texels
         const int to = (lo & 31) == 31 ? -1 : 1;
@@ -353,15 +354,6 @@ static bool put_picture(Poly f, const Tim& tim, bool& open) {
         const u8 rgb[3] = {q.pts.empty() ? (u8)0 : q.pts[0].r, q.pts.empty() ? (u8)0 : q.pts[0].g, q.pts.empty() ? (u8)0 : q.pts[0].b};
         put_poly(PLAIN, -1, f, none, rgb, 0.62f);
         return true;
-    }
-    if (hd_picture_scenery(p)) for (int t = 0; t < n - 2; t++) { // corners in one line of the picture: one of them a texel aside
-        int k = n == 4 ? 3 * t : 0, a = 1, b = 2;
-        auto far = [&](int i, int j) { return std::abs(f.u[i] - f.u[j]) + std::abs(f.v[i] - f.v[j]); };
-        if (n == 3) for (int i = 1; i < 3; i++) if (far((i + 1) % 3, (i + 2) % 3) > far(a, b)) { k = i; a = (i + 1) % 3; b = (i + 2) % 3; }
-        const int du = f.u[b] - f.u[a], dv = f.v[b] - f.v[a];
-        if (du * (f.v[k] - f.v[a]) != dv * (f.u[k] - f.u[a])) continue;
-        int& c = std::abs(dv) >= std::abs(du) ? f.u[k] : f.v[k];
-        c = c ? c - 1 : 1;
     }
     float uv[4][2];
     for (int k = 0; k < n; k++) { uv[k][0] = f.u[k] / 63.f; uv[k][1] = f.v[k] / 63.f; }
@@ -426,7 +418,7 @@ API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the g
     s_parts.clear(); s_verts.clear(); s_batches.clear();
     Model m;
     if (!read_model(m)) return 0;
-    const Thing thing = thing_of(m.name);
+    const Growing thing = thing_of(m.name);
     const int buddy = tb_buddy_look(upper(m.name).c_str());
     int ours = 0, theirs = 0;
     float crown[4] = {1e9f, -1e9f, 0, 0};
@@ -526,13 +518,9 @@ API int tb_old_size(int i) { return s_tims[(size_t)i].w | s_tims[(size_t)i].h <<
 
 // The pads lie in the ground's pictures. tb_atlas: as painter.cpp has it, in place of a level's things (tb_start). tb_pad: the
 // number of the picture for a tile of it, lit along its two sides from there; -1: that tile is not a pad's.
-API void tb_atlas(const u8* idx, int w, int h, const u8* rgb, int cluts) {
-    s_vram_written++;
-    for (int y = 0; y < h && y < 512; y++) for (int x = 0; x < w && x < 2048; x++) s_vram[y * 1024 + x / 4] |= (u16)(idx[y * w + x] << (x & 3) * 4);
-    for (int c = 0; c < cluts; c++) for (int i = 0; i < 16; i++) { const u8* q = rgb + (c * 16 + i) * 3; s_vram[(256 + c / 32) * 1024 + 512 + (c % 32) * 16 + i] = (u16)(q[0] >> 3 | q[1] >> 3 << 5 | q[2] >> 3 << 10); }
-}
+API void tb_atlas(const u8* idx, int w, int h, const u8* rgb, int cluts) { tiles_take(idx, w, h, rgb, cluts); }
 API int tb_pad(int u, int v, int clut, float lx, float ly) { // u, v: the tile's first texel in the atlas
-    return hd_picture_of((u32)(u >> 8), (u32)((256 + clut / 32) << 6 | (32 + clut % 32)), u & 255, v, (u & 255) + 63, v + 63, true, lx, ly);
+    return hd_pad_picture_of(hd_tile({u / HD_TILE, (u32)(v / HD_TILE), (u32)clut}), lx, ly);
 }
 
 // A picture as an image: size x size, 4 bytes each, straight alpha (the leaves of some have nothing between them).

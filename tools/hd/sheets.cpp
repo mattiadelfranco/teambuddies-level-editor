@@ -9,7 +9,7 @@ int tb_small(const char* name, int& u, int& v) { // -1: not one of them
     return -1;
 }
 int tb_small_picture(int sheet, u32 page, u32 clut, const int (&box)[4]) {
-    Seen s;
+    GamePicture s;
     s.page = (u16)page; s.clut = (u16)clut;
     return scenery_picture(s, (Sheet)sheet, box[0], box[1], box[2], box[3]);
 }
