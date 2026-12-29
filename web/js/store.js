@@ -58,6 +58,7 @@ export const store = {
     layers: { ground: true, hm: false, pth: false, kinds: false, obj: true },
     sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16, 20, 100]),   // PLD lists shown on the map (ui.js)
     coords: false,      // the pointer's coordinates shown
+    grid: false, snap: true,      // the grid shown, and what is put or dragged landing on it (grid.js)
     spot: null,         // while the pointer is on a row of that panel: the only list shown
   },
   log: '', undoable: false,      // what the page last said, and whether it offers Undo beside it

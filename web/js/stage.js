@@ -5,6 +5,7 @@ import * as P from './placing.js';
 import * as V2 from './view2d.js';
 import * as V3 from './view3d.js';
 import { selectTeam, teamOf } from './card.js';
+import { snappedBy } from './grid.js';
 
 const $ = id => document.getElementById(id);
 export const is3d = () => store.view.mode === '3d';
@@ -50,7 +51,7 @@ export function select(it) {
 }
 export function moving(d, dx, dz) {
   if (!d.moved) { d.moved = true; store.beginGesture(); document.body.classList.add('dragging'); }
-  store.apply(() => It.moveSelectionBy(d.start, dx, dz));
+  store.apply(() => It.moveSelectionBy(d.start, ...snappedBy(d.it, dx, dz, d.start.some(s => It.onWholeTiles(s.it.k)))));
 }
 export function release(d) {
   document.body.classList.remove('dragging');

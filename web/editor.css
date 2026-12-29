@@ -404,6 +404,10 @@ body[data-view='2d'] :is(#orbit, #orbit-say) { display: none; }
 #orbit-say { font-size: 11.5px; color: var(--dim); }
 .nv-row { display: flex; gap: 5px; width: 100%; }
 #nav3d button { flex: 1; padding: 5px 0; display: grid; place-items: center; width: 100%; font-size: 12.5px; }
+#gridbar { position: absolute; left: 128px; bottom: 14px; z-index: 4; display: flex; align-items: center; gap: 16px; min-height: 36px; padding: 0 14px 0 10px; font-size: 13px;
+  background: #17181de6; border: 1px solid var(--line); border-radius: 99px; }
+#gridbar label { margin: 0; align-items: center; white-space: nowrap; }
+#gridbar .tick input { margin: 0; }
 #minimap { position: absolute; right: 14px; bottom: 14px; width: 150px; height: 150px; border: 1px solid var(--edge); border-radius: 12px; background: #000; cursor: crosshair; z-index: 4; }
 #st-pos { position: absolute; right: 176px; bottom: 14px; z-index: 4; padding: 3px 9px; font: 12px ui-monospace, monospace; color: var(--dim); background: #000a; border-radius: 6px; pointer-events: none; }
 
@@ -498,7 +502,7 @@ label.add.off { opacity: .6; cursor: default; }
   border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 12px 40px #000b; }
 .prob { padding: 9px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
 .prob.bad > span { color: var(--bad); }
-#toast { width: max-content; position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 12px; max-width: min(620px, calc(100% - 300px));
+#toast { width: max-content; position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 12px; max-width: min(620px, calc(100% - 300px));
   padding: 7px 8px 7px 16px; background: #2a2c34; border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 8px 28px #000a; }
 #toast.bad { border-color: var(--warn); }
 
@@ -625,7 +629,7 @@ dialog.pk::backdrop { background: rgba(0, 0, 0, .35); }
 .look small { font-size: 12.5px; line-height: 1.35; color: var(--dim); }
 .look i, #hd-mark i { font-style: normal; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--y); }
 #hd-mark { padding: 2px 9px; border: 1px solid var(--edge); border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-#hd-wait { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); z-index: 8; padding: 7px 16px; background: #2a2c34; border: 1px solid var(--edge); border-radius: 99px; box-shadow: 0 8px 28px #000a; }
+#hd-wait { position: absolute; left: 50%; bottom: 116px; transform: translateX(-50%); z-index: 8; padding: 7px 16px; background: #2a2c34; border: 1px solid var(--edge); border-radius: 99px; box-shadow: 0 8px 28px #000a; }
 #look-ask { width: min(520px, calc(100vw - 40px)); padding: 22px 24px; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 16px; box-shadow: 0 18px 60px #000c; }
 #look-ask::backdrop { background: #0009; }
 #look-ask h2 { margin: 0 0 4px; }
