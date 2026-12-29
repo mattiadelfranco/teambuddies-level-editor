@@ -151,7 +151,7 @@ def route_bytes(ring):
     """PLD s16 with one route (docs/FORMATS.md, "Waypoint record")"""
     p = np.round((np.array(ring) - SZ.M) * 512)
     ahead = np.roll(p, -1, 0) - p
-    far = np.hypot(*ahead.T)
+    far = np.sqrt((ahead * ahead).sum(1))         # whole numbers and a root: the same everywhere, which np.hypot is not
     side = np.stack([ahead[:, 1], -ahead[:, 0]], 1) / far[:, None]
     if (side * p).sum() < 0:
         side = -side

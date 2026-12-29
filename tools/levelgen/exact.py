@@ -19,3 +19,7 @@ def atan2(y, x):
 
 def hypot(x, y):
     return round(math.hypot(x, y), DIGITS)
+
+
+def power(a, b):
+    return round(math.pow(a, b), DIGITS)

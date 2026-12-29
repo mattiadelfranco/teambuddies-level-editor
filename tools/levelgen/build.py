@@ -8,7 +8,7 @@ import numpy as np
 
 from . import extras, objectives, shapes
 from .canvas import ALL, FREE, KEPT, PIECE, TAKEN, Canvas, grow, moved, turned, yaw  # noqa: F401
-from .exact import atan2, cos, hypot, sin
+from .exact import atan2, cos, hypot, power, sin
 from .kit import DEEP
 from .pieces import grounds, label
 from . import size as SZ
@@ -315,7 +315,7 @@ class Builder:
         if not solid:
             return
         names = Counter(self.look_of(p) for p in solid)
-        w = np.array([(p.area ** .5) * (3 if p.piece.props else 1) / names[self.look_of(p)] for p in solid])
+        w = np.array([power(p.area, .5) * (3 if p.piece.props else 1) / names[self.look_of(p)] for p in solid])
         order = self.rng.choice(len(solid), min(len(solid), 36), replace=False, p=w / w.sum())
         order = sorted(order[:12], key=lambda i: -solid[i].area) + list(order[12:])     # the large ones find room first
         used, kinds = sum(p.area for p, *_ in c.placed), Counter()
@@ -358,7 +358,7 @@ class Builder:
         if not flat:
             return
         sites = [(q + p.size[1] / 2, r + p.size[0] / 2) for p, r, q, _ in c.placed if not p.flat] or c.pads
-        w = np.array([p.area ** .7 for p in flat])
+        w = np.array([power(p.area, .7) for p in flat])
         picks = self.rng.choice(len(flat), min(4, len(flat)), replace=False, p=w / w.sum())   # few kinds in one level
         used = 0
         for _ in range(round(60 * SZ.K)):
