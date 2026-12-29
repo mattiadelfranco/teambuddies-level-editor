@@ -39,6 +39,8 @@ const w2raw = w => Math.round((w / 8 - map.n / 2) * 2 * 256) & 0xffff;
 
 const toCentre = () => CORNER[store.ed.padSize] / 64;   // from a pad's record to its middle
 export const padHalf = () => store.ed.padSize / 4;       // half its square of crates, in tiles
+export const onWholeTiles = k => k === 's0' || k === 'cz';      // pads and crate zones move from tile to tile (moveItem)
+export const padMiddle = () => store.ed.padSize % 2 * 4;        // how far a pad's middle is from the line between two tiles
 
 export function items() {
   const st = store.ed, l = store.lvl, cat = store.cat, out = [];

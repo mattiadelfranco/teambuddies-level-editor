@@ -26,6 +26,7 @@ import { map } from './size.js';
 import * as HDG from './hdground.js';
 import * as HDM from './hdmodels.js';
 import * as OWN from './ownmodels.js';
+import { Lines } from './gridlines.js';
 
 const E3 = {
   cv: null, gl: null, pr: null, loc: null,
@@ -124,6 +125,7 @@ export function init3d(canvas) {
   E3.gizmo = { box: mesh(boxGeo()), cone: mesh(coneGeo(10)), cyl: mesh(cylGeo(10)) };
   HDG.setup(gl);
   E3.things = new HDM.Painter(gl);
+  E3.grid = new Lines(gl);
   HDG.HD.onChange = () => { E3.cover = true; };
   gl.useProgram(pr);
   input();
@@ -339,6 +341,7 @@ function buildTerrain() {
   const ibo = gl.createBuffer();
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I.subarray(0, k), gl.STATIC_DRAW);
   E3.terr = { vbo, ibo, n: k };
+  E3.grid.forget();
   E3.hd = hd;
   if (hd) HDG.planes();
 }
@@ -539,6 +542,11 @@ function render() {
     gl.useProgram(E3.pr);
     for (const a of [L.aP, L.aN, L.aU]) gl.enableVertexAttribArray(a);
   }
+  if (store.view.grid) {
+    E3.grid.draw(m, w, h, E3.tanF);
+    gl.useProgram(E3.pr);
+    for (const a of [L.aP, L.aN, L.aU]) gl.enableVertexAttribArray(a);
+  }
   const list = items3(), on = it => isSelected(it) || P.isLit(it);
   // real models for instances
   if (store.view.layers.obj || P.choosing('in')) {
@@ -718,7 +726,7 @@ function drawPaint() {
 
 // what is being placed, under the pointer: see-through until it is put down
 function drawGhost() {
-  if (P.armed && E3.ghostAt) drawPieces(P.armed.ghost || [], ...E3.ghostAt, heightAt);
+  if (P.armed && E3.ghostAt) drawPieces(P.armed.ghost || [], ...P.spot(...E3.ghostAt.map(v => v * 8)).map(v => v / 8), heightAt);
 }
 function drawPieces(list, ax, az, groundAt) {
   for (const g of list) {

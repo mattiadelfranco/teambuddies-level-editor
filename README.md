@@ -34,6 +34,8 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
     per-model parameters)
   - turrets and static objects (the full 188-entry STATICS catalog by name:
     every turret type, power-up trees/buildings, world bases…)
+- **A grid** over the ground (G), in 3D and from above, counted from the middle of the map: things land on it, so every team
+  can get the same distances
 - **Your own textures** on the ground: any picture becomes a tile of the map, plain ground or lava, ice, mud...,
   with edges that blend in or straight ones. The PC port shows it at its full size, to everybody who plays the map
 - **Team-owned turrets** via a tiny optional engine patch: place an auto turret,

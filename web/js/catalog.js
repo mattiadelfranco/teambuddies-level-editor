@@ -13,6 +13,7 @@ import { crateIcon, PRESETS } from './zonecard.js';
 import { isFlagPole, isTeamHouse, modelName, unitName } from './names.js';
 import { look } from './hdmodels.js';
 import { standIn } from './ownmodels.js';
+import { snapped } from './grid.js';
 import * as SC from './scene.js';
 import { map } from './size.js';
 
@@ -65,7 +66,7 @@ export function armTeam() {
   if (!T.room()) { store.say(T.FULL()); return; }
   const n = store.ed.s0.length, col = T.COLORS[n % T.COLORS.length], team = T.colourOf(n), house = houseOf(), flag = store.lvl.models.find(isFlagPole);
   P.arm({
-    label: `Team ${n + 1}`, how: 'Click the map where it starts. Its house, flag and crates come with it.', once: true,
+    label: `Team ${n + 1}`, how: 'Click the map where it starts. Its house, flag and crates come with it.', once: true, middle: It.padMiddle(),
     img: house ? TH.levelModelThumb(store.entry, house, team) : null,
     ghost: [{ dx: 0, dz: 0, square: It.padHalf(), col }, ...(house ? [{ dx: 3.5, dz: -0.5, model: house, team }] : []), ...(flag ? [{ dx: 1.5, dz: 1.5, model: flag, team }] : [])],
     put: addTeam,
@@ -73,11 +74,11 @@ export function armTeam() {
 }
 export function addTeam(wx, wz) {
   if (!T.room()) return T.FULL();
-  store.apply(() => { It.addTeamAt(wx, wz); });
+  store.apply(() => { It.addTeamAt(...snapped(wx, wz, It.padMiddle())); });
   store.say(`Team ${store.ed.s0.length} is on the map.`, 'undo');
 }
 export function armZone() {
-  P.arm({ label: 'Crate zone', how: 'Click the map where crates should fall.', img: ZONE_PIC, ghost: [{ dx: 0, dz: 0, square: 4, col: '#ff9f1a' }], put: addZone });
+  P.arm({ label: 'Crate zone', how: 'Click the map where crates should fall.', middle: 0, img: ZONE_PIC, ghost: [{ dx: 0, dz: 0, square: 4, col: '#ff9f1a' }], put: addZone });
 }
 export function addZone(wx, wz) {
   let ok;
@@ -92,7 +93,7 @@ export function armTunnel() {
 export function armCopy(i) {
   const own = T.ownParts(i), pad = own[0], n = store.ed.s0.length;
   const house = own.find(o => o.k === 'in' && isTeamHouse(o.raw));
-  P.arm({ label: `Copy of Team ${i + 1}`, how: 'Click the map where its pad goes.', once: true, img: house ? TH.levelModelThumb(store.entry, house.raw, T.colourOf(n)) : null,
+  P.arm({ label: `Copy of Team ${i + 1}`, how: 'Click the map where its pad goes.', once: true, middle: It.padMiddle(), img: house ? TH.levelModelThumb(store.entry, house.raw, T.colourOf(n)) : null,
     ghost: own.map(o => ({ dx: (o.x - pad.x) / 8, dz: (o.z - pad.z) / 8, ...(o.k === 'in' ? { model: o.raw, rot: o.rot, team: T.colourOf(n) }
       : { square: o.k === 'cz' ? 4 : It.padHalf(), col: o.k === 'cz' ? '#ff9f1a' : T.COLORS[n % T.COLORS.length] }) })),
     put: (wx, wz) => { let err; store.apply(() => { err = T.copyTeam(i, wx, wz); }); return err; } });

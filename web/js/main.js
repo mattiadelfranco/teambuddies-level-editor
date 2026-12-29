@@ -17,6 +17,7 @@ import { brush, strokeActive } from './terrain.js';
 import { mapName } from './statics.js';
 import * as HDG from './hdground.js';
 import * as LOOK from './look.js';
+import { toggle as toggleGrid } from './grid.js';
 import * as WORKSHOP from './workshop.js';
 
 const $ = id => document.getElementById(id);
@@ -63,6 +64,7 @@ function keys() {
       P.stop();
       if (k === 'c') { go('crates'); tell(CAT.addZone(...store.mouse)); } else { go('teams'); tell(CAT.addTeam(...store.mouse)); }
     } else if (k === 'r') turn();
+    else if (k === 'g') toggleGrid();
     else if (k === 'v') setTool('select');
     else if (k === 'h') groundTool('shape');
     else if (k === 'p') groundTool('paint');
