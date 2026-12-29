@@ -35,7 +35,7 @@ async function load() {
   try { s = await api.tbmap(of); } catch (e) { /* no package: the original look */ }
   if (of !== store.entry || mine !== turn) return;
   isNew = !!s.new;
-  isEmpty = isNew && !!s.empty && new URLSearchParams(location.search).get('go') !== 'ai';      // Create with AI has its own Map size
+  isEmpty = isNew && !!s.empty && !new URLSearchParams(location.search).has('go');      // Random map and Create with AI have their own Map size
   show(s.graphics === 'hd' || onlyHd() ? 'hd' : 'sd');
   if (asked) ask();
 }
