@@ -62,7 +62,8 @@ one or two of them, and place all of them with a reason.
 
 PLAN = """The plan, JSON:
 name; about (your idea, a sentence); world; goal deathmatch | domination | capture | bombball; teams 2 to 12 in deathmatch and domination, 2 to 4 in capture and bombball (2 or 4 unless the player asks for another \
-number; more than 4 need bases along the sides too, 14 tiles or more apart on foot, and crates for each; more than 8 a map larger than 64); symmetry 2 | \
+number; more than 4 need bases along the sides too, 14 tiles or more apart on foot, and crates for each; more than 8 a map larger than 64: its size is the player's to choose, "Map size" in the level editor's Create with AI, so \
+ask for it and wait); symmetry 2 | \
 4 | 1; bases [[x, z]] (those you write times symmetry = teams; at least 8 from the sides); crates [[x, z]] (crate zones; \
 the one in the middle of the map is the contested one with blue crates; none in bombball); points [[x, z]] (domination's flags).
 rim {"depth": 1-12, "steps": 0 | 1, "gaps": [[x, z, radius]]} closes the border with hills; leave it out for none.
@@ -110,19 +111,26 @@ should 12 tiles pass without a wall, a pond, a step, a building, a group of tree
 for empty stretches, and look closer at the middle and between the bases.
 - Crate zones: the contested one, one or two by each base, and one in every district between two teams: about {z0} to \
 {z1} in all. A team should never have to walk 30 tiles to find crates.
-- Bases can be {far0} to {far1} tiles apart, a long walk. Give every team a vehicle by its base and a launch pad or two that \
-throw towards the middle or over an obstacle, and put power-ups and turrets along the ways, so the walk is a choice of \
+- With 2 or 4 teams, bases can be {far0} to {far1} tiles apart, a long walk. Give every team a vehicle by its base and a launch pad or \
+two that throw towards the middle or over an obstacle, and put power-ups and turrets along the ways, so the walk is a choice of \
 routes with something on each. Up to {most} turrets and vehicles in all, or crates could build no vehicle, and still at most 4 kinds.
+- With more teams, spread the bases evenly along all four sides: 12 of them are about {near} tiles apart. A crate zone between every two \
+neighbours serves both. There are not turrets and vehicles enough for one each: put them where two or more teams can get to them alike.
 - furniture, flowers and props mean the same share as on the game's maps (the numbers are per 64 x 64 tiles): keep them \
 as high as you would there, .15 to .25, .04 to .06 and 30 to 50, on top of what you place yourself."""
 SIZES = {64: "as the game's", 96: "large", 120: "huge"}     # what the player can ask for (the PC port's bigger maps)
+
+
+def placed(n):
+    """how many turrets and vehicles the designer may put on a map n tiles a side"""
+    from levelgen import extras
+    return min(round(extras.MOST * n * n / 4096), extras.ROOM - extras.FREE)
 
 
 def guide(n=64):
     """what the designer is told, for a map n tiles a side"""
     if n == 64:
         return GUIDE
-    from levelgen import extras
     k = n * n / 4096
     g = GUIDE.replace("The game's own habits, measured on its 45 maps\n- 64 x 64 tiles. Places are [x, z]: x to the east, z to the "
                       "south, the middle is [32, 32].",
@@ -132,7 +140,8 @@ def guide(n=64):
                   "Bases are level, near corners or sides (in the game 20 to 46 tiles apart on foot; here see below);")
     assert g != GUIDE
     return g + BIG.format(n=n, k=k, d=round(k * 2.3), r0=round(8 * k), r1=round(16 * k), z0=round(3.5 * k), z1=round(5 * k),
-                          most=min(round(extras.MOST * k), extras.ROOM - extras.FREE), far0=round(n * .5), far1=round(n * .75))
+                          most=placed(n), far0=round(n * .5), far1=round(n * .75),
+                          near=round((n - 28) / 3))
 
 
 PLACE = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3}
@@ -289,7 +298,7 @@ def keep(canvas, kit, plan, notes, bad, now, author="", ident=""):
     if not bad:
         save.package(canvas, kit, os.path.join(path, "map.tbmap"), name, author or "unknown",
                      ident or f"ai.{slug(name)}", plan.get("about", ""), plan["goal"])
-    im = save.preview(canvas, kit, 32 * 64 // plan.get("size", 64) // 4 * 4).convert("RGB")
+    im = save.preview(canvas, kit, save.dots(plan.get("size", 64))).convert("RGB")
     im.save(os.path.join(path, "large.jpg"), quality=88)
     im.resize((512, 512)).save(os.path.join(path, "small.jpg"), quality=88)
     _json(os.path.join(path, "info.json"), {"plan": plan, "bad": bad, "notes": notes, "at": time.time(), "name": name,
@@ -403,7 +412,7 @@ def start_level(desk, world="", goal=""):
         raise Problem(str(x)) from None
     b = desk_builder
     side = size_wanted()
-    s = [guide(side), PLAN.replace("and 12 in all", f"and {round(12 * side * side / 4096)} in all"), "", f"World: {world}" + (" (chosen for you; another is fine)" if chosen else "") + f", goal: {goal}."]
+    s = [guide(side), PLAN.replace("and 12 in all", f"and {placed(side)} in all"), "", f"World: {world}" + (" (chosen for you; another is fine)" if chosen else "") + f", goal: {goal}."]
     for kind in plans.KINDS:
         edges = b.bands(kind, b.main[0])
         s.append(f"- {kind}: " + ("; ".join(f"edge {i}, {e.rise} {'up' if side == 'high' else 'down'}" if e.rise else f"edge {i}, level"

@@ -30,7 +30,9 @@ them; a random map follows them to the letter. What the PC port must be able to 
 "Map size" is kept beside the ticks (`"size"`: 64, 96 or 120 tiles a side). It is the player's choice, not the AI's: the
 commands write it into every plan, tell the AI how big the map is and how to fill it (more places of the same measures,
 never larger ones: districts of about 30 tiles, a crate zone in each, vehicles and launch pads for the long ways), and
-list the empty stretches of a drawing. A map that is changed keeps its size; a random map is always 64. A map bigger
+list the empty stretches of a drawing. A map that is changed keeps its size; a random map is always 64.
+Up to 12 teams (Death Match and Domination; 4 in Capture and Bomb Ball) are asked for in words: for more than 8 the AI is told
+to have the player pick a larger size first. A map bigger
 than 64 x 64 plays only in a PC port that knows bigger maps (PROTO 34).
 
 "Graphics" (`"graphics"`: `"sd"` or `"hd"`) is the player's choice too: it goes into the map's manifest

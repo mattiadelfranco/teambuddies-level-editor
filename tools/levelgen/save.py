@@ -196,7 +196,14 @@ def package(canvas, kit, path, name, author, ident, description="", goal="deathm
     return man
 
 
-TEAMS = ((40, 80, 255), (230, 30, 30), (20, 160, 20), (240, 220, 0), (150, 90, 230), (255, 130, 190), (140, 85, 45), (60, 210, 225))
+TEAMS = ((40, 80, 255), (230, 30, 30), (20, 160, 20), (240, 220, 0), (150, 90, 230), (255, 130, 190), (140, 85, 45), (60, 210, 225),
+         (240, 130, 30), (230, 40, 170), (120, 25, 60), (20, 90, 60))
+
+
+def dots(side):
+    """how many dots a tile has in the picture of a map that is kept: a whole part of the 64 that the game draws one with,
+    and as many as keep the picture within 2048 dots a side"""
+    return next(n for n in (32, 16, 8) if n * side <= 2048)
 
 
 def preview(canvas, kit, scale=16):

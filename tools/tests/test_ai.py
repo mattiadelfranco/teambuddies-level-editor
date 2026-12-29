@@ -23,7 +23,7 @@ except ImportError:
 import tb_ai  # noqa: E402
 import tb_aichat  # noqa: E402
 import tb_aiconnect  # noqa: E402
-from levelgen import extras, make, plans  # noqa: E402
+from levelgen import extras, make, objectives, plans, save, size  # noqa: E402
 
 KEY = "sk-ant-test-" + "x" * 20 + "9876"
 
@@ -32,6 +32,14 @@ class RoomTest(unittest.TestCase):
     def test_a_big_map_leaves_room_for_the_crates_vehicles(self):
         self.assertIn("Up to 14 turrets and vehicles in all", tb_ai.guide(120))
         self.assertIn("Up to 14 turrets and vehicles in all", tb_ai.guide(72))
+
+    def test_the_picture_of_every_size_is_made_of_whole_dots(self):
+        for side in size.SIZES:
+            self.assertEqual(64 % save.dots(side), 0, side)
+            self.assertLessEqual(save.dots(side) * side, 2048)
+
+    def test_twelve_teams_have_a_colour_each(self):
+        self.assertEqual(len(set(save.TEAMS)), max(objectives.MOST_TEAMS.values()))
 
 
 class Api(BaseHTTPRequestHandler):
