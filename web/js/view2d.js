@@ -19,6 +19,7 @@ import { PA, setRect } from './playarea.js';
 import { openFor } from './ctxmenu.js';
 import { lines } from './mappanel.js';
 import { spots } from './spots.js';
+import { paint as paintGrid } from './gridlines.js';
 import { map as MAP } from './size.js';
 import * as HDM from './hdmodels.js';
 import { standIn } from './ownmodels.js';
@@ -85,6 +86,7 @@ export function draw() {
   if (v.layers.hm) drawHeightmap();
   if (v.layers.pth) drawPth();
   if (v.layers.kinds) paintKinds(ctx, MAP.w);
+  if (v.grid) paintGrid(ctx, px);
   drawSections();
   drawMarkers();
   if (PA.rect) {   // the play area: what is cut away darkened
@@ -158,7 +160,7 @@ export function draw() {
 
 // what is being placed, under the pointer
 function drawGhost() {
-  if (P.armed && cursor) drawPieces(P.armed.ghost || [], ...cursor);
+  if (P.armed && cursor) drawPieces(P.armed.ghost || [], ...P.spot(...cursor));
 }
 function drawPieces(list, ax, az) {
   for (const g of list) {
@@ -453,7 +455,7 @@ export function init2d(canvas) {
     const w = evtWorld(e), [wx, wz] = w, here = e.target === cv;
     cursor = here ? w : null;
     if (here) { store.mouse = w; STAGE.showCoords(wx, wz); }
-    ghostPicture(here ? local(e) : null);
+    ghostPicture(here && P.armed ? screen(matrix())(...P.spot(...w)) : null);
     if (drag && drag.x0 !== undefined && !drag.moved) {
       if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) { if (P.armed) draw(); return; }      // a click that shook a little moves nothing
       drag.moved = true;
@@ -512,9 +514,9 @@ export function wheel(e) {
   return Math.max(-120, Math.min(120, d)) * (e.ctrlKey ? 5 : 1);
 }
 
-// from above, a thing being placed is its picture beside the pointer
+// from above, a thing being placed is its picture where it would stand
 function ghostPicture(at) {
   const g = document.getElementById('ghost');
-  g.hidden = !(at && P.armed && g.getAttribute('src'));
+  g.hidden = !(at && g.getAttribute('src'));
   if (!g.hidden) g.style.transform = `translate(${at[0] - 32}px,${at[1] - 40}px)`;
 }

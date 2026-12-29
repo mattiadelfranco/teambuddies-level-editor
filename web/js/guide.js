@@ -119,11 +119,12 @@ function help() {
     ['Turn and tilt it', 'Drag the disc at the bottom left, or the map with the right mouse button' + (mac ? '. On a trackpad: two fingers sideways' : '')],
     ['Move over it', 'Drag the ground, or click the small map. The arrow at the edge of the panel hides it, for more room'],
     ['Zoom', mac ? 'Mouse wheel, or two fingers up and down' : 'Mouse wheel'],
-    ['See all of it', 'Whole map, under the disc']])}
+    ['See all of it', 'Whole map, under the disc'],
+    ['Line things up', 'Turn on Grid, at the bottom. The yellow lines cross in the middle of the map: count from them to give every team the same distances']])}
     <h3>With the mouse</h3>${r([['Several things at once', 'Hold Shift and drag around them, or click them one by one'], ['Copy, delete', 'Right-click a thing'], ['Stop placing', 'Esc, right-click, or the Stop button'], ['The ground, in its section', 'Right-click it to paste there, turn the copy, paint with its tile, see what it does, or change tool']])}
     <h3>With the keyboard</h3>${r([
     [k(mac ? '⌘' : 'Ctrl') + ' ' + k('Z'), 'Undo' ], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('S'), 'Save'], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('D'), 'Duplicate'], [k('Delete'), 'Delete what is selected'],
-    [k('Q') + ' ' + k('E'), 'Turn the map'], [k('+') + ' ' + k('−'), 'Zoom'], [k('Arrows'), 'Move over the map'], [k('Space') + ' and drag', 'Move over the map while you paint or shape it'],
+    [k('Q') + ' ' + k('E'), 'Turn the map'], [k('+') + ' ' + k('−'), 'Zoom'], [k('G'), 'Show or hide the grid'], [k('Arrows'), 'Move over the map'], [k('Space') + ' and drag', 'Move over the map while you paint or shape it'],
     [k('T') + ' ' + k('C'), 'A team, a crate zone where the pointer is'], [k('H') + ' ' + k('P') + ' ' + k('V'), 'Shape the ground, paint it, put the tool down'], [k('R'), 'Turn the copy to paste, or the tile to paint with']])}
     ${room().more ? `<h3>How much a battle holds</h3><p class="hint">Whoever starts a battle chooses “Battle limits” in the launcher. A map can count on Extended, but on Original it is played with less.</p>
     <table class="limits"><tr><th></th><td><b>Original</b></td><td><b>Extended</b></td></tr>${TABLE.map(([what, less, more]) => `<tr><th>${what}</th><td>${less}</td><td>${more}</td></tr>`).join('')}</table>
