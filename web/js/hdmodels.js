@@ -46,9 +46,10 @@ export async function pads(atlas, tiles) {
   try { const w = await (painter = painter || start()), d = !broken && await ask(w, { pads: tiles, atlas, plain: HD.plain }); return d ? d.pads : []; } catch (e) { stop(); return []; }
 }
 
-// a model of one of the disc's files: a level's by its name, a global entry's (no name) its largest. null: not known there
-export function model(entry, name = '') {
-  const key = entry + '/' + name.toUpperCase() + (HD.plain ? '/plain' : '');
+// a model of one of the disc's files: a level's by its name, a global entry's (no name) its largest. null: not known there. team: the
+// game's number of the colour of the team whose it is; none: it has its own picture's
+export function model(entry, name = '', team) {
+  const key = entry + '/' + name.toUpperCase() + (HD.plain ? '/plain' : '') + (team === undefined ? '' : '/team' + team);
   if (!models.has(key)) {
     const plain = HD.plain;
     const p = (async () => {
@@ -59,7 +60,7 @@ export function model(entry, name = '') {
       if (!all.length) return null;
       const [, data] = all.reduce((a, b) => (b[1].length > a[1].length ? b : a));
       if (broken) return null;
-      const d = await ask(w, { from: entry, plain, tims: files.tims.map(([n, t]) => [n, b64u8(t)]), model: b64u8(data) });
+      const d = await ask(w, { from: entry, plain, tims: files.tims.map(([n, t]) => [n, b64u8(t)]), model: b64u8(data), team });
       return d && { verts: d.verts, parts: d.parts, how: d.how, key, lo: bound(d, Math.min, Infinity), hi: bound(d, Math.max, -Infinity) };
     })().catch(() => { stop(); return null; });
     const entry_ = { mesh: undefined, p };

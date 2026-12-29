@@ -41,7 +41,7 @@ const POINT_COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', 
 export async function catalogPicture(k, i) {
   const ed = store.ed, cat = store.cat;
   if (k === 'hm') return TH.ownThumb(ed.scene.placed[i].model);
-  if (k === 'in') return modelPicture(ed.inst[i][0]);
+  if (k === 'in') return modelPicture(ed.inst[i][0], T.coloursOfThings().get(i));
   if (k === 's6') { const d = (cat.s6Models || {})[ed.s6.records[i][0]]; return d ? TH.globalThumb(String(d)) : null; }
   if (k === 'tr') { const d = ST.recordModel(ed.extra[i]); return d ? TH.globalThumb(String(d)) : null; }
   return k === 'cz' ? ZONE_PIC : k === 'tp' ? TUNNEL_PIC : dotPic(k === 'wp' ? It.routeColor(It.wpAt(i)[0]) : POINT_COL[k] || '#fff');
@@ -53,8 +53,8 @@ const imported = m => {
 };
 
 // one of the level's models as it is seen there: as one of the level's own HD models, when it has that look
-const modelPicture = m => {
-  const raw = store.lvl.models[m] || '', as = standIn(raw), original = () => TH.levelModelThumb(imported(m), raw);
+const modelPicture = (m, team) => {
+  const raw = store.lvl.models[m] || '', as = standIn(raw), original = () => TH.levelModelThumb(imported(m), raw, team);
   return as ? TH.ownThumb(as.model).then(u => u || original()) : original();
 };
 
@@ -63,11 +63,11 @@ const houseOf = () => store.lvl.models.find((n, m) => isTeamHouse(n) && store.ed
 
 export function armTeam() {
   if (!T.room()) { store.say(T.FULL()); return; }
-  const n = store.ed.s0.length, col = T.COLORS[n % T.COLORS.length], house = houseOf(), flag = store.lvl.models.find(isFlagPole);
+  const n = store.ed.s0.length, col = T.COLORS[n % T.COLORS.length], team = T.colourOf(n), house = houseOf(), flag = store.lvl.models.find(isFlagPole);
   P.arm({
     label: `Team ${n + 1}`, how: 'Click the map where it starts. Its house, flag and crates come with it.', once: true,
-    img: house ? TH.levelModelThumb(store.entry, house) : null,
-    ghost: [{ dx: 0, dz: 0, square: It.padHalf(), col }, ...(house ? [{ dx: 3.5, dz: -0.5, model: house }] : []), ...(flag ? [{ dx: 1.5, dz: 1.5, model: flag }] : [])],
+    img: house ? TH.levelModelThumb(store.entry, house, team) : null,
+    ghost: [{ dx: 0, dz: 0, square: It.padHalf(), col }, ...(house ? [{ dx: 3.5, dz: -0.5, model: house, team }] : []), ...(flag ? [{ dx: 1.5, dz: 1.5, model: flag, team }] : [])],
     put: addTeam,
   });
 }
@@ -92,8 +92,8 @@ export function armTunnel() {
 export function armCopy(i) {
   const own = T.ownParts(i), pad = own[0], n = store.ed.s0.length;
   const house = own.find(o => o.k === 'in' && isTeamHouse(o.raw));
-  P.arm({ label: `Copy of Team ${i + 1}`, how: 'Click the map where its pad goes.', once: true, img: house ? TH.levelModelThumb(store.entry, house.raw) : null,
-    ghost: own.map(o => ({ dx: (o.x - pad.x) / 8, dz: (o.z - pad.z) / 8, ...(o.k === 'in' ? { model: o.raw, rot: o.rot }
+  P.arm({ label: `Copy of Team ${i + 1}`, how: 'Click the map where its pad goes.', once: true, img: house ? TH.levelModelThumb(store.entry, house.raw, T.colourOf(n)) : null,
+    ghost: own.map(o => ({ dx: (o.x - pad.x) / 8, dz: (o.z - pad.z) / 8, ...(o.k === 'in' ? { model: o.raw, rot: o.rot, team: T.colourOf(n) }
       : { square: o.k === 'cz' ? 4 : It.padHalf(), col: o.k === 'cz' ? '#ff9f1a' : T.COLORS[n % T.COLORS.length] }) })),
     put: (wx, wz) => { let err; store.apply(() => { err = T.copyTeam(i, wx, wz); }); return err; } });
 }

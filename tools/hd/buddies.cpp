@@ -14,9 +14,7 @@ int tb_buddy_look(const char* name) { // -1: not a buddy
 namespace { // where hd_buddy.cpp's own names are, before those of game_records.h
 int give_part(u32 hash, int look, int team, const Give& give) { // three corners at a time; 0: the game's own stays, 1: drawn, 2: the drawing has it elsewhere
     const u8 (&own)[2][3] = hd_buddy_team(team);
-    s_unit = HdBuddy();
-    s_unit.unit = 1;
-    const HdBuddy::Part part = hd_buddy_part(hash).part;
+    const HdBuddy::Part part = hd_buddy_part_of(hash);
     if (part == HdBuddy::NONE) return 0;
     if (part == HdBuddy::HIDDEN) return 2;
     auto send = [&](V3 p, V3 n, V3 out, Rgb c, float low, bool ink) { give({p.x, p.y, p.z}, {n.x, n.y, n.z}, {out.x, out.y, out.z}, {(u8)c.r, (u8)c.g, (u8)c.b}, low, ink); };

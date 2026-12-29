@@ -12,7 +12,7 @@ A map made for HD looks in the editor as it does in the game, because the game's
 They hold nothing from the game's disc: the pictures and the shapes are made in the browser from the player's own. The same files
 run on Windows, macOS and Linux.
 
-- Built from team-buddies-online, branch `claude/team-colours-179850622429822`, commit `7ed4ee70`, `hd_arms.dat` with them. The game's files are taken unchanged. From the same
+- Built from team-buddies-online, branch `claude/team-colours-179850622429822`, commit `f378926c`, `hd_arms.dat` with them. The game's files are taken unchanged. From the same
   commit are `tools/hd_arms.py`, which reads and writes such drawings, and the tools that read a 3D model from a file
   (`tools/hd_arm_obj.py`, `hd_textured_obj.py`, `hd_model_files.py`, `hd_scene_model.py`).
 - To build them again: `sh tools/hd/build.sh <the game's repository>`, then change the commit above. It takes the game's folders as they are from `4fbe9ab` on.

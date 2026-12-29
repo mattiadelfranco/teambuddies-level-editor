@@ -418,7 +418,7 @@ API int tb_tim(const char* name, const u8* d, int n) { // a .TIM as it is: into 
     s_tims.push_back(t); s_names.push_back(upper(name));
     return i;
 }
-API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the game's number of a colour, for a base. How much of it is redrawn: 0 nothing, 1 some, 2 all
+API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the game's number of the colour of the team whose it is, -1: nobody's, its own picture's. How much of it is redrawn: 0 nothing, 1 some, 2 all
     if (n < 40 || n > 0xF0000) return 0;
     std::memset(s_memory + 0x100000, 0, 0x100000);
     std::memcpy(s_memory + 0x100000, d, (size_t)n);
@@ -434,11 +434,11 @@ API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the g
     for (size_t i = 0; i < m.parts.size(); i++) {
         const Part& p = m.parts[i];
         const u32 hash = hash_of(MODEL + (u32)p.mesh);
-        if (buddy >= 0 && put_buddy(hash, buddy, team, p)) { ours++; continue; }
+        if (buddy >= 0 && put_buddy(hash, buddy, std::max(team, 0), p)) { ours++; continue; }
         const int arm = arm_of(hash, m.name);
         if (arm >= 0) {
             float two[2][3];
-            if (s_arms[(size_t)arm].world || p.tex < 0) team_of(team, two); else tb_team((u32)s_tims[(size_t)p.tex].clut, hash, s_arms[(size_t)arm].loose, two);
+            if (team >= 0 || s_arms[(size_t)arm].world || p.tex < 0) team_of(std::max(team, 0), two); else tb_team((u32)s_tims[(size_t)p.tex].clut, hash, s_arms[(size_t)arm].loose, two);
             put_arm(s_arms[(size_t)arm], p, two);
             ours++;
             continue;

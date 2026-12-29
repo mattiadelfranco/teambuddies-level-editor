@@ -153,13 +153,10 @@ def packed(name, place, flags, parts, **how):
                     pts.append(raw)
     assert len(pts) < 65536 and len(nodes) < 32768, name
     head = struct.pack("<IH4s4H", int(place["hash"], 16), place["at"], bytes.fromhex(place["tag"]), flags, len(looks), len(pts), len(nodes))
-    if flags & LAST:  # its underside, looking down; the plane between the seat and the hood
-        n, z = [-r[1] for r in place["R"]], [r[2] for r in place["R"]]
-        head += struct.pack("<8f", *n, dot(n, place["o"]) - 1.55 * UNIT, *z, dot(z, place["o"]) + 0.6 * UNIT)
     return "%-22s %s  %4d faces -> %4d, %4d corners, %4d nodes" % (name, place["hash"], len(faces), polys, len(pts), len(nodes)), head + b"".join(struct.pack("<5B", *x) for x in looks) + b"".join(pts) + body
 
 
-HALO, BELT, LAST, STUCK = 1, 2, 4, 8
+HALO, BELT = 1, 2
 BELTS = ["toy/%d/back" % i for i in (39, 113, 124, 125, 137, 138)]  # they go around the body
 
 
@@ -183,7 +180,7 @@ def main(*args):
                 print("no drawing:", key)
                 continue
             parts = [m["parts"][i] for i in w["parts"]] if "parts" in w else m["parts"]
-            jobs.append((key, w, parts, (HALO if w.get("halo", m["outline2"]) else 0) | (BELT if key in BELTS else LAST if key.startswith("turret/") and key.endswith("/body") else STUCK if key.startswith("turret/") and key.endswith("/barrel") else 0)))
+            jobs.append((key, w, parts, (HALO if w.get("halo", m["outline2"]) else 0) | (BELT if key in BELTS else 0)))
     done, unique = set(), []
     for j in jobs:
         k = (j[1]["hash"], j[1]["tag"])

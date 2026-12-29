@@ -14,7 +14,7 @@ import * as P from './placing.js';
 import * as LABELS from './labels.js';
 import * as CARD from './card.js';
 import * as STAGE from './stage.js';
-import { COLORS } from './teams.js';
+import { COLORS, coloursOfThings } from './teams.js';
 import { PA, setRect } from './playarea.js';
 import { openFor } from './ctxmenu.js';
 import { lines } from './mappanel.js';
@@ -237,8 +237,8 @@ function drawSections() {   // routes, outlines and the lists the editor only sh
 
 // an object as its picture, upright however the map is turned; false while there is none (a dot stands for it then)
 const pics = new Map();
-function picture(it, on) {
-  const as = it.own || standIn(it.raw), key = store.entry + (as ? '/own/' + as.model : it.raw + HDM.look());
+function picture(it, on, team) {      // team: the game's number of its team's colour, if it is a team's
+  const as = it.own || standIn(it.raw), key = store.entry + (as ? '/own/' + as.model : it.raw + HDM.look() + (team ?? ''));
   if (!pics.has(key)) {
     pics.set(key, null);
     catalogPicture(it.k, it.i).then(u => {
@@ -326,10 +326,11 @@ function drawMarkers() {
       }
     }
   }
+  const teams = HDM.on() ? coloursOfThings() : new Map();
   for (const it of list) {
     if (isScenery(it.k) && !store.view.layers.obj && !P.choosing('in')) continue;
     const isSel = on(it);
-    if (isScenery(it.k) && picture(it, isSel)) continue;
+    if (isScenery(it.k) && picture(it, isSel, it.k === 'in' ? teams.get(it.i) : undefined)) continue;
     ctx.strokeStyle = isSel ? '#fff' : '#000';
     ctx.lineWidth = (isSel ? 2.5 : 1) * px;
     ctx.fillStyle = it.k === 'in' ? modelColor(it.raw) : it.col;

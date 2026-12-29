@@ -19,7 +19,7 @@ void tb_team(u32 clut, u32 hash, bool loose, float (&two)[2][3]) {
     const u16* p = palette_at((u16)clut);
     Rgb cloth, band;
     float how_far = 0;
-    team_of(team_in(p, &how_far), cloth, band);
+    team_of(team_in(p, how_far), cloth, band);
     if (loose && how_far > 20) { cloth = most_vivid_in(p); band = by(cloth, 0.64f); } // 20: draw_arm's A_TEAMS
     if (hash == 0x6F32AFB5u) cloth = band = colour_in(p, 9);
     const Rgb* all[2] = {&cloth, &band};

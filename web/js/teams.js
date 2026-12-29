@@ -18,6 +18,7 @@ const OF_PADS = [0, 7, 2, 8, 1, 4, 5, 6, 10, 11, 12, 13];
 export const COLORS = OF_PADS.map(n => COLOURS[n].cloth);
 const DARK = 80;         // a colour less bright than this, of 255, has its number in white
 const brightness = c => [[1, .3], [3, .59], [5, .11]].reduce((sum, [at, part]) => sum + part * parseInt(c.slice(at, at + 2), 16), 0);
+export const colourOf = i => OF_PADS[i % OF_PADS.length];      // the game's number of a team's colour
 export const chipStyle = i => `background:${COLORS[i % COLORS.length]}${brightness(COLORS[i % COLORS.length]) < DARK ? ';color:#fff' : ''}`;      // of the square with a team's number
 export const SIDE_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
 const FAR = 24 * 8;      // the farthest a base has its nearest crate zone in the game's own maps: 23 tiles
@@ -96,6 +97,13 @@ export function parts() {
   return all.filter(o => o.k === 's0').map(pad => ({
     pad, house: take(pad, isHouse), flag: take(pad, isFlag), zone: nearest(pad, all.filter(o => o.k === 'cz')),
   }));
+}
+// the game's number of the colour that a battle gives to each house and flag pole, by its place in the level's list; one that no
+// team takes is not there
+export function coloursOfThings() {
+  const of = new Map();
+  parts().forEach(({ house, flag }, team) => { for (const thing of [house, flag]) if (thing) of.set(thing.i, colourOf(team)); });
+  return of;
 }
 export const cratesNear = p => !!p.zone && near(p.pad, p.zone) <= FAR;
 // Bomb Ball alone needs no crates: none of the game's maps for it has a zone

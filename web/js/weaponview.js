@@ -8,7 +8,7 @@ import { COLOURS } from './teamcolours.js';
 
 const SMOOTH = 3, HULL = 6, INK = 5, OLD = 0, PICTURE = 1, SIZE = 36;      // models.cpp: Kind, Vert
 const BLACK = [14, 13, 13];
-const TILE = 512;
+const TILE = 512, ROW = 64;                                               // hd_arms.cpp: read()
 // the teams a weapon is shown with: the game's number of the colour, and its two shades
 const shade = c => [1, 3, 5].map(at => parseInt(c.slice(at, at + 2), 16));
 export const TEAMS = [0, 7, 2, 8].map(n => ({ n, name: COLOURS[n].name[0].toUpperCase() + COLOURS[n].name.slice(1), two: [shade(COLOURS[n].cloth), shade(COLOURS[n].band)] }));
@@ -20,7 +20,7 @@ const rgb = h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
 function drawing(v, at) {
   const f = k => v.getFloat32(at + k * 4, true), a = { hash: v.getUint32(at, true).toString(16).padStart(8, '0').toUpperCase(), tagged: v.getUint16(at + 4, true) > 0, looks: [], faces: [] };
   const flags = v.getUint16(at + 10, true), looks = v.getUint16(at + 12, true), corners = v.getUint16(at + 14, true), nodes = v.getUint16(at + 16, true);
-  at += 18 + (flags & 4 ? 32 : 0);
+  at += 18;
   for (let i = 0; i < looks; i++, at += 5) { const ink = v.getUint8(at + 4); a.looks.push({ rgb: [0, 1, 2].map(k => v.getUint8(at + k)), low: v.getUint8(at + 3), ink: ink & 1, team: ink >> 1 & 3 }); }
   const first = at;
   // x, y, z of a corner's place, its normal and its way for the line around, y up
@@ -35,6 +35,7 @@ function drawing(v, at) {
       at += 2 + 2 * c;
     }
   }
+  if (flags & ROW) at += 10 + 24 * v.getUint16(at + 2, true) * v.getUint16(at + 4, true);    // a track's or a wheel's steps: only the game turns them
   a.end = at;
   return a;
 }
@@ -282,7 +283,7 @@ async function weaponThings(look, team, hot) {
     if (pictured) { const a = await painted(pictured); out.push({ mesh: builtMesh(a.faces, team.two, -1, { cv: a.image.cv, low: a.low }), place: p.place, bone: p.name, weapon: true }); continue; }
     const theirs = look.models && look.models[p.hash], a = theirs ? mine(theirs) : all.get(p.hash);
     const key = a ? null : `${look.shot ?? look.folder}/${look.row}/${p.name}`;
-    if (key && !meshes.has(key)) meshes.set(key, drawModel(`weapon/${look.folder}/${look.row}`, w.tims, p.model, 0));      // no HD drawing: the game's own model
+    if (key && !meshes.has(key)) meshes.set(key, drawModel(`weapon/${look.folder}/${look.row}`, w.tims, p.model));      // no HD drawing: the game's own model
     const mesh = a ? meshOf(a, look.colors || {}, team.two, hot) : await meshes.get(key);
     if (mesh) out.push({ mesh, place: p.place, bone: p.name, weapon: true });
   }
