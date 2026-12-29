@@ -23,6 +23,8 @@ import os
 import struct
 from collections import Counter
 
+import tb_pictures
+
 REC = 28                      # bytes of a tile's record
 QUAD = (0, 1, 64, 65)         # the 2x2 tiles of a pad's picture, from its first one
 NINE = tuple(z * 64 + x for z in range(3) for x in range(3))   # and those of a pad of 3 x 3 crates
@@ -539,7 +541,7 @@ def _free_cells(tim, pnd, art=None, pads=()):
     n1 = max(struct.unpack_from("<h", pnd, frames)[0], 0)
     tiles = [_cell_of(pnd[off + i * REC:off + i * REC + 3], cols) for i in range(squares)]
     runs = [bytes(pnd[frames + 2 + i * 12:frames + 14 + i * 12]) for i in range(n1)]
-    used = {*tiles, *(_cell_of(r, cols) for r in runs)}
+    used = {*tiles, *(_cell_of(r, cols) for r in runs), *(c for c in range(cols * rows) if tb_pictures.is_own(tim, c))}
     free = sorted((c for c in range(cols * rows) if c not in used),
                   key=lambda c: any(any(tim[o:o + 32]) for o in _cell(tim, c)))
     if not art or not art.tim:

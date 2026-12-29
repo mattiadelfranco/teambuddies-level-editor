@@ -5,6 +5,7 @@ import { store } from './store.js';
 import { brush } from './terrain.js';
 import * as TL from './tiles.js';
 import * as IM from './atlasimport.js';
+import * as OP from './ownpictures.js';
 import * as AI from './aiwalk.js';
 import * as PAREA from './playarea.js';
 import * as FX from './effects.js';
@@ -107,7 +108,8 @@ export function render() {
   $('br-strow').hidden = $('br-snaprow').hidden = now === 'set';
   $('br-valrow').hidden = now !== 'set';
   $('gb-tiles').hidden = $('gb-more').hidden = !tile;
-  $('gb-stamp').hidden = pick;
+  $('gb-stamp').hidden = $('op-box').hidden = pick;
+  if (tile) OP.render();
   FX.render();
   FX.renderActs(stamp && !pick, now === 'fill');
   $('tl-sizerow').hidden = pick || !(m === 'paint' || m === 'shade' || m === 'clone');

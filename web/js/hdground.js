@@ -11,6 +11,7 @@ import * as TL from './tiles.js';
 import { map } from './size.js';
 import { pads } from './hdmodels.js';
 import { ownTiles } from './padoverlay.js';
+import * as OP from './ownpictures.js';
 
 const BIG = 2048, SHELF = 2048, CELL = 128, SLOTS = 256, THUMB = 8; // what is painted at a time; the library: 16 x 16 pictures of 128
 const BASE = 1, TILE = 2, PLAIN = 3, PAD = 4, BARE = 5; // what a square shows: its part of the painting, the library's picture, the original one, a pad on the ground there, nothing of its own
@@ -267,12 +268,22 @@ const finish = () => ended().catch(failed);
 async function ended() {
   const mark = round, all = [...HD.slots].filter(([, s]) => !s.m).map(([k, s]) => [k, s.rec[0] | s.rec[1] << 8, s.rec[2], s.rec[7]]).map(([k, u, v, c]) => [k, u & ~63, v & ~63, c]);
   const got = [...await pads(base.atlas, all), ...await ownPads()];
+  const mine = await OP.images(CELL);
   if (mark !== round) return;
   base.pads = new Map();
   for (const [k, way, px] of got) (base.pads.get(k) || base.pads.set(k, []).get(k))[way] = new ImageData(new Uint8ClampedArray(px.buffer), 128, 128);
+  for (const p of mine) { // the maker's own textures: their image, whatever the painter made of them
+    const s = HD.slots.get(tileOf(p.rec, 0)) || add(p.rec);
+    if (!s) continue;
+    s.own = p;
+    offscreen(() => {
+      gl.bindTexture(gl.TEXTURE_2D, one); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p.im);
+      into(shelf, (s.n & 15) * CELL, (s.n >> 4) * CELL, CELL); put(one, WHOLE);
+    });
+  }
   const n = SHELF / 2;
   offscreen(() => { into(half, 0, 0, n); put(shelf, WHOLE); base.shelf = read(n, new Uint8Array(n * n * 4)); });
-  for (const s of HD.slots.values()) s.good = good(s) || !!s.m && ALIKE.has(sum(TL.renderRec(s.rec.slice().fill(128, 8, 24), 0, false).data));
+  for (const s of HD.slots.values()) s.good = !!s.own || good(s) || !!s.m && ALIKE.has(sum(TL.renderRec(s.rec.slice().fill(128, 8, 24), 0, false).data));
   for (const [u, v, clut, i] of base.frames) { // moving water: its other pictures look like the one the level shows
     const s = HD.slots.get(v << 16 | u << 8 | clut), like = HD.slots.get(tileOf(base.tiles, i * 28));
     if (s && !s.good && like && like.good) { s.n = like.n; s.good = true; }
@@ -303,9 +314,16 @@ async function ownPads() {
 const padAt = (t, o, own) => base.pads.get(own ? ownOf(t, o) : tileOf(t, o));
 const padOf = (t, o, own) => { const p = padAt(t, o, own), turn = p && turnOf(t, o); return p && p[turn[0] * 4 + turn[1]]; }; // its picture as it lies
 function beside(i, n, fn, far = 1) { for (let z = Math.max(0, (i / n | 0) - far); z <= Math.min(n - 1, (i / n | 0) + far); z++) for (let x = Math.max(0, i % n - far); x <= Math.min(n - 1, i % n + far); x++) if (z * n + x !== i) fn(z * n + x); }
-function groundBy(i) { // for a pad on a map that doesn't say what is under it: the commonest ground around
+const ownPicture = (t, o) => { const s = slot(t, o); return s && s.own; };
+// the squares beside i, [columns, rows] away, that show something else than a texture of the maker's; none for one with straight edges
+function seams(i, t, o) {
+  const own = ownPicture(t, o), all = [], tl = store.ed.tiles;
+  if (own && OP.isSoft(own.id)) beside(i, map.n, j => { if (!ownPicture(tl, j * 28)) all.push([j % map.n - i % map.n, (j / map.n | 0) - (i / map.n | 0)]); });
+  return all;
+}
+function groundBy(i) { // for a pad on a map that doesn't say what is under it, or a texture that blends in: the commonest ground around
   const n = new Map(), tl = store.ed.tiles;
-  beside(i, map.n, j => { if (!padAt(tl, j * 28)) { const k = tileOf(tl, j * 28), e = n.get(k); if (e) e[0]++; else n.set(k, [1, j * 28]); } }, 2);
+  beside(i, map.n, j => { if (!padAt(tl, j * 28) && !ownPicture(tl, j * 28)) { const k = tileOf(tl, j * 28), e = n.get(k); if (e) e[0]++; else n.set(k, [1, j * 28]); } }, 2);
   const all = [...n.values()];
   return all.length ? all.reduce((a, b) => (b[0] > a[0] ? b : a))[1] : i * 28;
 }
@@ -402,22 +420,25 @@ export function sync() {
       HD.has[i] = HD.use[i] = 0;
       continue;
     }
+    const others = use === TILE ? seams(i, t, o) : [];
+    if (others.length) under = groundBy(i);
     HD.has[i] = 1;
     let id = use === BASE && shade[i] ? 1000 + shade[i] : use;
     if (use !== BASE) {
       id = use + (own ? 8 : 0) + shade[i] * 16;
       for (let k = 0; k < 24; k++) id = Math.imul(id ^ t[o + k], 16777619) >>> 0;
       for (let k = 0; k < 8; k++) id = Math.imul(id ^ (under < 0 ? 0 : tl[under + k]), 16777619) >>> 0;
+      for (const [a, b] of others) id = Math.imul(id ^ 9 + a + b * 3, 16777619) >>> 0;
       id = id > BARE ? id : id + 16;
     }
     if (now[i] === id || use === BASE && !shade[i] && !now[i]) { now[i] = id; HD.use[i] = use; continue; }
     now[i] = id; HD.use[i] = use;
-    jobs.push([i, use, t, o, own, under]);
+    jobs.push([i, use, t, o, own, under, others]);
   }
   if (jobs.length) offscreen(() => {
     const touched = new Set(), back = [];
-    for (const [i, use, rec, off, own, under] of jobs) {
-      const [t, o] = use === PAD ? [tl, under] : [rec, off], s = (use === TILE || use === PAD && under >= 0) && slot(t, o) || null, X = i % N, Z = i / N | 0, k = (Z >> 3) * B + (X >> 3), b = blocks[k] || (blocks[k] = { tex: picture(side, true) }), n = side / 8;
+    for (const [i, use, rec, off, own, under, others] of jobs) {
+      const [t, o] = use === PAD || others.length ? [tl, under] : [rec, off], s = (use === TILE || use === PAD && under >= 0) && slot(t, o) || null, X = i % N, Z = i / N | 0, k = (Z >> 3) * B + (X >> 3), b = blocks[k] || (blocks[k] = { tex: picture(side, true) }), n = side / 8;
       touched.add(b);
       const painted = use === BASE || use === PAD && under < 0;
       if (base.mine && !kept.has(i) && (use !== BASE || shade[i])) { // its own part of the painting, for an undo
@@ -441,6 +462,7 @@ export function sync() {
       }
       if (shade[i]) lay(x, b, X, Z, n, shadowOf(shade[i]));
       if (use === PAD) lay(x, b, X, Z, n, padOf(rec, off, own));
+      if (others.length) lay(x, b, X, Z, n, OP.edged(ownPicture(rec, off).im, turnOf(rec, off), X, Z, others));
     }
     for (const b of touched) { gl.bindTexture(gl.TEXTURE_2D, b.tex); gl.generateMipmap(gl.TEXTURE_2D); }
     for (const [b, X, Z] of back) x.putImageData(squareOf(b, X, Z, px), X * px, Z * px);

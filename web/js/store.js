@@ -136,6 +136,10 @@ export const store = {
     if (this._undo.length > 50) this._undo.shift();
     this._redo.length = 0;
   },
+  // steps that can't be gone back to any more, or forward
+  forget(which) {
+    for (const steps of [this._undo, this._redo]) steps.splice(0, steps.length, ...steps.filter(s => !which(s)));
+  },
   beginGesture() {
     if (this._gesture) return;
     this.pushUndo();

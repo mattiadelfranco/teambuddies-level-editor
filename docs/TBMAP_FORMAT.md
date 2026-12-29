@@ -80,6 +80,7 @@ A UTF-8 JSON object (nesting at most 32 deep).
 | `author` | string | no | At most 64 characters. |
 | `description` | string | no | At most 512 characters. |
 | `base` | integer | yes | The game's BATTLE SELECT map (0 to 45) the level stands in for (below). |
+| `ground_pictures` | object | no | Which pictures of `textures/` are grounds that the level's maker painted with, by hash ([below](#grounds-of-the-makers-own)). |
 | `modes` | list of strings | no | The battle types offered: `deathmatch`, `bombball`, `domination`, `capture`. Only those the base map has count. Missing or empty: all of the base map's. An unknown name makes the package invalid. |
 
 Control characters in the texts become spaces; longer texts are cut.
@@ -167,6 +168,23 @@ Optional pictures drawn by the hardware renderer in place of the game's texels w
   that cannot be read counts as none (one line in the log).
 
 Pictures change only what is drawn, never the game's memory.
+
+### Grounds of the maker's own
+
+A picture that the maker painted the ground with is a tile of the level like the others, in 64 x 64 dots and sixteen colours in
+`TIM` (in columns added at its right, up to 40 of 64 dots), and `textures/<hash>.png` is the whole picture, drawn in its place. The
+manifest's `ground_pictures` says more about it, by the same hash:
+
+```json
+"ground_pictures": { "43a7ecbf4f0df6ce": { "name": "Bricks", "ground": "plain", "edges": "soft" } }
+```
+
+- `edges`: `soft`, the picture ends in a wavy line a little inside its squares, and the ground beside goes on up to there; `straight`,
+  or missing, it fills its squares. Only how the ground looks.
+- `name` and `ground` (`plain`, `lava`, `poison`, `water`, `ice`, `snow`, `mud`) are the level editor's: the game does not read them.
+  What the ground does is in `PTH`, as everywhere.
+
+What the game does not know there is left out, and never makes a package invalid.
 
 ## hd/
 

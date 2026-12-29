@@ -424,6 +424,21 @@ input.short { width: 62px; }
 #fx-say { margin: 0 0 6px; }
 #tl-target { margin-bottom: 9px; }
 #pl-atlas { display: block; }
+.op-all { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.op-all button { padding: 0; aspect-ratio: 1; overflow: hidden; border-radius: 8px; }
+.op-all button[aria-pressed=true] { outline: 2px solid var(--y); outline-offset: 1px; }
+.op-all img { display: block; width: 100%; height: 100%; transform: scaleY(-1); }      /* it lies upside down, as the game's tiles */
+label.add { position: relative; box-sizing: border-box; border-radius: 8px; text-align: center; cursor: pointer; }
+label.add input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+label.add:focus-within { outline: 2px solid var(--y); }
+label.add.off { opacity: .6; cursor: default; }
+#op-set { border: 0; margin: 0 0 4px; padding: 0; min-width: 0; }
+#op-set .field { margin: 6px 0 0; }
+#op-set .field > label { width: 72px; }
+#op-set .field > input { flex: 1; min-width: 0; }
+#op-set .chips { margin: 0; }
+#op-set .hint { margin: 3px 0 0; }
+.op-do { display: flex; justify-content: space-between; margin-top: 10px; font-size: 13px; }
 #groundbar.busy #gb-card { opacity: .15; pointer-events: none; }
 #viewport:has(#groundbar:not([hidden])) #guide { display: none; }
 @media (max-height: 895px) {      /* closer together */

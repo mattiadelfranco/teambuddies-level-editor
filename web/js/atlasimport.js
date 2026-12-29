@@ -9,7 +9,9 @@ import { store } from './store.js';
 import { api, b64u8 } from './api.js';
 import * as TL from './tiles.js';
 import * as SF from './surface.js';
+import * as OP from './ownpictures.js';
 import { mapName } from './statics.js';
+import { map as MAP } from './size.js';
 
 const $ = id => document.getElementById(id);
 
@@ -96,12 +98,14 @@ function liveCellCounts() {
   const cols = TL.cellsX(), tl = store.ed.tiles;
   const dv = new DataView(tl.buffer, tl.byteOffset);
   const m = new Map();
-  for (let i = 0; i < 4096; i++) {
+  for (let i = 0; i < MAP.n * MAP.n; i++) {
     const cell = ((tl[i * 28 + 2] >> 6) * cols) + (dv.getUint16(i * 28, true) >> 6);
     m.set(cell, (m.get(cell) || 0) + 1);
   }
   return m;
 }
+
+const isOwn = cell => OP.list().some(p => p.cell === cell);      // a texture of the map's maker: it keeps its place
 
 async function startPick() {
   if (IM.pick) return cancelPick();
@@ -126,21 +130,22 @@ export function drawOverlay(x, across) {
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'bold 11px sans-serif';
   for (let cell = 0; cell < cols * rows; cell++) {
     const px = (cell % across) * 32, py = (cell / across | 0) * 32;
-    const n = counts.get(cell) || 0, anim = IM.pick.anim.has(cell);
-    if (!n && !anim) {
+    const n = counts.get(cell) || 0, anim = IM.pick.anim.has(cell), own = isOwn(cell);
+    if (!n && !anim && !own) {
       x.strokeStyle = '#2ed573'; x.lineWidth = 2;
       x.strokeRect(px + 1, py + 1, 30, 30);
     } else {
       x.fillStyle = 'rgba(0,0,0,.55)';
       x.fillRect(px, py, 32, 32);
       x.fillStyle = anim ? '#ff6b6b' : '#dfe6e9';
-      x.fillText(anim ? '⚡' : String(n), px + 16, py + 16);
+      x.fillText(anim ? '⚡' : own ? '★' : String(n), px + 16, py + 16);
     }
   }
 }
 
 export async function pickDst(cell) {
   if (!IM.pick || IM.cell < 0) return;
+  if (isOwn(cell)) return store.say('That place has one of your textures. Choose another, or remove the texture first.');
   const n = liveCellCounts().get(cell) || 0;
   const anim = IM.pick.anim.has(cell);
   const msg = anim ? 'This tile is part of something that moves, like water. Replacing it spoils that. This can’t be undone. Replace it?'

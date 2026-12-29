@@ -70,7 +70,7 @@ export function learn(tiles, pth, cols) {
   return new Map([...votes].map(([cell, v]) => [cell, v.map(most)]));
 }
 let known = new Map(), from = null;
-const taken = new Map();      // the pictures taken from other maps: 'entry cell' -> the same
+let taken = new Map();        // the pictures taken from other maps, and the maker's own: 'entry cell' -> the same
 export function pictureKinds(cell, cols) {
   const own = taken.get(store.entry + ' ' + cell);
   if (own) return own;
@@ -81,6 +81,16 @@ export function pictureKinds(cell, cols) {
   return known.get(cell) || null;
 }
 export const take = (cell, corners) => { if (corners) taken.set(store.entry + ' ' + cell, corners); };
+export const leave = cell => taken.delete(store.entry + ' ' + cell);
+// the atlas is `now` cells wide, and was `were`: a cell's number goes by it
+export function renumber(were, now) {
+  if (were === now) return;
+  taken = new Map([...taken].map(([key, corners]) => {
+    const [entry, cell] = key.split(' ');
+    return [entry === store.entry ? `${entry} ${(cell / were | 0) * now + cell % were}` : key, corners];
+  }));
+  from = null;
+}
 // tile i gets the ground its picture goes with; one never seen before leaves it as it is
 export function likePicture(i, cols) {
   const p = look(store.ed.tiles, i * 28, cols), k = pictureKinds(p.cell, cols);

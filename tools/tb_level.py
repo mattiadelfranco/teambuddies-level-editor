@@ -25,6 +25,7 @@ import struct
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tb_padart  # noqa: E402
+import tb_pictures  # noqa: E402
 import tb_pld  # noqa: E402
 from tb_paths import DATA, PORT_MAPS, MODS, CACHE, level_entry  # noqa: E402
 import tb_toys  # noqa: E402
@@ -307,7 +308,7 @@ def atlas(entry):
         cluts.append(row)
     raw = d[h["pdata"]: h["pdata"] + h["iw"] * 2 * h["ih"]]  # 2 px/byte, low nibble first
     return {"w": h["w"], "h": h["ih"], "idx": _b64(raw), "cluts": cluts,
-            "imports": _load_imports(entry)}
+            "imports": {**_load_imports(entry), **{cell: row for cell, row in tb_pictures.places(d).values()}}}
 
 
 def _pnd_tiles_off(d):

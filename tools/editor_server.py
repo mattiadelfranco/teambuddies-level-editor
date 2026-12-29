@@ -30,6 +30,7 @@ import tb_pld
 import tb_tbmap
 import tb_toys
 import tb_hold
+import tb_pictures
 import tb_scene
 import tb_weapons
 import tb_shapes
@@ -1620,6 +1621,25 @@ def check_edit(body, entry):
     return ""
 
 
+def ground_picture(body):
+    """what the page asks of the map's own ground pictures (tb_pictures.py): (the answer, its HTTP status)"""
+    entry, ask = body["entry"], body.get("do")
+    folder = tb_tbmap.edit_folder(entry)
+    try:
+        made = None
+        if ask == "add":
+            made = tb_pictures.add(folder, BIND, entry, base64.b64decode(body.get("png") or ""), body.get("line"), body.get("insteadOf"))
+        elif ask == "change":
+            tb_pictures.change(folder, body.get("id"), body.get("line") or {})
+        elif ask == "remove":
+            tb_pictures.remove(folder, body.get("id"))
+        else:
+            raise ValueError("not something to do with a texture")
+    except (TypeError, ValueError) as e:
+        return {"ok": False, "err": str(e)}, 400
+    return {"ok": True, "id": made, "pictures": tb_pictures.of_level(folder)}, 200
+
+
 def export_to_game(entry, body=None):
     """the level as a .tbmap (tb_tbmap.py) into TB_PORT_MAPS, where it replaces the package with the same id"""
     body = body or {}
@@ -1853,6 +1873,7 @@ class H(BaseHTTPRequestHandler):
                     lvl["s2"] = tb_tbmap.own_hidden(entry, lvl["s2"])
                     lvl["weapons"] = tb_weapons.level_set(edit) if is_mod else {}
                     lvl["scene"] = tb_scene.level_scene(edit)
+                    lvl["pictures"] = tb_pictures.of_level(edit)
                 return self._json(lvl)
             except Exception as e:
                 return self._json({"err": str(e)}, 500)
@@ -1862,6 +1883,12 @@ class H(BaseHTTPRequestHandler):
                 return self._bytes(tb_scene.model(tb_level.level_folder(level_entry(entry))[0], name), "application/octet-stream")
             except (OSError, ValueError):
                 return self._json({"err": "unknown model"}, 404)
+        if self.path.startswith("/api/ground_picture/"):   # one of its maker's own ground pictures: /api/ground_picture/<entry>/<hash>
+            try:
+                entry, name = self.path.split("/")[3:]
+                return self._bytes(tb_pictures.image(tb_level.level_folder(level_entry(entry))[0], name), "image/png")
+            except (OSError, ValueError):
+                return self._json({"err": "unknown picture"}, 404)
         if self.path.startswith("/api/base/"):   # the game's level this one is made from: the HD pictures are painted from it
             entry = self.path.split("/")[-1].split("?")[0]
             if not (entry.isdigit() and os.path.isdir(os.path.join(BIND, entry))):
@@ -1953,14 +1980,14 @@ class H(BaseHTTPRequestHandler):
                 except (OSError, ValueError, KeyError, TypeError) as e:
                     return self._json({"ok": False, "err": str(e)}, 400)
             try:   # the level a request changes: one of the game's, its edit in the data folder
-                if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics", "/api/scene_model"):
+                if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics", "/api/scene_model", "/api/ground_picture"):
                     entry = body["entry"] = level_entry(body.get("entry", ""))
                 elif self.path == "/api/import_cell":   # it writes to dst: that is the level checked, not "entry"
                     entry = body["dst"] = level_entry(body.get("dst", ""))
                     body["src"] = level_entry(body.get("src", ""))
             except ValueError as e:
                 return self._json({"ok": False, "err": str(e)}, 400)
-            if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics", "/api/scene_model", "/api/import_cell", "/api/build"):
+            if self.path in ("/api/save", "/api/export_tbmap", "/api/graphics", "/api/scene_model", "/api/ground_picture", "/api/import_cell", "/api/build"):
                 why = check_edit(body, entry) if self.path != "/api/build" else ""
                 if why:
                     return self._json({"ok": False, "err": why}, 409)
@@ -2040,6 +2067,8 @@ class H(BaseHTTPRequestHandler):
                 except (TypeError, ValueError) as e:
                     return self._json({"ok": False, "err": str(e)}, 400)
                 self._json({"ok": True, **made})
+            elif self.path == "/api/ground_picture":   # the maker's own ground pictures: in the edit at once, as the tiles from other maps
+                self._json(*ground_picture(body))
             elif self.path == "/api/graphics":   # what the map is made for (look.js), and an empty map's size: in its package at once
                 if body.get("size"):
                     tb_tbmap.resize_empty(body["entry"], body["size"])
