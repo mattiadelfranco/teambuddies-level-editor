@@ -39,6 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tb_padart  # noqa: E402
 import tb_pld  # noqa: E402
+import tb_pictures  # noqa: E402
 import tb_scene  # noqa: E402
 import tb_weapons  # noqa: E402
 import tb_toys  # noqa: E402
@@ -374,6 +375,8 @@ def export(entry, out_path=None, name="", author="", version="", mod_id="", mode
     if pups is not None:   # format 2: the timed power-ups' timers, one per point of the level's PLD block 12
         manifest["powerups"] = pups
         manifest["format"] = 2
+    if tb_pictures.of_manifest(folder, saved):   # its maker's own ground pictures: what the page and the game know of each
+        manifest[tb_pictures.KEY] = tb_pictures.of_manifest(folder, saved)
     if isinstance(saved.get("made_from"), int):   # the game's level it was made from (a story level: not its base)
         manifest["made_from"] = saved["made_from"]
     if not folder.startswith(BIND):   # as many players as the level has pads
