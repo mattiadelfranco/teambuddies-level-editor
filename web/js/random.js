@@ -18,7 +18,7 @@ const DEGREES = [
 const FEW = { capture: 'Capture', bombball: 'Bomb Ball' };
 const CODE = /^\s*[0-9a-z]{4}[- ]?[0-9a-z]{4}[- ]?[0-9a-z]{4}\s*$/i;
 
-let limits = null, state = null, timer = 0, shown = false, putting = false;
+let limits = null, state = null, timer = 0, shown = false, putting = false, problem = '';      // problem: why the last thing asked was refused
 let mine = { crazy: 1, goal: '', world: '', size: 0, teams: 0, special: Object.fromEntries(NAMES.map(k => [k, UNASKED.includes(k)])) };
 
 const keep = () => { try { localStorage[KEPT] = JSON.stringify(mine); } catch (e) {} };
@@ -60,8 +60,8 @@ function renderState() {
   $('rnd-bar').max = state.of;
   $('rnd-bar').value = putting ? state.of : state.done;
   $('rnd-doing').textContent = putting ? 'Putting it in the editor…' : state.done ? `Trying layout ${state.done - 2} of ${state.of - 3}, to keep the best one…` : 'Getting the world’s ground and things ready…';
-  $('rnd-err').textContent = state.err;
-  $('rnd-err').hidden = !state.err || busy;
+  $('rnd-err').textContent = problem || state.err;
+  $('rnd-err').hidden = busy || !(problem || state.err);
   $('rnd-undo').hidden = busy || !state.before;
   $('rnd-now').hidden = !open;
   if (open) {
@@ -93,12 +93,10 @@ async function put() {
   putting = false;
 }
 async function act(what, body = {}) {
-  try { await api.random(what, body); } catch (e) {
-    $('rnd-err').textContent = e.message;
-    $('rnd-err').hidden = false;
-    return false;
-  }
-  return true;
+  problem = '';
+  try { await api.random(what, body); } catch (e) { problem = e.message; }
+  await ask();
+  return !problem;
 }
 
 export function show(on) {
@@ -119,11 +117,11 @@ export function wire() {
   for (const k of ['goal', 'world']) $('rnd-' + k).onchange = e => pick(k, e.target.value);
   for (const k of ['size', 'teams']) $('rnd-' + k).onchange = e => pick(k, +e.target.value);
   $('rnd-seed').oninput = render;
-  $('rnd-form').onsubmit = async e => {
+  $('rnd-form').onsubmit = e => {
     e.preventDefault();
-    if (await act('make', { ...mine, special: NAMES.filter(k => mine.special[k]), seed: $('rnd-seed').value })) ask();
+    act('make', { ...mine, special: NAMES.filter(k => mine.special[k]), seed: $('rnd-seed').value });
   };
-  $('rnd-stop').onclick = async () => { await act('stop'); ask(); };
+  $('rnd-stop').onclick = () => act('stop');
   $('rnd-undo').onclick = async () => { await INFO.save(); if (await act('undo')) location.reload(); };
   $('rnd-copy').onclick = async () => {
     try { await navigator.clipboard.writeText($('rnd-code').textContent); } catch (e) {

@@ -62,6 +62,8 @@ export function go(name) {
   if (name === 'rules' && store.ed) MISSION.render();      // the areas may have changed the script
   store.apply(sections, 'layers');
   try { localStorage.tbSection = name; } catch (e) {}
+  const at = new URL(location), asked = at.searchParams.get('go');
+  if (asked && asked !== name) { at.searchParams.delete('go'); history.replaceState(null, '', at); }      // the page loads again where the player is
 }
 export function groundTool(t) { if (now !== 'ground') go('ground'); GROUND.take(t); }
 
