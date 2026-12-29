@@ -70,7 +70,7 @@ class PlansTest(unittest.TestCase):
         self.assertEqual((p["goal"], p["seed"]), ("deathmatch", 0))
 
     def test_refuses(self):
-        for change, word in (({"world": "moon"}, "world"), ({"bases": [[12, 99]]}, "bases"), ({"teams": 2}, "teams"),
+        for change, word in (({"world": "moon"}, "world"), ({"bases": [[12, 99]]}, "bases"), ({"teams": 2}, "teams"), ({"teams": 13}, "2 to 12"), ({"teams": 6, "goal": "capture"}, "2 to 4"),
                              ({"crates": []}, "crates"), ({"goal": "domination"}, "points"), ({"hills": 3}, "hills"),
                              ({"regions": [{"kind": "volcano"}]}, "kind"),
                              ({"regions": [{"kind": "hill", "shape": "ring", "at": [3, 3], "size": [9, 9]}]}, "hole")):
@@ -82,8 +82,16 @@ class PlansTest(unittest.TestCase):
             world, entry = kit.WORLDS[0], 512
         for goal in objectives.GOALS:
             for seed in range(40):
-                p = design.plan(Any, seed, 2 + seed % 2 * 2, goal=goal)
-                plans.check(json.loads(json.dumps(p)))
+                teams = 2 + 2 * (seed % (design.MOST_TEAMS[goal] // 2))
+                p = design.plan(Any, seed, teams, goal=goal)
+                self.assertEqual(plans.check(json.loads(json.dumps(p)))["teams"], teams)
+
+    def test_bases_of_six_teams_are_apart(self):
+        for seed in range(60):
+            half = design.bases(np.random.default_rng(seed), "corners", 6)
+            every = half + [[64 - x, 64 - z] for x, z in half]
+            self.assertEqual(len(every), 6)
+            self.assertGreaterEqual(min(np.hypot(a - x, b - z) for i, (a, b) in enumerate(every) for x, z in every[:i]), 16)
 
 
 class ScriptsTest(unittest.TestCase):
@@ -95,6 +103,9 @@ class ScriptsTest(unittest.TestCase):
 
     def test_scripts(self):
         self.checked(objectives.domination([(32, 32), (20.5, 11), (43.5, 53)], 4))
+        many = objectives.domination([(32, 32)], 8)
+        self.checked(many)
+        self.assertIsNone(next(r for r in many if r["t"] == 3)["teams"])                # any team: a sensor lists four at most
         self.checked(objectives.capture([(9, 55, 2), (55, 9, 2), (9, 9, 2)], 59))
         self.checked(objectives.bombball([(32, 48), (32, 16)]))
 
@@ -144,6 +155,10 @@ class LevelsTest(unittest.TestCase):
 
     def test_death_match(self):
         self.made("snow", "deathmatch", 4)
+
+    def test_six_teams(self):
+        self.made("snow", "deathmatch", 6)
+        self.made("temple", "domination", 6)
 
     def test_two_teams(self):
         self.made("space", "deathmatch", 2)

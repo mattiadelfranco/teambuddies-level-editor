@@ -98,11 +98,11 @@ class Desk(tb_ai.Desk):
             self._take(path)
             os.remove(path)
 
-    def at_random(self, world, goal):
+    def at_random(self, world, goal, teams=4):
         if not self.drawing.acquire(blocking=False):
             raise tb_ai.Problem("A map is being made already.")
         try:
-            return tb_ai.at_random(world, goal)
+            return tb_ai.at_random(world, goal, teams)
         finally:
             self.drawing.release()
 
@@ -141,7 +141,7 @@ class Desk(tb_ai.Desk):
         elif what == "undo":
             self.undo()
         elif what == "random":
-            code = self.at_random(str(body.get("world", "")), str(body.get("goal") or "deathmatch"))
+            code = self.at_random(str(body.get("world", "")), str(body.get("goal") or "deathmatch"), body.get("teams", 4))
             self.put_in_editor(code)
         elif what == "connect":
             tb_aiconnect.connect(str(body.get("app") or "claude"))

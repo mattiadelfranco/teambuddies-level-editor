@@ -246,9 +246,16 @@ export function wire() {
   $('ai-keyform').onsubmit = async e => { e.preventDefault(); const key = $('ai-key').value; if (key.trim() && await act('key', { key })) { $('ai-key').value = ''; $('ai-text').focus(); } };
   $('ai-forget').onclick = () => act('key', { key: '' });
   $('ai-model').onchange = e => act('key', { model: e.target.value });
+  $('ai-goal').onchange = () => {
+    const few = ['capture', 'bombball'].includes($('ai-goal').value), pick = $('ai-teams');      // these need a pen or a goal for every team
+    for (const o of pick.options) o.disabled = few && +o.value > 4;
+    if (few && +pick.value > 4) pick.value = '4';
+    $('ai-teams-note').textContent = few ? 'Capture and Bomb Ball maps made here are for 2 or 4 teams.' : '';
+    $('ai-teams-note').hidden = !few;
+  };
   $('ai-roll').onclick = async () => {
     $('ai-roll').disabled = true;
-    await act('random', { world: $('ai-world').value, goal: $('ai-goal').value }, 'Making a map: about ten seconds…');
+    await act('random', { world: $('ai-world').value, goal: $('ai-goal').value, teams: +$('ai-teams').value }, 'Making a map: about ten seconds…');
     $('ai-roll').disabled = false;
   };
   for (const b of document.querySelectorAll('.ai-way')) b.onclick = () => { pickWay(b.dataset.way); $('ai-back').focus(); };

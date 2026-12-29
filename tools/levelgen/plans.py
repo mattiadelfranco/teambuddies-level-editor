@@ -3,7 +3,7 @@ what is wrong. The format is in docs/LEVELGEN.md."""
 from .design import IDEAS
 from .extras import POWERS, TURRETS
 from .kit import WORLDS
-from .objectives import GOALS
+from .objectives import GOALS, MOST_TEAMS
 from . import size as SZ
 
 KINDS = ("hill", "plateau", "hollow", "patch", "water")
@@ -120,8 +120,9 @@ def check(plan):
     SZ.set(plan.get("size", 64))            # the places below are checked against it
     if plan["goal"] not in GOALS:
         raise ValueError(f"plan: goal must be one of {', '.join(GOALS)}")
-    if plan["teams"] not in (2, 3, 4):
-        raise ValueError("plan: teams must be 2, 3 or 4")
+    most = MOST_TEAMS[plan["goal"]]
+    if plan["teams"] not in range(2, most + 1):
+        raise ValueError(f"plan: teams must be 2 to {most} in {plan['goal']}")
     if plan["symmetry"] not in (1, 2, 4):
         raise ValueError("plan: symmetry must be 1 (none), 2 (half turn) or 4 (quarter turns)")
     if plan.get("pads", 2) not in (2, 3) or plan.get("pads") == 3 and plan["goal"] == "bombball":

@@ -58,7 +58,7 @@ more of them, of the same measures. Random designs are always 64.
 | `world` | `park`, `farm`, `desert`, `woods`, `snow`, `jungle`, `temple`, `space` |
 | `goal` | `deathmatch`, `domination` (every world), `capture` (park, farm, woods, snow), `bombball` (desert, woods, snow, space) |
 | `symmetry` | copies of everything around the middle: 2 (a half turn, as in the game's battle maps), 4, or 1 for none |
-| `teams`, `bases` | the bases to place; with their copies they make the teams. At least 8 tiles from the sides |
+| `teams`, `bases` | the bases to place; with their copies they make the teams, 2 to 12 (`capture` and `bombball`: 4 at most). At least 8 tiles from the sides |
 | `crates` | crate zones; `[32, 32]` is the contested one and also gives blue crates. Not for Bomb Ball |
 | `points` | Domination's flags |
 | `rim` | the hills around the map: `depth` in tiles, `steps` 1 for a lower step before them, `gaps` `[[x, z, radius]]` |
@@ -107,7 +107,7 @@ two nearer each team; hills not wider than about 9 tiles; ways at least 4 tiles 
 
 ## Limits
 
-- 2 or 4 teams from the designer. Tried in the PC port, not online.
+- 2, 4 or 6 teams from the designer, 2 or 4 in Capture and Bomb Ball; up to 12 in a plan, on a map larger than 64. Tried in the PC port with 2 and 4, not online.
 - Bigger maps: tried at 120 in Death Match with pads of 2 x 2 crates; the other battles and 3 x 3 pads are not.
 - No tunnels, teleports or story missions.
 - Lava burns who walks in. The way to every base and crate zone goes round it, and the computer's units walk round it too

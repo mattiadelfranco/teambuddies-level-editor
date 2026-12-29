@@ -14,10 +14,10 @@ import tb_mission  # noqa: E402
 from tb_paths import DATA  # noqa: E402
 
 RAW = os.path.join(DATA, "dat_estratto/raw")
-MAX_TEAMS = 6    # in a custom map: the PC port plays 5 and 6 teams too, on one PC and online (its runtime/six.cpp)
+MAX_TEAMS = 12   # in a custom map: the PC port plays more than the game's four, on one PC and online (MOST_TEAMS in its runtime/tbmap.h)
 GAME_TEAMS = 4   # what the game itself knows: its scripts' own lists, its goals, a level on the console's disc
 STARTS = ("fixed", "shuffled")
-GAME_BUDDIES, MAX_BUDDIES = 4, 6   # the most buddies a team can have: in the game, and in a custom map (the port's six.cpp)
+GAME_BUDDIES, MAX_BUDDIES = 4, 12   # the most buddies a team can have: in the game, and in a custom map (MOST_MEMBERS in the port's tbmap.h)
 
 
 # ------------------------------------------------------------- how many --
@@ -179,7 +179,7 @@ def set_sides(ms, sides, count):
         for i in reversed(ends):
             _remove_ending(m, i)
         if sides is None:
-            _add_ending(m, like, None, range(GAME_TEAMS), value=1)   # with 5 or 6 teams the port counts them itself
+            _add_ending(m, like, None, range(GAME_TEAMS), value=1)   # with 5 teams or more the port counts them itself
         else:
             for s in sorted(set(sides)):
                 rest = [t for t in range(count) if sides[t] != s]
@@ -194,7 +194,7 @@ def set_sides(ms, sides, count):
 # --------------------------------------------------------------- order --
 def new_numbers(order):
     """order: for each team now, the number it had (-1: a new one) -> what each number 0 to 3 becomes. The numbers of
-    teams that are gone take the ones left over, so a script's goals never end up with two owners in one. Teams 5 and 6 have none."""
+    teams that are gone take the ones left over, so a script's goals never end up with two owners in one. Teams 5 and up have none."""
     to = {old: new for new, old in enumerate(order) if 0 <= old < GAME_TEAMS and new < GAME_TEAMS}
     free = [n for n in range(GAME_TEAMS) if n not in to.values()]
     for old in range(GAME_TEAMS):

@@ -196,7 +196,7 @@ def package(canvas, kit, path, name, author, ident, description="", goal="deathm
     return man
 
 
-TEAMS = ((40, 80, 255), (230, 30, 30), (20, 160, 20), (240, 220, 0))
+TEAMS = ((40, 80, 255), (230, 30, 30), (20, 160, 20), (240, 220, 0), (150, 90, 230), (255, 130, 190), (140, 85, 45), (60, 210, 225))
 
 
 def preview(canvas, kit, scale=16):
@@ -217,7 +217,7 @@ def preview(canvas, kit, scale=16):
         pen.rectangle([x, z, x2, z2], outline=(255, 0, 255), width=2)
     for i, (x, z) in enumerate(canvas.pads):
         half = canvas.pad / 2
-        pen.rectangle([(x - half) * scale, (z - half) * scale, (x + half) * scale, (z + half) * scale], fill=TEAMS[i % 4], outline=(255, 255, 255))
+        pen.rectangle([(x - half) * scale, (z - half) * scale, (x + half) * scale, (z + half) * scale], fill=TEAMS[i % len(TEAMS)], outline=(255, 255, 255))
     for p in canvas.props:
         name = p.model.lower()
         home = name.startswith("bse")

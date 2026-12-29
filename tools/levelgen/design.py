@@ -5,6 +5,7 @@ far from their enemies and from the crates, one crate zone is contested in the m
 """
 import numpy as np
 
+MOST_TEAMS = {"deathmatch": 6, "domination": 6, "capture": 4, "bombball": 4}      # that these designs have room for
 IDEAS = {}
 
 
@@ -94,7 +95,11 @@ def accents(rng, n):
 
 
 def bases(rng, where, teams):
+    """where half of the teams start: the other half is across the map"""
     j = lambda v, n=2: int(v + rng.integers(-n, n + 1))   # noqa: E731
+    if teams > 4:                                           # the corners and the middle of two sides, as far apart as they go
+        e = int(rng.integers(10, 13))
+        return [[e, e], [64 - e, e], [j(32), e] if rng.random() < .5 else [e, j(32)]]
     e = int(rng.integers(12, 16))
     if teams == 2:
         return [[j(e), j(32, 8)]] if rng.random() < .5 else [[j(e + 2), j(e + 2)]]
@@ -123,7 +128,9 @@ def plan(kit, seed, teams=4, name="", what="", goal="deathmatch"):
         crates.append([32, 32 - d])
     else:
         crates += [[32, 32 - d], [32 - d, 32]] if teams == 4 else [[32, 32 - d]]
-    if rng.random() < .35:
+    if teams > 4:                               # crates of its own on every team's way to the middle
+        crates = [[32, 32]] + [[32 + (x - 32) * .55, 32 + (z - 32) * .55] for x, z in start]
+    elif rng.random() < .35:
         crates = [[32 + (x - 32) * .55, 32 + (z - 32) * .55] for x, z in start] + crates[:1]
     if goal == "domination":                    # the flags take the best places, the crates fall between them
         flags = [[32, 32]] if rng.random() < .5 else []

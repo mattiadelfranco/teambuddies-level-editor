@@ -31,8 +31,9 @@ export function render() {
   if (extra > 0) h += `<div class="tm-info warn">Only the first ${n} teams play: ${cfg.port ? 'the map this one is made from' : 'a battle'} has room for ${n}.</div>`;
   h += T.room() ? '<button type="button" class="add" data-do="add">+ Add a team</button>' : `<p class="hint">${T.FULL()}</p>`;
   h += `<p class="hint">${!battle ? 'The first team is yours.' : n < 2 ? 'A battle needs two teams.' : n === 2 ? 'For 2 players.' : `For 2 ${n === 3 ? 'or' : 'to'} ${n} players.`}</p>`;
+  if (battle && cfg.port && n > 6) h += '<div class="tm-info">Older versions of Team Buddies Online refuse a map with more than 6 teams.</div>';
   h += `<div class="box"><h3>Pads</h3><p class="hint">Every team stacks its crates on a pad of ${ed.padSize} × ${ed.padSize}. <button type="button" class="link" data-do="pads">Change the size</button></p></div>`;
-  if (battle && cfg.port) h += `<div class="box"><h3>Max buddies</h3>${seg('buddies', [4, 5, 6].map(v => [v, v]), t.buddies)}
+  if (battle && cfg.port) h += `<div class="box"><h3>Max buddies</h3>${seg('buddies', [4, 5, 6, 7, 8, 9, 10, 11, 12].map(v => [v, v]), t.buddies)}
     <p class="hint">The most buddies a team can have${t.buddies === 4 ? ', as in the original game' : ''}. Whoever starts a battle on this map can pick another number.</p></div>`;
   if (battle && n > 1) {
     const fixed = t.starts === 'fixed';
