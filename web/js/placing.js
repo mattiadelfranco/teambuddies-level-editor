@@ -4,6 +4,7 @@
 import { store } from './store.js';
 import { COLORS, count } from './teams.js';
 import { snapped } from './grid.js';
+import { repeated } from './symmetry.js';
 import { map } from './size.js';
 
 const $ = id => document.getElementById(id);
@@ -11,7 +12,8 @@ const $ = id => document.getElementById(id);
 // {label, how: the line under it, img: a picture or a promise of one, ghost: [part], put(wx, wz): puts it there (an
 //  error text when it can't be), many: every click is one more until stopped, once: never more than one,
 //  team: 'tr' or 's6' to ask whose it is, stopped(): when the person stops it, done: true for a "Done" button in place of
-//  "Stop", middle: what grid.js's snapped() asks of a thing that stands only on whole tiles}. To have a thing of the map chosen instead: {kinds: the kinds of item, name(it), refuse(it): why not this one,
+//  "Stop", middle: what grid.js's snapped() asks of a thing that stands only on whole tiles, alone: true for
+//  what symmetry does not repeat (a path, a place of a rule)}. To have a thing of the map chosen instead: {kinds: the kinds of item, name(it), refuse(it): why not this one,
 //  else '', pick(it): it was clicked}; the views light up the one under the pointer (lit)
 // a part of the ghost, dx, dz tiles from the pointer: {square: half its side, col}, {model: name}, {dat: entry}
 // or {own: how one of the level's own HD models stands there (ownmodels.js)}
@@ -81,6 +83,9 @@ export function finish() { armed = null; show(); store.emit('placing'); }
 
 // where what is being placed goes with the pointer at (wx, wz): on the map, and on the grid when things land on it
 export const spot = (wx, wz) => snapped(...[wx, wz].map(v => Math.max(0, Math.min(map.w, v))), armed.middle);
+
+// its ghost there, and on the map's other parts when they get one too: [[ghost, x, z]]
+export const ghosts = (wx, wz) => (armed.alone ? [[armed.ghost || [], ...spot(wx, wz)]] : repeated(armed.ghost || [], ...spot(wx, wz)));
 
 export function placeAt(wx, wz) {
   if (!armed) return;

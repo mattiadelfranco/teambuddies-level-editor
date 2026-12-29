@@ -120,7 +120,8 @@ function help() {
     ['Move over it', 'Drag the ground, or click the small map. The arrow at the edge of the panel hides it, for more room'],
     ['Zoom', mac ? 'Mouse wheel, or two fingers up and down' : 'Mouse wheel'],
     ['See all of it', 'Whole map, under the disc'],
-    ['Line things up', 'Turn on Grid, at the bottom. The yellow lines cross in the middle of the map: count from them to give every team the same distances']])}
+    ['Line things up', 'Turn on Grid, at the bottom. The yellow lines cross in the middle of the map: count from them to give every team the same distances'],
+    ['Make it the same for every team', 'Turn on Symmetry, beside Grid: what you do on a part of the map is repeated on the others']])}
     <h3>With the mouse</h3>${r([['Several things at once', 'Hold Shift and drag around them, or click them one by one'], ['Copy, delete', 'Right-click a thing'], ['Stop placing', 'Esc, right-click, or the Stop button'], ['The ground, in its section', 'Right-click it to paste there, turn the copy, paint with its tile, see what it does, or change tool']])}
     <h3>With the keyboard</h3>${r([
     [k(mac ? '⌘' : 'Ctrl') + ' ' + k('Z'), 'Undo' ], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('S'), 'Save'], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('D'), 'Duplicate'], [k('Delete'), 'Delete what is selected'],

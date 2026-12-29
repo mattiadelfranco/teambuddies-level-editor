@@ -17,6 +17,7 @@ let shadow = null;    // Float64Array during a stroke
 let touched = null;   // Set of vertex indices modified in this stroke
 let flattenTarget = 0;
 
+const shown = v => Math.max(-32768, Math.min(32767, Math.round(v)));
 function falloff(d, r) {
   if (d >= r) return 0;
   return 0.5 + 0.5 * Math.cos(Math.PI * d / r);     // smooth cosine
@@ -54,9 +55,11 @@ export function moveStroke(tx, tz, invert) {
     } else if (brush.mode === 'set') shadow[k] = brush.value;
     touched.add(k);
     // live view: unsnapped preview
-    store.ed.hm[k] = Math.max(-32768, Math.min(32767, Math.round(shadow[k])));
+    store.ed.hm[k] = shown(shadow[k]);
   }
   store.apply(st => { st.ed.hmTouched = true; }, 'hm');
+  // where symmetry changed the ground too, the stroke goes on from what is there now
+  store.ed.hm.forEach((v, k) => { if (v !== shown(shadow[k])) { shadow[k] = v; touched.add(k); } });
 }
 
 export function endStroke() {
@@ -65,7 +68,7 @@ export function endStroke() {
   for (const k of touched) {
     let v = shadow[k];
     if (brush.snap4 && brush.mode !== 'set') v = Math.round(v / 4) * 4;
-    hm[k] = Math.max(-32768, Math.min(32767, Math.round(v)));
+    hm[k] = shown(v);
   }
   const warn = padWarnings(touched);
   shadow = null; touched = null;

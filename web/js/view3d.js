@@ -27,6 +27,7 @@ import * as HDG from './hdground.js';
 import * as HDM from './hdmodels.js';
 import * as OWN from './ownmodels.js';
 import { Lines } from './gridlines.js';
+import { shows as gridShows } from './grid.js';
 
 const E3 = {
   cv: null, gl: null, pr: null, loc: null,
@@ -542,7 +543,7 @@ function render() {
     gl.useProgram(E3.pr);
     for (const a of [L.aP, L.aN, L.aU]) gl.enableVertexAttribArray(a);
   }
-  if (store.view.grid) {
+  if (gridShows()) {
     E3.grid.draw(m, w, h, E3.tanF);
     gl.useProgram(E3.pr);
     for (const a of [L.aP, L.aN, L.aU]) gl.enableVertexAttribArray(a);
@@ -726,7 +727,7 @@ function drawPaint() {
 
 // what is being placed, under the pointer: see-through until it is put down
 function drawGhost() {
-  if (P.armed && E3.ghostAt) drawPieces(P.armed.ghost || [], ...P.spot(...E3.ghostAt.map(v => v * 8)).map(v => v / 8), heightAt);
+  if (P.armed && E3.ghostAt) for (const [list, x, z] of P.ghosts(...E3.ghostAt.map(v => v * 8))) drawPieces(list, x / 8, z / 8, heightAt);
 }
 function drawPieces(list, ax, az, groundAt) {
   for (const g of list) {

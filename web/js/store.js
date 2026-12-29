@@ -59,6 +59,7 @@ export const store = {
     sections: new Set([0, 1, 2, 3, 6, 10, 12, 14, 15, 16, 20, 100]),   // PLD lists shown on the map (ui.js)
     coords: false,      // the pointer's coordinates shown
     grid: false, snap: true,      // the grid shown, and what is put or dragged landing on it (grid.js)
+    symmetry: 'off',    // how the map repeats what is done on a part of it (symmetry.js)
     spot: null,         // while the pointer is on a row of that panel: the only list shown
   },
   log: '', undoable: false,      // what the page last said, and whether it offers Undo beside it
@@ -177,13 +178,15 @@ export const store = {
     this.say('Done again.');
   },
 
+  repeat() {},           // what a change does to the other parts of a symmetrical map, in the same step (symmetry.js)
+
   // every mutation goes through here; rules: it is one of the rules themselves, which have nothing to go after then
   apply(fn, what = 'edit', rules = false) {
     const dirties = what === 'edit' || what === 'hm' || what === 'tiles' || what === 'pth';
     if (dirties && !this._gesture) this.pushUndo();
     const links = what !== 'edit' || rules ? null : this._gesture ? this._links : this._ruleLinks();
     fn(this);
-    if (dirties) this.dirty = true;
+    if (dirties) { this.repeat(what); this.dirty = true; }
     if (rules && this._gesture) this._links = this._ruleLinks();
     const lost = links && this._follow(links);
     this.emit(what);

@@ -350,7 +350,14 @@
     <div id="gridbar">
       <label class="switch" title="Show or hide the grid (G). One square is one tile, and the yellow lines cross in the middle of the map"><input type="checkbox" id="grid-on"> Grid</label>
       <label class="tick" id="grid-more" title="What you place or drag lands on a line or in the middle of a tile" hidden><input type="checkbox" id="grid-snap"> Snap things to it</label>
+      <button type="button" id="sym-open" aria-expanded="false" aria-controls="sym-card" title="Repeat what you do on the other parts of the map, so that every team has the same">Symmetry: <b id="sym-now">Off</b></button>
     </div>
+    <section id="sym-card" aria-label="Symmetry" hidden>
+      <header><h3>Symmetry</h3><button class="round" id="sym-close" aria-label="Close"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <p class="hint">What you place, move, delete, shape or paint is repeated on the other parts, so every team has the same. Paths, rules and areas that hurt or heal are not.</p>
+      <div id="sym-ways"></div>
+      <div id="sym-even"><h4>Already begun the map?</h4><p class="hint">Choose the part to keep: it is copied over the others, and what was there goes. Tunnels stay as they are too.</p><div id="sym-parts"></div></div>
+    </section>
     <canvas id="minimap" width="160" height="160" title="Click to go there"></canvas>
     <section id="guide" aria-label="Your first map" hidden></section>
     <div id="readypop" hidden></div>

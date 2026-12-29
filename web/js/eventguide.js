@@ -61,11 +61,11 @@ function ask() {
     chooseObject({ label: 'What has to be destroyed?', how: 'Click one object, or more. Then Done.', many: true, had: () => e.objects, stopped: again,
       put: place => { const all = e.need === e.objects.length; e.objects.push(place); if (all) e.need = e.objects.length; again(); } });
   } else if (step === 1 && e.when === 'enters') {
-    P.arm({ label: 'Where do they have to go?', how: 'Click the middle of the place on the map.', once: true, stopped: again, ghost: [{ dx: 0, dz: 0, square: SIDE / 16, col: '#7ee04a' }],
+    P.arm({ alone: true, label: 'Where do they have to go?', how: 'Click the middle of the place on the map.', once: true, stopped: again, ghost: [{ dx: 0, dz: 0, square: SIDE / 16, col: '#7ee04a' }],
       put: (x, z) => { e.zone = { x, z }; again(); } });
   } else if (step === 3 && e.then === 'zone') chooseZone({ label: 'Which crate zone starts?', stopped: again, put: (place, i) => { e.crates = place; e.zoneAt = i; again(); } });
   else if (step === 3) {
-    P.arm({ label: e.then === 'crate' ? 'Where does the crate fall?' : 'Where do they arrive?', how: 'Click the place on the map.', once: true, stopped: again,
+    P.arm({ alone: true, label: e.then === 'crate' ? 'Where does the crate fall?' : 'Where do they arrive?', how: 'Click the place on the map.', once: true, stopped: again,
       ghost: [{ dx: 0, dz: 0, square: 0.6, col: '#ffc061' }], put: (x, z) => { e.at = { x, z }; again(); } });
   }
   ctx.render();
