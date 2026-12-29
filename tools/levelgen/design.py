@@ -9,7 +9,7 @@ from .degrees import DEGREES
 from .exact import atan2, cos, hypot, sin
 from .objectives import MOST_TEAMS
 
-SMALL_MOST = 6       # teams that the layouts of the game's size have places for; for more the bases go all around
+SMALL_MOST = 4       # teams that the layouts of the game's size have places for; for more the bases go all around
 ROOM_FOR = {64: 8, 96: 12, 120: 12}      # teams a map of each size has room for, their bases far enough from one another
 
 
@@ -114,9 +114,6 @@ def accents(rng, n):
 def bases(rng, where, teams):
     """where half of the teams start: the other half is across the map"""
     j = lambda v, n=2: int(v + rng.integers(-n, n + 1))   # noqa: E731
-    if teams > 4:                                           # the corners and the middle of two sides, as far apart as they go
-        e = int(rng.integers(10, 13))
-        return [[e, e], [64 - e, e], [j(32), e] if rng.random() < .5 else [e, j(32)]]
     e = int(rng.integers(12, 16))
     if teams == 2:
         return [[j(e), j(32, 8)]] if rng.random() < .5 else [[j(e + 2), j(e + 2)]]
@@ -152,9 +149,7 @@ def small(rng, teams, goal, crazy, what):
         crates.append([32, 32 - d])
     else:
         crates += [[32, 32 - d], [32 - d, 32]] if teams == 4 else [[32, 32 - d]]
-    if teams > 4:                               # crates of its own on every team's way to the middle
-        crates = [[32, 32]] + [[32 + (x - 32) * .55, 32 + (z - 32) * .55] for x, z in start]
-    elif rng.random() < .35:
+    if rng.random() < .35:
         crates = [[32 + (x - 32) * .55, 32 + (z - 32) * .55] for x, z in start] + crates[:1]
     flags = []
     if goal == "domination":                    # the flags take the best places, the crates fall between them

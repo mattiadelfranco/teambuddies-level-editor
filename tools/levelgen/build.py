@@ -448,13 +448,18 @@ class Builder:
         for zone in c.zones[:4]:
             z, x = np.mean(zone, 0) / 2 + .25
             c.posts.append(self._stand(x + 2.5, z))
+        c.centre = self._stand(SZ.M, SZ.M, 2)
         c.finale = [self._stand(SZ.M + 6 * cos(a), SZ.M + 6 * sin(a), 2) for a in (.4, 2, 3.5, 5.1)]
 
     def _stand(self, x, z, room=1):
         steep = self.canvas.blocked()
         bad = grow(steep, room - 1) if room > 1 else steep
-        best = min(((q + .5 - x) ** 2 + (r + .5 - z) ** 2, q + .5, r + .5) for r, q in zip(*np.nonzero(~bad)) if self.reach[r, q])
-        return best[1:]
+        r, q = np.nonzero(~bad & self.reach)
+        if not len(r):
+            raise Failed("nowhere to stand")
+        r, q = r + .5, q + .5
+        best = np.lexsort((r, q, (q - x) ** 2 + (r - z) ** 2))[0]
+        return float(q[best]), float(r[best])
 
     def run(self):
         plan, c = self.plan, self.canvas

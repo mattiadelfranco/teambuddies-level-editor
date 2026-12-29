@@ -35,12 +35,12 @@ def make(kit, seed=0, teams=4, tries=24, what="", name="", goal="deathmatch", sp
     degree = degrees.DEGREES[crazy]
     want, best, why = goals(kit), None, []
     special = set(special) & extras.able(kit, goal)
-    for i in range(tries * 5):
-        if i >= tries and best:                          # more tries only while none has passed
+    for i in range(tries * 8):
+        if i >= tries and best:                          # more tries only while none has passed, on calmer ground each time
             break
         if tell:
             tell(i)
-        plan = design.plan(kit, seed * 1000 + i, teams, name, what, goal, degree, side)
+        plan = design.plan(kit, seed * 1000 + i, teams, name, what, goal, degrees.DEGREES[max(crazy - max(i // tries - 1, 0), 0)], side)
         plan.update(extras.random_ones(np.random.default_rng(plan["seed"]), kit, plan, special, degree))
         try:
             b = build.build(kit, plan)
@@ -56,9 +56,8 @@ def make(kit, seed=0, teams=4, tries=24, what="", name="", goal="deathmatch", sp
             best = b, s, {"play": now, "style": mine}
     if best is None:
         raise build.Failed("no design passed the checks: " + "; ".join(sorted(set(why))))
-    if goal != "bombball":                               # no crates fall there
-        toys = degrees.toys(degrees.generator(seed), degree, tb_toys.battle_sets(kit.data), tb_toys.catalog(kit.data))
-        best[0].plan.update({k: v for k, v in (("toys", toys), ("pace", degrees.pace(degree, len(best[0].canvas.zones)))) if v not in (None, 1)})
+    best[0].plan.update(degrees.rules(degrees.generator(seed), degree, goal, teams, len(best[0].canvas.zones),
+                                      tb_toys.battle_sets(kit.data), tb_toys.catalog(kit.data)))
     return best
 
 

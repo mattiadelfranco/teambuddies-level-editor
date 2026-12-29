@@ -137,7 +137,7 @@ RATE, MOST = 6, 8               # where a row has the wait between crates and th
 
 
 def zone_rows(canvas, pace=1):
-    """pace: times the wait between crates; fewer than 1, and more of them lie there at once"""
+    """pace: times the wait between crates; the shorter it is, the more of them lie there at once"""
     rows = []
     for zone in canvas.zones:
         z, x = np.mean(zone, 0) / 2 + .25
@@ -147,7 +147,7 @@ def zone_rows(canvas, pace=1):
     if pace != 1:
         for r in rows:
             r[RATE], r[RATE + 1] = round(r[RATE] * pace), round(r[RATE + 1] * pace)
-            r[MOST], r[MOST + 1] = round(r[MOST] / pace ** .5), round(r[MOST + 1] / pace ** .5)
+            r[MOST], r[MOST + 1] = round(r[MOST] / pace ** .5), math.ceil(r[MOST + 1] / pace ** .5)
     return rows
 
 
@@ -181,11 +181,15 @@ def recipes(canvas, kit, base, small=None):
     return small + more[:5] + [more[5] if vehicles <= 8 else more[6]]
 
 
-def package(canvas, kit, path, name, author, ident, description="", goal="deathmatch", toys=None, pace=1):
-    """toys, pace: the plan's"""
+def package(canvas, kit, path, name, author, ident, description="", goal="deathmatch", plan=None):
+    """plan: the one it was built from, for the rules it has of its own (docs/LEVELGEN.md)"""
+    plan = plan or {}
+    toys = plan.get("toys")
     man = {"format": 2, "id": ident, "version": "1.0.0", "name": name, "author": author, "description": description,
            "base": base_for(kit.world, len(canvas.pads)), "battles": [{"type": goal, "players": len(canvas.pads)}],
-           "zones": zone_rows(canvas, pace), "graphics": "sd"}
+           "zones": zone_rows(canvas, plan.get("pace", 1)), "graphics": "sd"}
+    if plan.get("buddies"):
+        man["buddies"] = plan["buddies"]
     if toys:
         man["crates"] = toys
     if canvas.pad == 3:
@@ -200,8 +204,8 @@ def package(canvas, kit, path, name, author, ident, description="", goal="deathm
         z.writestr("manifest.json", json.dumps(man, indent=2, ensure_ascii=False))
         for n, d in files(canvas, kit).items():
             z.writestr("level/" + n, bytes(d))
-        if goal != "deathmatch":
-            z.writestr(f"rules/{goal}.bin", objectives.script(kit, canvas, goal))
+        if goal != "deathmatch" or plan.get("black"):
+            z.writestr(f"rules/{goal}.bin", objectives.script(kit, canvas, goal, plan.get("black", 0), plan.get("worth", 1)))
     return man
 
 
