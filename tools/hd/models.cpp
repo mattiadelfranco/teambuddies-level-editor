@@ -4,6 +4,7 @@
 // Nothing of a level is in here: the page hands it the models and pictures from the player's own disc.
 #include "game/hd/models/hd_arms.cpp"
 #include "game/hd/buddies/hd_buddy.h"
+#include "game/hd/scene/scene_mesh_look.h"
 #include <cstdarg>
 #include <functional>
 #include <map>
@@ -44,7 +45,7 @@ static std::vector<Batch> s_batches;
 
 int tb_small(const char* name, int& u, int& v);                               // sheets.cpp
 int tb_small_picture(int sheet, u32 page, u32 clut, const int (&box)[4]);
-void tb_team(u32 clut, u32 hash, float (&two)[2][3]);
+void tb_team(u32 clut, u32 hash, bool loose, float (&two)[2][3]);
 struct Tim { int page, u, v, clut, w, h, small; bool ok; };
 static std::vector<Tim> s_tims;
 static std::vector<std::string> s_names;
@@ -56,7 +57,7 @@ static Spot operator+(Spot a, Spot b) { return {a.x + b.x, a.y + b.y, a.z + b.z}
 static Spot operator*(Spot a, double k) { return {a.x * k, a.y * k, a.z * k}; }
 static double dot(Spot a, Spot b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 static Spot cross(Spot a, Spot b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-static Spot unit(Spot a) { const double l = std::sqrt(dot(a, a)); return l > 0 ? a * (1 / l) : Spot{0, 1, 0}; }
+static Spot unit_long(Spot a) { const double l = std::sqrt(dot(a, a)); return l > 0 ? a * (1 / l) : Spot{0, 1, 0}; }
 
 static std::map<std::pair<int, int>, std::vector<Vert>> s_parts; // by kind and picture
 static void put(int kind, int tex, Spot p, Spot n, float u, float v, const u8 (&rgb)[3], float low) {
@@ -171,7 +172,8 @@ static void put_arm(const Arm& a, const Part& p, const float (&team)[2][3]) {
         const Look& l = a.looks[f.look];
         Spot out = placed(p, n.n[0], n.n[1], n.n[2], false) * (f.turned ? -1 : 1);
         u8 rgb[3] = {l.r, l.g, l.b};
-        if (l.team) for (int i = 0; i < 3; i++) rgb[i] = (u8)std::min(255.f, team[l.team - 1][i] * (a.world ? l.r / 255.f : 1.f) + 0.5f);
+        if (l.team && a.loose) for (int i = 0; i < 3; i++) rgb[i] = (u8)(team[0][i] * (l.team == 2 ? 0.64f : 1.f)); // as loose_solid()
+        else if (l.team) for (int i = 0; i < 3; i++) rgb[i] = (u8)std::min(255.f, team[l.team - 1][i] * (a.world ? l.r / 255.f : 1.f) + 0.5f);
         auto at = [&](u32 j) { return a.corners[a.index[f.first + j]]; };
         if (a.loose) { // its one node has no plane: a face looks where its corners do
             out = {0, 0, 0};
@@ -181,7 +183,7 @@ static void put_arm(const Arm& a, const Part& p, const float (&team)[2][3]) {
             Corner c[3] = {at(0), at(j - 1), at(j)};
             auto where = [&](int i) { return placed(p, c[i].p[0], c[i].p[1], c[i].p[2]); };
             if (dot(cross(where(1) - where(0), where(2) - where(0)), out) < 0) std::swap(c[1], c[2]);
-            for (int i = 0; i < 3; i++) put(SMOOTH, -1, where(i), unit(placed(p, c[i].n[0], c[i].n[1], c[i].n[2], false)), 0, 0, rgb, l.low / 255.f);
+            for (int i = 0; i < 3; i++) put(SMOOTH, -1, where(i), unit_long(placed(p, c[i].n[0], c[i].n[1], c[i].n[2], false)), 0, 0, rgb, l.low / 255.f);
             if (l.ink) for (int i = 0; i < 3; i++) put(HULL, -1, where(i), placed(p, c[i].out[0], c[i].out[1], c[i].out[2], false), 0, 0, BLACK, 1);
         }
     }
@@ -202,7 +204,9 @@ static void team_of(int colour, float (&two)[2][3]) {
     for (int i = 0; i < 2; i++) for (int k = 0; k < 3; k++) two[i][k] = i && colour == 8 ? own[0][k] * 0.8f : own[i][k]; // the yellow buddies' dark one is brown
 }
 
-// ---------------------------------------------------------------- trees and rocks in plain colours (hd_source.cpp: thing_of, hd_plain_face)
+// ---------------------------------------------------------------- trees and rocks in plain colours (the game's scene_scenery.cpp and scene_plants.cpp)
+using scene::HdLook, scene::LOOK_NONE, scene::LOOK_CROWN, scene::LOOK_TRUNK, scene::LOOK_ROCK, scene::LOOK_SNOW_ROCK;
+using scene::ON_CROWN_NOTHING, scene::ON_CROWN_APPLES, scene::ON_CROWN_LEMONS, scene::ON_CROWN_FLOWERS, scene::ON_CROWN_CAP;
 struct Thing { HdLook look = LOOK_NONE; int fruit = ON_CROWN_NOTHING; u32 wood = 0; };
 static Thing thing_of(const std::string& name) {
     auto is = [&](const char* s) { return name.compare(0, strlen(s), s) == 0; };
@@ -243,7 +247,7 @@ static void fruit_on(std::vector<Fruit>& o, const Poly& f, Spot middle, bool flo
         const double u0 = f.u[t], v0 = f.v[t], bu = f.u[t + 1] - u0, bv = f.v[t + 1] - v0, cu = f.u[t + 2] - u0, cv = f.v[t + 2] - v0, det = bu * cv - bv * cu;
         if (std::fabs(det) < 40) continue; // the plain top, painted with one row
         const Spot b = f.p[t + 1] - f.p[t], c = f.p[t + 2] - f.p[t], along_u = (b * cv - c * bv) * (1 / det), along_v = (c * bu - b * cu) * (1 / det);
-        Spot out = unit(cross(b, c));
+        Spot out = unit_long(cross(b, c));
         if (dot(out, f.p[t] - middle) < 0) out = out * -1;
         for (int i = 0; i < (flowers ? 6 : 5); i++) {
             const float* a = flowers ? FLOWERS[i].at : AT[i];
@@ -287,7 +291,7 @@ static void trim(const Poly& f, Spot middle, bool snow, const u8 (&rgb)[3]) {
     static const float SNOW[][2] = {{0, .08f}, {.1f, .24f}, {.2f, .34f}, {.32f, .32f}, {.42f, .2f}, {.52f, .18f}, {.62f, .3f}, {.72f, .44f}, {.82f, .42f}, {.92f, .22f}, {1, .08f}},
                        EDGE[][2] = {{0, .36f}, {.2f, .22f}, {.8f, .22f}, {1, .36f}},
                        PETAL[][2] = {{.2f, .2f}, {.16f, .42f}, {.18f, .6f}, {.27f, .79f}, {.4f, .93f}, {.5f, .97f}, {.6f, .93f}, {.73f, .79f}, {.82f, .6f}, {.84f, .42f}, {.8f, .2f}};
-    Spot out = unit(cross(f.p[1] - f.p[0], f.p[2] - f.p[0]));
+    Spot out = unit_long(cross(f.p[1] - f.p[0], f.p[2] - f.p[0]));
     if (dot(out, f.p[0] - middle) < 0) out = out * -1;
     auto corner = [&](float s, float t) { // on the game's two triangles: (0, 1, 2) and (1, 2, 3)
         const double a = s, b = t; // along the upper edge, down
@@ -309,7 +313,7 @@ static void trim(const Poly& f, Spot middle, bool snow, const u8 (&rgb)[3]) {
 
 static void put_poly(int kind, int tex, const Poly& f, const float (&uv)[4][2], const u8 (&rgb)[3], float low) {
     for (int t = 0; t + 2 < f.n; t++) {
-        const Spot n = unit(cross(f.p[t + 1] - f.p[t], f.p[t + 2] - f.p[t]));
+        const Spot n = unit_long(cross(f.p[t + 1] - f.p[t], f.p[t + 2] - f.p[t]));
         for (int k = t; k < t + 3; k++) put(kind, tex, f.p[k], n, uv[k][0], uv[k][1], rgb, low);
     }
 }
@@ -434,7 +438,7 @@ API int tb_model(const u8* d, int n, int team) { // a .LOD as it is; team: the g
         const int arm = arm_of(hash, m.name);
         if (arm >= 0) {
             float two[2][3];
-            if (s_arms[(size_t)arm].world || p.tex < 0) team_of(team, two); else tb_team((u32)s_tims[(size_t)p.tex].clut, hash, two);
+            if (s_arms[(size_t)arm].world || p.tex < 0) team_of(team, two); else tb_team((u32)s_tims[(size_t)p.tex].clut, hash, s_arms[(size_t)arm].loose, two);
             put_arm(s_arms[(size_t)arm], p, two);
             ours++;
             continue;
