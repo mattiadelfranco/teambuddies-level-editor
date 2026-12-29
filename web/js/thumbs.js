@@ -146,8 +146,8 @@ function render(batches, texMap) {
 }
 
 // the same picture of a thing in its HD look; null: it has none, the original shows
-async function renderHd(entry, name) {
-  const m = await HDM.model(entry, name).p;
+async function renderHd(entry, name, team) {
+  const m = await HDM.model(entry, name, team).p;
   return m && m.how ? drawHd(m) : null;
 }
 function drawHd(m) {
@@ -166,12 +166,12 @@ function drawHd(m) {
   queue = job.catch(() => {});
   return job;
 }
-// thumbnail of a LEVEL model (by name) — key: entry/model
-export async function levelModelThumb(entry, name) {
-  const key = entry + '/' + name.toUpperCase() + HDM.look(), look = HDM.on();
+// thumbnail of a LEVEL model (by name) — key: entry/model. team: the game's number of a team's colour, which only the HD look shows
+export async function levelModelThumb(entry, name, team) {
+  const look = HDM.on(), key = entry + '/' + name.toUpperCase() + HDM.look() + (look && team !== undefined ? '/team' + team : '');
   if (done.has(key)) return done.get(key);
   const p = (async () => {
-    const had = look && await renderHd(String(entry), name);
+    const had = look && await renderHd(String(entry), name, team);
     if (had) return had;
     const j = await api.models3d(entry);
     const b = j.models[name.toUpperCase()];

@@ -53,7 +53,7 @@ let was = '';
 
 const seg = (name, opts, now) => `<div class="seg wide">${opts.map(([v, label]) =>
   `<button type="button" data-do="${name}" data-v="${v}" aria-pressed="${v === now}"${v === now ? ' class="on"' : ''}>${label}</button>`).join('')}</div>`;
-const chip = (i, drag) => `<span class="chip" style="background:${T.COLORS[i % T.COLORS.length]}"${drag ? ` draggable="true" data-chip="${i}"` : ''}>${i + 1}</span>`;
+const chip = (i, drag) => `<span class="chip" style="${T.chipStyle(i)}"${drag ? ` draggable="true" data-chip="${i}"` : ''}>${i + 1}</span>`;
 
 function row(p, i, off) {
   const t = store.ed.teams, battle = t.battles.length > 0, n = store.ed.s0.length;

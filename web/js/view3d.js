@@ -17,7 +17,7 @@ import * as P from './placing.js';
 import * as LABELS from './labels.js';
 import * as CARD from './card.js';
 import * as STAGE from './stage.js';
-import { COLORS } from './teams.js';
+import { COLORS, coloursOfThings } from './teams.js';
 import { PA, setRect } from './playarea.js';
 import { openFor } from './ctxmenu.js';
 import { spots } from './spots.js';
@@ -459,8 +459,8 @@ const rgba = (hex, a) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 
 
 // a thing in its HD look, drawn with the others at the end of its round (flushThings); false: the original has to show
 const things = [];
-function thingHd(entry, name, x, y, z, yaw, tint) {
-  const m = HDM.on() && HDM.model(String(entry), name).mesh;
+function thingHd(entry, name, x, y, z, yaw, tint, team) {
+  const m = HDM.on() && HDM.model(String(entry), name, team).mesh;
   if (!m || !m.how) return false;
   things.push({ mesh: m, x, y, z, yaw, tint });
   return true;
@@ -542,6 +542,7 @@ function render() {
   const list = items3(), on = it => isSelected(it) || P.isLit(it);
   // real models for instances
   if (store.view.layers.obj || P.choosing('in')) {
+    const teams = HDM.on() ? coloursOfThings() : new Map();
     for (const it of list) {
       if (it.k === 'hm' && !thingOwn(it.own, it.tx, it.tz, 0)) drawMesh(E3.gizmo.box, it.tx, heightAt(it.tx, it.tz), it.tz, 0, [1, 0.62, 0.9, 1], null, true);
       if (it.k !== 'in') continue;
@@ -550,7 +551,7 @@ function render() {
       const y = (it.alt || 0) / 8;
       const yaw = instYaw(it.rot), as = OWN.standIn(name);
       if (as && thingOwn(as, it.tx, it.tz, yaw, P.isLit(it) ? [1.7, 1.5, 0.9, 1] : null)) continue;
-      if (thingHd(homeOf(name), name, it.tx, y, it.tz, yaw, P.isLit(it) ? [1.7, 1.5, 0.9, 1] : null)) continue;
+      if (thingHd(homeOf(name), name, it.tx, y, it.tz, yaw, P.isLit(it) ? [1.7, 1.5, 0.9, 1] : null, teams.get(it.i))) continue;
       if (ms) for (const b of ms)
         drawMesh(b, it.tx, y, it.tz, yaw, P.isLit(it) ? [b.col[0] * 1.7, b.col[1] * 1.5, b.col[2] * 0.9, 1] : b.col, b.tex ? E3.texs[b.tex] : null, true);
       else drawMesh(E3.gizmo.box, it.tx, y, it.tz, yaw, [0.55, 0.55, 0.6, 1], null, true);
@@ -732,7 +733,7 @@ function drawPieces(list, ax, az, groundAt) {
       continue;
     }
     const yaw = g.yaw !== undefined ? g.yaw : g.rot === undefined ? g.dat ? Math.PI : 0 : instYaw(g.rot), name = (g.model || '').toUpperCase();
-    const hd = thingHd(g.dat || g.from || homeOf(name), g.dat ? '' : name, x, y, z, yaw, [1, 1, 1, 0.6]);
+    const hd = thingHd(g.dat || g.from || homeOf(name), g.dat ? '' : name, x, y, z, yaw, [1, 1, 1, 0.6], g.team);
     const ms = hd ? null : g.dat ? globalMesh(g.dat) : E3.models && E3.models[name];
     if (ms) for (const b of ms) drawMesh(b, x, y, z, yaw, [b.col[0], b.col[1], b.col[2], 0.6], b.tex ? (g.dat ? GLB.texs.get(b.tex) : E3.texs[b.tex]) : null, true);
     drapedRing(x, z, 0.9, [0.93, 0.76, 0.28, 0.95], 0.1);

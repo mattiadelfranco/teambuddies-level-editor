@@ -13,15 +13,14 @@ int tb_buddy_look(const char* name) { // -1: not a buddy
 }
 namespace { // where hd_buddy.cpp's own names are, before those of game_records.h
 int give_part(u32 hash, int look, int team, const Give& give) { // three corners at a time; 0: the game's own stays, 1: drawn, 2: the drawing has it elsewhere
-    s_unit = HdBuddy();
-    s_unit.unit = 1;
-    const HdBuddy::Part part = hd_buddy_part(hash).part;
+    const u8 (&own)[2][3] = hd_buddy_team(team);
+    const HdBuddy::Part part = hd_buddy_part_of(hash);
     if (part == HdBuddy::NONE) return 0;
     if (part == HdBuddy::HIDDEN) return 2;
     auto send = [&](V3 p, V3 n, V3 out, Rgb c, float low, bool ink) { give({p.x, p.y, p.z}, {n.x, n.y, n.z}, {out.x, out.y, out.z}, {(u8)c.r, (u8)c.g, (u8)c.b}, low, ink); };
     auto things = [&](const std::vector<Thing>& all, bool plain) {
         for (const Thing& t : all) for (size_t i = 0; i < t.t.size(); i++) {
-            const Rgb c = plain ? (part >= HdBuddy::BOOT ? Rgb{42, 38, 38} : Rgb{255, 255, 255}) : t.colour == 0x1000000 ? Rgb{(float)TEAMS[team][0][0], (float)TEAMS[team][0][1], (float)TEAMS[team][0][2]} : rgb(t.colour);
+            const Rgb c = plain ? (part >= HdBuddy::BOOT ? Rgb{42, 38, 38} : Rgb{255, 255, 255}) : t.colour == 0x1000000 ? Rgb{(float)own[0][0], (float)own[0][1], (float)own[0][2]} : rgb(t.colour);
             for (int pass = 0; pass < 2; pass++) for (int k : t.t[i]) send(t.v[(size_t)k], t.n[i], t.out[(size_t)k], c, t.low, pass);
         }
     };
@@ -33,8 +32,7 @@ int give_part(u32 hash, int look, int team, const Give& give) { // three corners
     for (int k = 0; k < pic[1]; k++) { // painted one over the other: each a hair further out
         const int op = PIC_OPS[pic[0] + k];
         const u32 colour = OPS[op].colour;
-        const u8 (&own)[2][3] = TEAMS[team];
-        const Rgb plain = colour < 0x1000000 ? rgb(colour) : colour < 0x3000000 ? Rgb{(float)own[(colour >> 24) - 1][0], (float)own[(colour >> 24) - 1][1], (float)own[(colour >> 24) - 1][2]} : colour == 0x3000000 ? rgb(team == 8 ? 0xF4F4F0 : 0xF7DC00) : Rgb{255, 255, 255};
+        const Rgb plain = colour < 0x1000000 ? rgb(colour) : colour < 0x3000000 ? Rgb{(float)own[(colour >> 24) - 1][0], (float)own[(colour >> 24) - 1][1], (float)own[(colour >> 24) - 1][2]} : colour == 0x3000000 ? rgb(team == team_colours::YELLOW ? 0xF4F4F0 : 0xF7DC00) : Rgb{255, 255, 255};
         const Area& a = area(op);
         const float up = 0.3f * (float)k;
         auto corner = [&](int cell, float x, float y) {
