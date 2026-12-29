@@ -37,6 +37,20 @@ WEAPON_SETS = os.path.join(os.path.dirname(os.path.abspath(PORT_MAPS)), "weapons
 EDIT_LEVEL = os.environ.get("TB_EDIT_LEVEL", "")
 
 
+def version(root=ROOT):
+    """the version of the editor in a folder, "0" in a checkout of the repository; "" where there is no editor"""
+    try:
+        with open(os.path.join(root, "VERSION"), encoding="utf-8") as f:
+            return f.read(64).strip().lstrip("v") or "0"
+    except OSError:
+        return "0" if os.path.isdir(os.path.join(root, "tools")) else ""
+
+
+def game_name(root, maps):
+    """the name of the game's folder that an editor belongs to: enough to tell two apart, without where they are"""
+    return os.path.basename(os.path.dirname(os.path.abspath(maps) if maps else root))
+
+
 def level_entry(entry):
     """entry as the 4 digits of one of the game's levels (a folder in dat_estratto/bind), its edit inside MODS; else
     ValueError. Every request that names a level goes through here before a file of it is written or removed: a name

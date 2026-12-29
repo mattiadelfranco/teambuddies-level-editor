@@ -52,6 +52,13 @@ than 64 x 64 plays only in a PC port that knows bigger maps (PROTO 34).
   `~/.copilot/mcp-config.json` (VS Code and the Copilot CLI), `~/.lmstudio/mcp.json`. The apps move these: check them when
   one stops finding the editor.
 
+An app has one entry, for one editor, and a computer may have two (two versions of the game side by side), so the page compares the
+app's entry with its own (`command`, script, `--data`, `--maps`). Another one is named with its version and its game's folder, and is
+replaced only when the player presses the button. An app takes up a new entry, or an updated editor, only when it is opened again:
+`--app` in the entry says which app it is, `tb_mcp.py` writes the version it started in `DATA/ai-apps/<app>.json`, and the page asks for
+the app to be opened again until that is its own. A `tb_mcp.py` whose editor was updated meanwhile refuses `start_level`, and the AI
+is told to say which editor it works with.
+
 If the model declines a request, the API may answer with another Claude model (`fallbacks`). Prices in `tb_aichat.py` are
 those of December 2026: the amount shown is worked out from each answer's token counts.
 

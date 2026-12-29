@@ -1,6 +1,10 @@
 """Tells the AI apps on this computer where tb_mcp.py is: writes the settings file of the app the player picks, or gives
 what to paste in another app's. Only the entry NAME is added or replaced; the file as it was is kept beside it
-(.before-team-buddies). Where each app keeps its servers: docs/AI.md."""
+(.before-team-buddies). Where each app keeps its servers: docs/AI.md.
+
+An app has one such entry, and there may be more than one editor on the computer: state() says which one it has. And an
+app takes up a new entry, or an updated editor, only when it is opened again: tb_mcp.py leaves a mark when an app starts it."""
+import contextlib
 import json
 import os
 import re
@@ -9,16 +13,19 @@ import shutil
 import subprocess
 import sys
 
-from tb_paths import DATA, PORT_MAPS, ROOT
+from tb_paths import DATA, PORT_MAPS, ROOT, game_name, version
 
 NAME = "team-buddies"
+OPENED = os.path.join(DATA, "ai-apps")       # <app>.json: the version of this editor that the app started last
 
 
-def server():
+def server(app=""):
     """how an app starts tb_mcp.py; the folders are arguments, as not every app passes an entry's env on"""
     args = [os.path.join(ROOT, "tools", "tb_mcp.py"), "--data", os.path.abspath(DATA)]
     if PORT_MAPS:
         args += ["--maps", os.path.abspath(PORT_MAPS)]
+    if app:
+        args += ["--app", app]
     return {"command": os.path.abspath(sys.executable), "args": args}
 
 
@@ -50,6 +57,7 @@ APPS = {
     "copilot": ("GitHub Copilot", lambda: _home(".copilot", env="COPILOT_HOME"), "mcp-config.json", {"type": "local", "tools": ["*"]}),
     "lmstudio": ("LM Studio", lambda: _home(".lmstudio"), "mcp.json", {}),
 }
+CODE = "code"        # Claude Code: the player runs a line there
 
 
 # ---------------------------------------------------------- an app's file --
@@ -104,28 +112,87 @@ def _write(path, words):
     os.replace(new, path)
 
 
-# --------------------------------------------------------------- the page --
-def _has(app):
-    """is this editor in the app's settings"""
-    _, folders, file, _ = APPS[app]
+# ------------------------------------------------- which editor an app has --
+def opened(app):
+    """tb_mcp.py: the app has started this editor"""
+    if app not in APPS and app != CODE:
+        return
+    try:
+        os.makedirs(OPENED, exist_ok=True)
+        path = os.path.join(OPENED, app + ".json")
+        with open(f"{path}.{os.getpid()}", "w", encoding="utf-8") as f:       # an app may start it twice at once
+            json.dump({"version": version()}, f)
+        os.replace(f.name, path)
+    except OSError:
+        pass                                 # the page then goes on asking to open the app again
+
+
+def _was_opened(app):
+    try:
+        with open(os.path.join(OPENED, app + ".json"), encoding="utf-8") as f:
+            return json.load(f).get("version") == version()
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _entry(path):
+    """the app's entry for an editor, None when it has none"""
+    try:
+        e = _read(path)[1].get(NAME)
+    except (OSError, ValueError):
+        return None
+    return e if isinstance(e, dict) else None
+
+
+def _split(entry):
+    """an entry's command with its arguments, and the app it was written for ("" by hand, or by an editor before 0.5)"""
+    args = entry.get("args")
+    args = [str(a) for a in args] if isinstance(args, list) else []
+    app = ""
+    if "--app" in args[:-1]:
+        at = args.index("--app")
+        app = args[at + 1]
+        del args[at:at + 2]
+    return [str(entry.get("command", "")), *args], app
+
+
+def _other(words):
+    """what the page says of an entry that is not this editor as it runs now"""
+    script = words[1] if len(words) > 1 else ""
+    root = os.path.dirname(os.path.dirname(script))
+    maps = words[words.index("--maps") + 1] if "--maps" in words[:-1] else ""
+    return {"version": version(root) if script else "", "game": game_name(root, maps), "same": os.path.normcase(root) == os.path.normcase(ROOT)}
+
+
+def _has(paths, app):
+    """of an app with its settings in paths: connected, to this editor; other, the editor it has in place of this one;
+    opened, whether it was opened since (None: its entry does not say which app it is, so nobody can know)"""
     s = server()
-    for f in folders():
-        try:
-            e = _read(os.path.join(f, file))[1].get(NAME)
-        except (OSError, ValueError):
-            continue
-        if isinstance(e, dict) and e.get("command") == s["command"] and (e.get("args") or [""])[0] == s["args"][0]:
-            return True
-    return False
+    found = [_split(e) for e in map(_entry, paths) if e]
+    others = [words for words, _ in found if words != [s["command"], *s["args"]]]
+    if not found or others:
+        return {"connected": False, "other": _other(others[0]) if others else None, "opened": None}
+    return {"connected": True, "other": None, "opened": _was_opened(app) if all(name == app for _, name in found) else None}
+
+
+# --------------------------------------------------------------- the page --
+def _of_code():
+    """Claude Code's own file, which only its command writes"""
+    return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~"), ".claude.json")
 
 
 def state():
-    """for the page: the apps, which are here and have this editor already, and what others need"""
-    s = server()
-    line = ["claude", "mcp", "add", "--scope", "user", NAME, "--", s["command"], *s["args"]]
-    return {"apps": [{"id": a, "name": n, "here": bool(folders()), "connected": _has(a)} for a, (n, folders, _, _) in APPS.items()],
-            "json": json.dumps({"mcpServers": {NAME: s}}, indent=2),
-            "line": subprocess.list2cmdline(line) if os.name == "nt" else shlex.join(line)}
+    """for the page: this editor, the apps, which are here and which editor they have, and what others need"""
+    s = server(CODE)
+    code = _has([_of_code()], CODE)
+    lines = [["claude", "mcp", "add", "--scope", "user", NAME, "--", s["command"], *s["args"]]]
+    if code["other"]:                        # it adds none where there is one of that name
+        lines.insert(0, ["claude", "mcp", "remove", "--scope", "user", NAME])
+    return {"version": version(), "game": game_name(ROOT, PORT_MAPS),
+            "apps": [{"id": a, "name": n, "here": bool(folders()), **_has([os.path.join(f, file) for f in folders()], a)}
+                     for a, (n, folders, file, _) in APPS.items()],
+            "code": code, "json": json.dumps({"mcpServers": {NAME: server()}}, indent=2),
+            "line": "\n".join(subprocess.list2cmdline(w) if os.name == "nt" else shlex.join(w) for w in lines)}
 
 
 def connect(app="claude"):
@@ -136,7 +203,10 @@ def connect(app="claude"):
     places = folders()
     if not places:
         raise ValueError(f"{name} was not found on this computer. Install it, open it once, then try again.")
-    entry = {**server(), **more}
+    entry = {**server(app), **more}
+    if not _has([os.path.join(f, file) for f in places], app)["connected"]:
+        with contextlib.suppress(OSError):   # what it had open is not this editor
+            os.remove(os.path.join(OPENED, app + ".json"))
     for f in places:
         path = os.path.join(f, file)
         try:

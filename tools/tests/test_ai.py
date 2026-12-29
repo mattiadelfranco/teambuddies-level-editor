@@ -139,6 +139,83 @@ class ChatTest(unittest.TestCase):
 
 
 class AppsTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        for p in (mock.patch.object(tb_aiconnect, "OPENED", d.name), mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": d.name})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.home = d.name
+
+    def claude(self):
+        return tb_aiconnect.state()["apps"][0]
+
+    def test_an_app_has_to_be_opened_again(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tb_aiconnect, "claude_folders", lambda: [d]):
+            tb_aiconnect.connect()
+            self.assertIs(self.claude()["opened"], False)
+            tb_aiconnect.opened("claude")
+            self.assertIs(self.claude()["opened"], True)
+            tb_aiconnect.connect()                                 # again: it has it open still
+            self.assertIs(self.claude()["opened"], True)
+            with mock.patch.object(tb_aiconnect, "version", lambda *_: "9.9.9"):
+                self.assertIs(self.claude()["opened"], False)      # the editor was updated since
+            path = os.path.join(d, "claude_desktop_config.json")
+            with open(path, "w") as f:                             # added by hand: which app it is, nobody knows
+                json.dump({"mcpServers": {tb_aiconnect.NAME: tb_aiconnect.server()}}, f)
+            self.assertIs(self.claude()["connected"], True)
+            self.assertIsNone(self.claude()["opened"])
+
+    def test_an_app_with_another_editor(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(tb_aiconnect, "claude_folders", lambda: [d]):
+            game = os.path.join(d, "Old game")
+            root = os.path.join(game, "leveleditor", "editor")
+            os.makedirs(os.path.join(root, "tools"))
+            with open(os.path.join(root, "VERSION"), "w") as f:
+                f.write("v0.4.3\n")
+            old = {"command": "python3", "args": [os.path.join(root, "tools", "tb_mcp.py"), "--data", "x", "--maps", os.path.join(game, "maps")]}
+            path = os.path.join(d, "claude_desktop_config.json")
+            with open(path, "w") as f:
+                json.dump({"mcpServers": {tb_aiconnect.NAME: old}}, f)
+            tb_aiconnect.opened("claude")                          # of an earlier time with this editor
+            now = self.claude()
+            self.assertFalse(now["connected"])
+            self.assertEqual(now["other"], {"version": "0.4.3", "game": "Old game", "same": False})
+            tb_aiconnect.connect()
+            self.assertIsNone(self.claude()["other"])
+            self.assertIs(self.claude()["opened"], False)
+            moved = tb_aiconnect.server("claude")
+            moved["args"][2] = "elsewhere"                         # this editor, with the files of another folder
+            with open(path, "w") as f:
+                json.dump({"mcpServers": {tb_aiconnect.NAME: moved}}, f)
+            self.assertTrue(self.claude()["other"]["same"])
+            with open(path, "w") as f:
+                json.dump({"mcpServers": {tb_aiconnect.NAME: {"command": "gone", "args": ["/no/leveleditor/editor/tools/tb_mcp.py"]}}}, f)
+            self.assertEqual(self.claude()["other"]["version"], "")
+            with open(path, "w") as f:
+                json.dump({"mcpServers": {tb_aiconnect.NAME: {"command": 5, "args": "x"}}}, f)
+            self.assertFalse(self.claude()["connected"])
+
+    def test_claude_code_gets_the_other_one_removed(self):
+        self.assertEqual(tb_aiconnect.state()["line"].count("claude mcp"), 1)
+        with open(os.path.join(self.home, ".claude.json"), "w") as f:
+            json.dump({"mcpServers": {tb_aiconnect.NAME: {"command": "x", "args": ["/old/editor/tools/tb_mcp.py"]}}}, f)
+        self.assertTrue(tb_aiconnect.state()["line"].startswith("claude mcp remove --scope user team-buddies\nclaude mcp add"))
+
+    def test_says_which_editor_it_is(self):
+        import tb_mcp
+        done = [tb_ai.text("done")]
+        with mock.patch.object(tb_ai.Desk, "call", lambda *_: (list(done), False)):
+            for name, told in (("start_level", True), ("save_level", True), ("look_closer", False)):
+                got, failed = tb_mcp.DESK.call(name, {})
+                self.assertFalse(failed)
+                self.assertEqual("version" in got[-1]["text"], told, name)
+            with mock.patch.object(tb_mcp, "version", lambda: "9.9.9"):      # updated while the app was open
+                got, failed = tb_mcp.DESK.call("start_level", {})
+                self.assertTrue(failed)
+                self.assertIn("quit this app", got[0]["text"])
+                self.assertFalse(tb_mcp.DESK.call("save_level", {})[1])      # what was begun can be finished
+
     def test_keeps_what_claude_had(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(tb_aiconnect, "claude_folders", lambda: [d]):
             path = os.path.join(d, "claude_desktop_config.json")
@@ -150,7 +227,7 @@ class AppsTest(unittest.TestCase):
             self.assertTrue(tb_aiconnect.state()["apps"][0]["connected"])
             with open(path) as f:
                 now = json.load(f)
-            self.assertEqual(now["mcpServers"].pop(tb_aiconnect.NAME), tb_aiconnect.server())
+            self.assertEqual(now["mcpServers"].pop(tb_aiconnect.NAME), tb_aiconnect.server("claude"))
             self.assertEqual(now, had)
             with open(path + ".before-team-buddies") as f:
                 self.assertEqual(json.load(f), had)
@@ -192,9 +269,10 @@ class AppsTest(unittest.TestCase):
             asks = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
                     {"jsonrpc": "2.0", "method": "notifications/initialized"}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
                     {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "start_level", "arguments": {}}}]
-            r = subprocess.run([sys.executable, os.path.join(TOOLS, "tb_mcp.py"), "--data", d], input="".join(json.dumps(a) + "\n" for a in asks),
+            r = subprocess.run([sys.executable, os.path.join(TOOLS, "tb_mcp.py"), "--data", d, "--app", "claude"], input="".join(json.dumps(a) + "\n" for a in asks),
                                capture_output=True, text=True, timeout=60)
             said = {m["id"]: m["result"] for m in map(json.loads, r.stdout.splitlines())}
+            self.assertEqual(os.listdir(os.path.join(d, "ai-apps")), ["claude.json"])
         self.assertEqual([t["name"] for t in said[2]["tools"]], list(tb_ai.COMMANDS))
         self.assertTrue(said[3]["isError"])                        # no disc's data in that folder: said in words
         self.assertIn("level editor", said[3]["content"][0]["text"])
