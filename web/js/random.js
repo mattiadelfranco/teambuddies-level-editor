@@ -1,6 +1,6 @@
 // Random map: a map that this computer makes from a few choices and a seed, without any AI (tools/tb_randomdesk.py answers).
 // The finished map takes the place of the open one, which is saved before; its code makes the same map on another PC.
-import { api, cfg } from './api.js';
+import { api } from './api.js';
 import { store } from './store.js';
 import { drawPicks, NAMES, UNASKED } from './picks.js';
 import * as INFO from './mapinfo.js';
@@ -104,8 +104,6 @@ export function show(on) {
   if (on && limits) ask();
 }
 export async function start() {
-  $('nav-random').hidden = !(cfg.map && cfg.map.entry);
-  if ($('nav-random').hidden) return;
   try { const was = JSON.parse(localStorage[KEPT]); mine = { ...mine, ...was, special: { ...mine.special, ...was.special } }; } catch (e) {}
   limits = await api.random('limits');
   drawPicks($('rnd-special'), $('rnd-count'), mine.special, keep);

@@ -1,5 +1,5 @@
 // The graphics a map is made for: the original ones, or HD (BETA). One choice for the whole map, saved in its package at
-// once ("graphics" in docs/TBMAP_FORMAT.md): asked when a new map opens, changed in Map info and in Create with AI.
+// once ("graphics" in docs/TBMAP_FORMAT.md): asked when a new map opens, changed in Map info and in Generate, with AI.
 // It is what the map is designed with; the game plays it with the player's own graphics.
 import { store } from './store.js';
 import { api } from './api.js';
@@ -35,7 +35,7 @@ async function load() {
   try { s = await api.tbmap(of); } catch (e) { /* no package: the original look */ }
   if (of !== store.entry || mine !== turn) return;
   isNew = !!s.new;
-  isEmpty = isNew && !!s.empty && !new URLSearchParams(location.search).has('go');      // Random map and Create with AI have their own Map size
+  isEmpty = isNew && !!s.empty && !new URLSearchParams(location.search).has('go');      // Generate a map has their own Map size
   show(s.graphics === 'hd' || onlyHd() ? 'hd' : 'sd');
   if (asked) ask();
 }

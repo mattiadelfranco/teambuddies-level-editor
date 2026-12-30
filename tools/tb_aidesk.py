@@ -1,4 +1,4 @@
-"""The AI's desk inside the open editor (editor_server.py): answers the page's AI section and tb_mcp.py."""
+"""The AI's desk inside the open editor (editor_server.py): answers the With AI way of the page's Generate section and tb_mcp.py."""
 import json
 import os
 import secrets
@@ -38,7 +38,7 @@ class Desk(tb_ai.Desk):
         if self.page_dirty:
             raise tb_ai.Problem("the player has changes in the editor that are not saved: ask them to press Save map, then try again")
         name = self.maps.put(code)
-        return f"\"{name}\" is in the level editor now, and in the game's maps. The map that was there can be brought back with \"Bring back the map before\" in the editor's AI section."
+        return f"\"{name}\" is in the level editor now, and in the game's maps. The map that was there can be brought back with \"Bring back the map before\" in the editor's Generate section, With AI."
 
     # ----------------------------------------------------------- the page --
     def get(self, what, args):
