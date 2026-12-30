@@ -162,8 +162,7 @@ function streamForm(row, k, open, o) {
     + line('Most on the ground', number('max', row[8 + k], 1, 1, 'Most crates on the ground'))
     + (row[8 + k] === 1 && !only ? `<div class="zc-warn">Only one can lie here: the next falls when somebody has picked it up, however short the time
       above is. <button type="button" class="link" data-zmax="${k}">Allow 3</button></div>` : '')
-    + (row[8 + k] > o.crates ? `<div class="zc-warn">More than ${o.crates} only when the battle has “Battle limits” on Extended: whoever starts it chooses that in
-      the launcher. On Original this zone stops at ${o.crates}.</div>` : '')
+    + (row[8 + k] > o.crates ? `<div class="zc-warn">The whole map has room for ${o.crates}: this zone stops there.</div>` : '')
     + `<details data-zd="${k}"${open ? ' open' : ''}><summary>When they begin and stop</summary>${only ? '' : line(k ? 'First one at' : 'First timed one at', time('start', Math.max(0, row[2 + k]), 'When the first one falls'))}`
     + line('They stop', stops + (end > 0 ? ' ' + time('end', end, 'When they stop') : '')) + '</details>';
 }
@@ -205,7 +204,7 @@ export function ruleText(row, starts) {
 
 // F: where the form goes. o: {row (null: the game's default), canReset: null allowed for this zone, effects: its
 // scriptEffects(), write(row), say(text), openRule(n), crates: with so many on the
-// map no more fall (limits.js), moreCrates: the same with the extended limits, null without them}
+// map no more fall (limits.js)}
 const unfolded = [false, false];
 export function render(F, o) {
   const row = o.row || GAME_DEFAULT, preset = o.row && Object.keys(PRESETS).find(n => same(PRESETS[n], row));
@@ -223,10 +222,10 @@ export function render(F, o) {
     ${stream(1, 'Blue crates', 'One blue crate in a pile is enough to build the super version.')}
     <h4>The first ${SHOWN / 60} minutes</h4>${timeline(row)}
     <p class="hint">Each crate falls on a random spot of the square. With ${o.crates} crates on the whole map
-      the next ones wait for room, the blue ones first${o.moreCrates ? `; with ${o.moreCrates} when the battle has “Battle limits” on Extended` : ''}.${o.effects.length ? ' The rule above is left out of this picture.' : ''}</p>`;
+      the next ones wait for room, the blue ones first.${o.effects.length ? ' The rule above is left out of this picture.' : ''}</p>`;
   F.querySelectorAll('[data-zf]').forEach(el => {
     el.onchange = () => {
-      const f = el.dataset.zf, r = change(row, f.slice(0, -1), +f.slice(-1), el.type === 'checkbox' ? el.checked : el.value, o.moreCrates || o.crates);
+      const f = el.dataset.zf, r = change(row, f.slice(0, -1), +f.slice(-1), el.type === 'checkbox' ? el.checked : el.value, o.crates);
       if (r) o.write(r);
       else { o.say('Write a time as minutes:seconds, for example 1:30.'); render(F, o); }
     };

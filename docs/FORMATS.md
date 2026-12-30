@@ -190,8 +190,7 @@ blue, which builds the recipe's second column. Times are game ticks: 25 a second
   each drop makes the interval a fifth longer (`rate * 4915 >> 12`).
 - `end` other than 0 with `rate` 0 is a division by zero.
 - On a map with crate zones of its own the PC port (its `runtime/crate_zones.cpp`, from protocol 32) changes this: a drop
-  that finds no room waits for it, the blue ones first when 40 are on the map (195 when the battle has the launcher's
-  "Battle limits" on Extended), and `end` is only a time.
+  that finds no room waits for it, the blue ones first when 40 are on the map (195 from version 0.20), and `end` is only a time.
 - Each crate falls on a random cell of the zone.
 - A zone without a row (the rows go with the first zones, so only the last can lack one): both streams from the start,
   `rate` 60 (the level's `+0x4c`, 60 in all 48), `max` 5, no end.
@@ -510,7 +509,7 @@ or a turret (**the same one twice takes two**), to each of the map's two special
 that is one, and to each kind in the extra list that is not in the array yet. A tank that follows the toys (below) is
 one of the crates' own by then and takes none, unless the recipes build no vehicle.
 
-From protocol 48 the PC port has room for **32** on a custom map, whatever the launcher's "Battle limits" says, counted the
+From protocol 48 the PC port has room for **32** on a custom map, counted the
 same way. Past them the battle starts all the same: a placed vehicle of a kind with no room becomes another one, and a
 bigger pile's toy is left out. The console's video memory holds the pictures of about 20 different ones: with the HD
 graphics off, a model past that wears another's. The editor's numbers are in `web/js/limits.js`: the new ones when the
@@ -742,7 +741,7 @@ The game reads it in two ways:
   first drop happens to have. The vehicle's model is DAT entry `1120 + index`. The pool holds 18 vehicles,
   those that crates build included. Past the 18th the loader (ENG `0x800A8780`) sets each one up at address 0, and it is
   missing; the PC port leaves them out from its protocol 35. A pile opened with all 18 standing leaves health and ammo.
-  With the launcher's "Battle limits" on Extended the port's pool holds 64, and it refuses a map that places more than 64.
+  From version 0.20 the port's pool holds 64, and it refuses a map that places more than 64.
 - **The tank that follows the toys** (the PC port's own, from its protocol 31): a record whose last `u16` is 1, 0 in all
   the game's levels, places the vehicle this battle's crates build instead of its type's. The type stays when they build
   none, and in older versions of the port: the editor writes 6, a baby tank.

@@ -128,8 +128,8 @@ two nearer each team; hills not wider than about 9 tiles; ways at least 4 tiles 
 - **Vehicles**: any of the game's by name, or `tank from the toys`, the one this battle's crates build. At most 4 kinds of
   turret and vehicle: the game on the disc has room for 8, and what the crates build takes the others (the PC game holds 32, but a
   made map keeps to what works everywhere). A
-  bigger map takes more of them, but never more than 18, copies included: a battle holds no more at once, unless it has the
-  launcher's "Battle limits" on Extended.
+  bigger map takes more of them, but never more than 18, copies included: a battle on the disc holds no more at once (the PC game
+  holds 64).
 - **Launch pads**: `from` throws a buddy to `to`, 6 to 45 tiles; `back` puts a pad there too. They are pictures of the
   ground, so the world must have them: farm, desert, woods, snow (with another level's `textures`), jungle, space.
 - **Power-ups** fall on a spot every so often. **Items** lie on the ground at the start, only in Bomb Ball.
