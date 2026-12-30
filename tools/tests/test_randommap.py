@@ -1,4 +1,5 @@
 """Random maps: their codes, what goes with what, and that a code gives the same map on every PC (docs/LEVELGEN.md)."""
+import itertools
 import json
 import os
 import subprocess
@@ -95,6 +96,35 @@ class ChoicesTest(unittest.TestCase):
         with self.assertRaises(Wrong):
             tb_randommap.choose(1, 0, "temple", "capture")
 
+    def test_what_is_asked_is_what_is_made(self):
+        """every choice of the page with every other: each comes out as it was asked, or is refused in words when no battle has them all"""
+        can, refused = tb_randommap.limits(), 0
+        limits = mock.patch.object(tb_randommap, "limits", lambda: can)
+        with limits:
+            for asked in itertools.product(range(5), ("",) + tb_mapcode.WORLDS, ("",) + tb_mapcode.GOALS, (0,) + tb_mapcode.SIZES, (0, 2, 4, 6, 8, 10, 12)):
+                crazy, world, goal, size, teams = asked
+                possible = any(goal in ("", g) and (not world or world in can["worlds"][g]) and teams <= can["teams"][g][size or 120] for g in tb_mapcode.GOALS)
+                for seed in range(12) if possible else (0,):
+                    if not possible:
+                        refused += 1
+                        with self.assertRaisesRegex(Wrong, "There is no|is for up to", msg=asked):
+                            tb_randommap.choose(seed, *asked)
+                        continue
+                    c = tb_randommap.choose(seed, *asked)
+                    self.assertEqual((c.world if world else "", c.goal if goal else "", c.size if size else 0, c.teams if teams else 0), asked[1:], asked)
+                    self.assertIn(c.world, can["worlds"][c.goal])
+                    self.assertLessEqual(c.teams, can["teams"][c.goal][c.size])
+        self.assertTrue(refused)
+
+    def test_eight_teams_are_never_a_battle_for_four(self):
+        # 64410 is the seed of 2CGH-Z0ZE-D78P: 8 teams were asked, Capture came by chance, and only 4 were made
+        self.assertEqual(tb_randommap.choose(64410, 4, size=64, teams=8)[1:4], ("deathmatch", 8, 64))
+        self.assertEqual({tb_randommap.choose(s, 4, teams=8).goal for s in range(9)}, {"deathmatch", "domination"})
+        self.assertEqual([tb_randommap.choose(1, 0, teams=n).size for n in (4, 8, 10, 12)], [64, 64, 96, 96])
+        for asked, words in ((dict(goal="capture", teams=8), "Capture is for up to 4 teams"), (dict(size=64, teams=10), "A battle on a map of 64 × 64 is for up to 8 teams")):
+            with self.assertRaisesRegex(Wrong, words):
+                tb_randommap.choose(1, **asked)
+
     def test_the_battle_stays_within_what_a_computer_can_play(self):
         for d in degrees.DEGREES:
             for teams in (2, 4, 8, 12):
@@ -127,7 +157,7 @@ class DeskTest(unittest.TestCase):
     def test_says_what_is_wrong(self):
         desk = tb_randomdesk.RandomDesk(mock.Mock(can=lambda: True))
         with mock.patch.object(tb_randomdesk, "OURS", "x"):
-            for body, words in (({"seed": "331G-Z060-WGCX"}, "mistake"), ({"world": "moon"}, "choices"), ({"world": "temple", "goal": "capture"}, "no such battle")):
+            for body, words in (({"seed": "331G-Z060-WGCX"}, "mistake"), ({"world": "moon"}, "choices"), ({"world": "temple", "goal": "capture"}, "There is no Capture in the Temple")):
                 with self.assertRaisesRegex((ValueError, tb_shelf.Problem), words):
                     desk.make(body)
         with mock.patch.object(tb_randomdesk, "OURS", ""), self.assertRaisesRegex(tb_shelf.Problem, "launcher"):

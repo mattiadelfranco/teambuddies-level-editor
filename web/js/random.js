@@ -15,39 +15,49 @@ const DEGREES = [
   ['Crazy', 'It rains crates, or hardly any fall. Black crates drop in the middle, and in Domination the flag there counts double.'],
   ['Total chaos', 'Everything the game has on one map: any weapon in the crates, black crates, the most turrets, vehicles and power-ups.'],
 ];
-const FEW = { capture: 'Capture', bombball: 'Bomb Ball' };
+const GOALS = { deathmatch: 'Death Match', domination: 'Domination', capture: 'Capture', bombball: 'Bomb Ball' };
+const TEAMS = [2, 4, 6, 8, 10, 12], SIZES = [64, 96, 120];
 const CODE = /^\s*[0-9a-z]{4}[- ]?[0-9a-z]{4}[- ]?[0-9a-z]{4}\s*$/i;
 
 let limits = null, state = null, timer = 0, shown = false, putting = false, problem = '';      // problem: why the last thing asked was refused
 let mine = { crazy: 1, goal: '', world: '', size: 0, teams: 0, special: Object.fromEntries(NAMES.map(k => [k, UNASKED.includes(k)])) };
 
+const WORLD = w => w[0].toUpperCase() + w.slice(1);
 const keep = () => { try { localStorage[KEPT] = JSON.stringify(mine); } catch (e) {} };
 const isCode = () => CODE.test($('rnd-seed').value) && /[0-9]/.test($('rnd-seed').value);
-const size = () => mine.size || limits.degrees[mine.crazy].size;
-const mostTeams = () => limits.teams[mine.goal || 'deathmatch'][size()];
+// the battles that go with the choices c, none if they cannot be together (tb_randommap.py choose fills in what is left open by the same rule)
+const goalsFor = c => Object.keys(GOALS).filter(g => (!c.goal || c.goal === g) && (!c.world || limits.worlds[g].includes(c.world)) && c.teams <= limits.teams[g][c.size || 120]);
 
 // ---- the choices ----
 function render() {
-  const d = limits.degrees[mine.crazy], [name, says] = DEGREES[mine.crazy], most = mostTeams(), theirs = Math.min(d.teams, most), code = isCode();
-  if (mine.teams > most) mine.teams = 0;
+  const d = limits.degrees[mine.crazy], [name, says] = DEGREES[mine.crazy], code = isCode(), goals = goalsFor(mine), teams = mine.teams;
+  const size = mine.size || SIZES.find(n => n >= d.size && goals.some(g => teams <= limits.teams[g][n]));
+  const theirs = goals.map(g => Math.min(d.teams, limits.teams[g][size])), most = Math.max(...theirs);
   $('rnd-degree').value = mine.crazy;
   $('rnd-degree').setAttribute('aria-valuetext', name);
   $('rnd-name').textContent = name;
   $('rnd-says').textContent = `${says} Teams have up to ${d.buddies} Buddies${d.buddies > 6 ? ', fewer when there are many teams' : ''}.`;
-  $('rnd-goal').value = mine.goal;
-  for (const o of $('rnd-goal').options) o.disabled = !!(o.value && mine.world && !limits.worlds[o.value].includes(mine.world));
-  $('rnd-world').value = mine.world;
-  for (const o of $('rnd-world').options) o.disabled = !!(o.value && mine.goal && !limits.worlds[mine.goal].includes(o.value));
-  $('rnd-size').options[0].textContent = `By the slider: ${d.size} × ${d.size}`;
-  $('rnd-size').value = mine.size;
-  $('rnd-teams').replaceChildren(new Option(`By the slider: ${mine.goal || theirs <= 4 ? '' : 'up to '}${theirs}`, 0),
-    ...[2, 4, 6, 8, 10, 12].filter(n => n <= most).map(n => new Option(n, n)));
-  $('rnd-teams').value = mine.teams;
-  $('rnd-teams').title = FEW[mine.goal] ? `${FEW[mine.goal]} is for up to 4 teams` : '';
+  // what does not go with the other choices cannot be picked, and says why: nothing chosen is ever changed for the player
+  fill('goal', 'Any', g => !mine.world || limits.worlds[g].includes(mine.world) ? `up to ${limits.teams[g][mine.size || 120]} teams` : `not in the ${WORLD(mine.world)}`);
+  fill('world', 'Any', () => `no ${GOALS[mine.goal]}`);
+  fill('size', `By the slider: ${size} × ${size}`, n => `up to ${limits.teams[mine.goal || 'deathmatch'][n]} teams`);
+  fill('teams', `By the slider: ${theirs.some(n => n < most) ? 'up to ' : ''}${most}`, () => mine.goal && limits.teams[mine.goal][120] <= 4 ? `not in ${GOALS[mine.goal]}` : 'needs a larger map');
+  const fewer = !mine.goal && teams && goals.length < goalsFor({ ...mine, teams: 0 }).length;
+  $('rnd-fits').textContent = fewer ? `With ${teams} teams the battle is ${goals.map(g => GOALS[g]).join(' or ')}.` : '';
   $('rnd-form').classList.toggle('by-code', code);      // a code has all the choices in it
   $('rnd-form').querySelectorAll('.rnd-crazy input, .field select, .special input').forEach(e => { e.disabled = code; });
   $('rnd-seed-says').textContent = code ? 'A code holds every choice: the ones above are not used.'
     : $('rnd-seed').value.trim() ? 'The same seed with the same choices always gives the same map.' : 'Empty: a new map every time.';
+}
+// the options of a choice: those that cannot be with the others are off, with the reason
+function fill(k, open, why) {
+  for (const o of $('rnd-' + k).options) {
+    const v = typeof mine[k] === 'number' ? +o.value : o.value;
+    o.dataset.name ??= o.textContent;
+    o.disabled = !!v && !goalsFor({ ...mine, [k]: v }).length;
+    o.textContent = !v ? open : o.dataset.name + (o.disabled ? ` (${why(v)})` : '');
+  }
+  $('rnd-' + k).value = mine[k];
 }
 function pick(k, v) { mine[k] = v; render(); keep(); }
 
@@ -106,6 +116,7 @@ export function show(on) {
 export async function start() {
   try { const was = JSON.parse(localStorage[KEPT]); mine = { ...mine, ...was, special: { ...mine.special, ...was.special } }; } catch (e) {}
   limits = await api.random('limits');
+  $('rnd-teams').append(...TEAMS.map(n => new Option(n, n)));
   drawPicks($('rnd-special'), $('rnd-count'), mine.special, keep);
   render();
   ask();

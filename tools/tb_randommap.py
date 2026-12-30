@@ -22,6 +22,7 @@ from tb_paths import DATA  # noqa: E402
 
 TRIES = 8            # designs to choose the best from
 STEPS = TRIES + 3    # the world to learn first, which takes as long as some of them
+NAMES = {"deathmatch": "Death Match", "domination": "Domination", "capture": "Capture", "bombball": "Bomb Ball"}
 
 
 def limits():
@@ -34,15 +35,22 @@ def limits():
 
 
 def choose(seed, crazy=0, world="", goal="", size=0, teams=0, special=()):
-    """the choices with what was left open filled in: the world and the battle by the seed, the size and the teams by the degree"""
+    """the choices with what was left open filled in: the world and the battle by the seed, the size and the teams by the degree. What is
+    left open always gives way to what was asked: a battle that holds the teams, a map with room for them (random.js says the same)"""
     can = limits()
-    goals = [g for g in tb_mapcode.GOALS if not world or world in can["worlds"][g]]
-    goal = goal or goals[seed % len(goals)]
-    world = world or can["worlds"][goal][seed // 7 % len(can["worlds"][goal])]
-    size = size or can["degrees"][crazy]["size"]
-    if world not in can["worlds"][goal]:
-        raise tb_mapcode.Wrong(f"There is no such battle in the {world.title()}.")
-    teams = min(teams or can["degrees"][crazy]["teams"], can["teams"][goal][size])
+    degree = can["degrees"][crazy]
+    if goal and world and world not in can["worlds"][goal]:
+        raise tb_mapcode.Wrong(f"There is no {NAMES[goal]} in the {world.title()}.")
+    goals = [g for g in tb_mapcode.GOALS if goal in ("", g) and (not world or world in can["worlds"][g]) and teams <= can["teams"][g][size or max(tb_mapcode.SIZES)]]
+    if not goals:
+        most = max(can["teams"][g][size or max(tb_mapcode.SIZES)] for g in tb_mapcode.GOALS if goal in ("", g))
+        where = f" on a map of {size} × {size}" if size and most < can["teams"][goal or "deathmatch"][max(tb_mapcode.SIZES)] else ""
+        raise tb_mapcode.Wrong(f"{NAMES.get(goal, 'A battle')}{where} is for up to {most} teams.")
+    goal = goals[seed % len(goals)]
+    worlds = can["worlds"][goal]
+    world = world or worlds[seed // 7 % len(worlds)]
+    size = size or next(n for n in tb_mapcode.SIZES if n >= degree["size"] and teams <= can["teams"][goal][n])
+    teams = teams or min(degree["teams"], can["teams"][goal][size])
     return Choices(world, goal, teams, size, crazy, frozenset(special) & set(tb_mapcode.SPECIAL), seed)
 
 
@@ -62,7 +70,7 @@ def check_of(path):
 
 def about(plan):
     """what a battle on the map has of its own, a sentence each"""
-    out = []
+    out = [f"{NAMES[plan['goal']]} for {plan['teams']} teams."]
     if plan.get("buddies"):
         out.append(f"Up to {plan['buddies']} Buddies in a team.")
     pace = plan.get("pace", 1)

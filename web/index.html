@@ -67,7 +67,8 @@
           <div class="field"><label for="rnd-goal">Battle</label><select id="rnd-goal"><option value="">Any</option><option value="deathmatch">Death Match</option><option value="domination">Domination</option><option value="capture">Capture</option><option value="bombball">Bomb Ball</option></select></div>
           <div class="field"><label for="rnd-world">World</label><select id="rnd-world"><option value="">Any</option><option value="park">Park</option><option value="farm">Farm</option><option value="desert">Desert</option><option value="woods">Woods</option><option value="snow">Snow</option><option value="jungle">Jungle</option><option value="temple">Temple</option><option value="space">Space</option></select></div>
           <div class="field"><label for="rnd-size">Map size</label><select id="rnd-size"><option value="0"></option><option value="64">Normal, 64 × 64 tiles</option><option value="96">Large, 96 × 96</option><option value="120">Huge, 120 × 120</option></select></div>
-          <div class="field"><label for="rnd-teams">Teams</label><select id="rnd-teams"><option value="0"></option></select></div>
+          <div class="field"><label for="rnd-teams">Teams</label><select id="rnd-teams" aria-describedby="rnd-fits"><option value="0"></option></select></div>
+          <p id="rnd-fits" class="hint" aria-live="polite"></p>
           <details>
             <summary>What may go on the map <span id="rnd-count" class="count"></span></summary>
             <div id="rnd-special" class="picks special"></div>

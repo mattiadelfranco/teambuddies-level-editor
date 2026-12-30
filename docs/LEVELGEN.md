@@ -30,6 +30,8 @@ runs `tools/tb_randommap.py`, a program of its own that can be stopped.
   unless they are chosen. A map asks for at most 72 Buddies in the whole battle, so that slower computers play it too; whoever starts it
   can have more. How long the battle lasts, the health and who plays are not a map's to say.
 - Whatever the degree, a map has to pass `check.py`. While no design does, the next ones are on calmer ground.
+- **What is asked is what is made** (`choose` in `tb_randommap.py`). A battle, a world or a size left open is one that goes with the rest: with
+  8 teams never Capture, which is for 4, and with 10 never 64 tiles. The page does not let choices be made that no map can have, and says why.
 - **The code** (`tb_mapcode.py`), as `33JH-Z000-0Q8Q`, holds every choice and the seed. A word or a number instead is a seed for the
   choices on the page.
 - **The same map on every PC** takes three things. The worlds are learnt from the files that the game writes of its own, never from the disc
