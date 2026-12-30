@@ -120,6 +120,53 @@ class IntoTest(unittest.TestCase):
             tb_workshop.into({}, mine(icon_png="AAAA"), self.game)
 
 
+class InMapTest(unittest.TestCase):
+    def setUp(self):
+        self.game = game()
+        self.mine = [mine(id="a", name="New A", place=None, shot={"damage": 90}), mine(id="b", name="New B", place=None, shot={"damage": 80}), mine(id="c", name="Old C", place=35)]
+
+    def change(self, numbers, id_, without=None):
+        return tb_workshop.change_map(numbers, self.mine, self.game, id_, without)
+
+    def rows(self, numbers):
+        return {r["name"]: (r["id"], r["toy"], r["changed"]) for r in tb_workshop.in_map(numbers, self.mine, self.game)}
+
+    def test_none_and_all(self):
+        self.assertEqual(self.rows({}), {"New A": ("a", None, False), "New B": ("b", None, False), "Old C": ("c", None, False)})
+        numbers = {}
+        for id_, toy in (("a", 180), ("b", 181), ("c", 35)):
+            r = self.change(numbers, id_)
+            self.assertEqual(r["toy"], toy)
+            numbers = r["numbers"]
+        self.assertEqual(self.rows(numbers), {"New A": ("a", 180, False), "New B": ("b", 181, False), "Old C": ("c", 35, False)})
+        self.assertEqual(self.rows(json.loads(json.dumps(numbers))), self.rows(numbers))      # as the page sends it back
+
+    def test_changed_since_and_brought_up_to_date(self):
+        numbers = self.change(self.change({}, "a")["numbers"], "b")["numbers"]
+        self.mine[1]["shot"] = {"damage": 10}
+        self.assertEqual(self.rows(numbers)["New B"], ("b", 181, True))
+        r = self.change(numbers, "b", 181)
+        self.assertEqual((r["toy"], self.rows(r["numbers"])["New B"]), (181, ("b", 181, False)))      # its number stays: crates build it by that
+        self.mine[2]["weapon"] = {"start_ammo": 99}
+        numbers = self.change({}, "c")["numbers"]
+        self.mine[2]["weapon"] = {"start_ammo": 50}
+        self.assertTrue(self.rows(numbers)["Old C"][2])
+        self.assertFalse(self.rows(self.change(numbers, "c", 35)["numbers"])["Old C"][2])
+
+    def test_another_shot_number_is_no_change(self):
+        numbers = self.change(self.change(self.change({}, "a")["numbers"], "b")["numbers"], None, 180)
+        self.assertEqual(numbers["instead"], 33)            # the toy of weapon 3, that it was made from
+        self.assertEqual(self.rows(numbers["numbers"]), {"New B": ("b", 181, False), "New A": ("a", None, False), "Old C": ("c", None, False)})
+
+    def test_one_that_is_not_the_players(self):
+        numbers = self.change({}, "a")["numbers"]
+        self.mine = []
+        self.assertEqual(self.rows(numbers), {"New A": (None, 180, False)})
+        self.assertEqual(self.change(numbers, None, 180)["numbers"], {})
+        with self.assertRaises(ValueError):
+            self.change({}, "a")
+
+
 class FilesTest(unittest.TestCase):
     def test_saved_and_read_back(self):
         g = game()

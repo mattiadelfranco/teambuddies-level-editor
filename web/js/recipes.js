@@ -5,7 +5,7 @@ import { store } from './store.js';
 import { title, mapName, leftOut, vehiclePlaces } from './statics.js';
 import { room } from './limits.js';
 import { setPadSize } from './teams.js';
-import { notInMap, putInMap } from './workshop.js';
+import { notInMap, openWorkshop, putInMap } from './mapweapons.js';
 import { GROUPS, pickToy, pickWindow, toyCard, toyGroup, toyName, toyPicture } from './itempicker.js';
 
 // the six piles the game knows, in the recipes' order: crates across, up and deep. needs: what the red pile must give,
@@ -140,14 +140,14 @@ function sizeChoice() {
 }
 
 async function choose(i, j) {
-  const p = PILES[i], entry = store.entry, mine = await notInMap().catch(() => []);      // without them the game's are still there
+  const p = PILES[i], entry = store.entry;
   let toys = await pickToy({
     title: `What does “${p.name}” build?`,
     sub: j ? 'with at least one blue crate' : 'all red crates',
     picture: drawPile(p.size, !!j),
     current: store.ed.crates[i][j],
     only: j ? undefined : p.needs, why: p.why,
-    pair: !j, mine,
+    pair: !j, mine: notInMap, makeOne: openWorkshop,
     note: id => tooMany(withToys(i, j, [id])) || noRoom(withToys(i, j, [id]), i, j),
   });
   if (toys && toys[0].id && store.entry === entry) {

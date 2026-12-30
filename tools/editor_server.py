@@ -1511,7 +1511,11 @@ PORT = 8787
 # TB_GAME_RUN, from the launcher: how to start the game, for the workshop's Try it (tb_workshop.try_it)
 GAME_RUN = json.loads(os.environ.get("TB_GAME_RUN") or "null")
 
-# TB_EDITOR_WEAPONS=1: the launcher opened the Weapon workshop on its own, with no map (the page shows nothing else)
+# the two pages, by their address: the map editor, and the Weapon workshop, which the launcher's Weapons page opens and the map editor links
+# to. TB_EDITOR_WEAPONS=1: the launcher started this server for the workshop alone, with no map
+PAGES = {"/": "index.html", "/editor": "index.html", "/weapons": "weapons.html"}
+if os.environ.get("TB_EDITOR_WEAPONS"):
+    PAGES["/"] = "weapons.html"
 
 # The launcher's editor (TB_EDITOR_WORK + TB_EDIT_LEVEL): one custom map per server. A page left open from an earlier
 # one (another map, the same port) has another session and its saves are refused, so it can't write into this map.
@@ -1573,19 +1577,19 @@ def workshop_post(path, body):
             made = tb_shapes.textured(body.get("faces") or [], base64.b64decode(str(body["png"]), validate=True), body.get("low"), body.get("line") is not False)
             return {"ok": True, "model": base64.b64encode(made).decode()}
         return {"ok": True, "model": base64.b64encode(tb_shapes.record(int(str(body.get("mesh")), 16), body.get("faces") or [])).decode()}
-    if path == "/api/workshop_map":          # a map's own set with a weapon in it, or without what is in a toy's place
-        numbers = body.get("numbers") or {}
-        tb_weapons.check(numbers)
-        out, weapon = body.get("without"), body.get("weapon")
-        again = weapon and weapon.get("place") is None and out is not None and int(out) >= tb_weapons.TOYS      # the same number: crates build it by that
-        if out is not None and not again:
-            numbers = tb_workshop.out_of(numbers, int(out), game)
-        if weapon:
-            numbers = tb_workshop.into(numbers, weapon, game, int(out) if again else None)
-        return {"ok": True, "numbers": numbers}
     numbers = tb_workshop.set_of(body.get("weapons") or [], game)      # /api/workshop_file: the bytes of a .tbweapons
     name = str(body.get("name") or "My weapons")
     return {"ok": True, "file": tb_weapons.file_name(name), "data": base64.b64encode(tb_weapons.pack(name, "", numbers)).decode()}
+
+
+def map_weapons_post(path, body):
+    """the player's own weapons and the set of the map being edited, for the map editor"""
+    game = game_weapons()
+    mine, numbers = tb_workshop.all_of(WEAPON_SETS, game), body.get("numbers") or {}
+    if path == "/api/weapons_in_map":
+        return {"ok": True, "weapons": tb_workshop.in_map(numbers, mine, game)}
+    without = body.get("without")            # /api/map_weapon
+    return {"ok": True, **tb_workshop.change_map(numbers, mine, game, body.get("id"), None if without is None else int(without))}
 
 
 def custom_map():
@@ -1721,7 +1725,7 @@ class H(BaseHTTPRequestHandler):
         args = parse_qsl(query, keep_blank_values=True)
         name = "token" if LEGACY_TOKEN_URL else "key"
         given = next((v for k, v in args if k == name), None)
-        if given is not None and self.command == "GET" and path in ("/", "/editor"):
+        if given is not None and self.command == "GET" and path in PAGES:
             if not (hmac.compare_digest(given.encode(), TOKEN.encode()) if LEGACY_TOKEN_URL else take_key(given)):
                 self._refuse("this address was used already" if name == "key" else "wrong token")
                 return False
@@ -1777,9 +1781,9 @@ class H(BaseHTTPRequestHandler):
         if not self._allowed():
             return
         self.path, _, self.query = self.path.partition("?")   # the page's own ?level=NNNN is for main.js
-        if self.path in ("/", "/editor"):
-            return self._file(os.path.join(WEB, "index.html"))
-        if self.path.startswith(("/js/", "/css/")) or self.path == "/editor.css":
+        if self.path in PAGES:
+            return self._file(os.path.join(WEB, PAGES[self.path]))
+        if self.path.startswith(("/js/", "/css/")) or self.path in ("/editor.css", "/workshop.css"):
             p = os.path.normpath(os.path.join(WEB, self.path.lstrip("/")))
             if p.startswith(WEB) and os.path.isfile(p):
                 return self._file(p)
@@ -1810,7 +1814,7 @@ class H(BaseHTTPRequestHandler):
 
     def _get_level(self):
         if self.path == "/api/config":   # the page: for the PC port's launcher (no ISO build)
-            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map(), "weapons": bool(os.environ.get("TB_EDITOR_WEAPONS")), "try": bool(GAME_RUN)})
+            return self._json({"port": bool(PORT_MAPS), "session": SESSION, "map": custom_map(), "try": bool(GAME_RUN)})
         if self.path.startswith("/api/tbmap/"):   # the package this level was imported from / exported as ({} none)
             entry = self.path.split("/")[-1]
             if not entry.isdigit():
@@ -1992,9 +1996,10 @@ class H(BaseHTTPRequestHandler):
                     return self._json(weapon_post(self.path, body))
                 except (OSError, ValueError) as e:
                     return self._json({"ok": False, "err": str(e)}, 400)
-            if self.path.startswith("/api/workshop_"):
+            theirs = workshop_post if self.path.startswith("/api/workshop_") else map_weapons_post if self.path in ("/api/weapons_in_map", "/api/map_weapon") else None
+            if theirs:
                 try:
-                    return self._json(workshop_post(self.path, body))
+                    return self._json(theirs(self.path, body))
                 except (OSError, ValueError, KeyError, TypeError) as e:
                     return self._json({"ok": False, "err": str(e)}, 400)
             try:   # the level a request changes: one of the game's, its edit in the data folder

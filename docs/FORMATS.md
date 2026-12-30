@@ -451,9 +451,14 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
   `web/js/sheet.js` puts the pictures and the plain colours of the other faces on one sheet. `hd_models` then has the same
   model with the pictures as coarse patches of colour, for a computer that can't draw the other. Such a model has no
   team's colour: when a piece has one, there are only the patches.
+- The workshop is a page of its own, `/weapons` (`web/weapons.html`, `web/js/workshop.js`): `?weapon=<id>` opens it on that weapon,
+  `?new` on the choice of a new one. With `TB_EDITOR_WEAPONS=1` the server is started for it alone, with no map, and `/` is that page too.
 - `/api/workshop`, and by POST `/api/workshop_save`, `_delete`, `_model` (an .obj to an HD drawing, by
-  `tools/hd_arm_obj.py`, or with its .png by `tools/hd_textured_obj.py`), `_build` (the pieces' faces to one, or with `png` to a textured one), `_map` (into a map's set) and `_file` (a `.tbweapons`).
-- `TB_EDITOR_WEAPONS=1` opens the workshop alone, with no map.
+  `tools/hd_arm_obj.py`, or with its .png by `tools/hd_textured_obj.py`), `_build` (the pieces' faces to one, or with `png` to a textured one)
+  and `_file` (a `.tbweapons`) are the workshop's.
+- The map editor has only what puts those weapons in a map (`web/js/mapweapons.js`, "Your weapons" in Crates). The map has a copy, found again
+  by its name: POST `/api/weapons_in_map` says which it has and whether the player's was changed since, `/api/map_weapon` puts one in, brings it up to
+  date with its number (`id` and `without`) or takes it out (`without`).
 - `TB_GAME_RUN`, set by the launcher, is how to start the game: JSON `{"args": [the game, its disc], "ini": its settings,
   "cwd": its folder}`. With it the workshop has "Try it in the game" (POST `/api/workshop_try`): the game starts with
   `--battle-now players=1 cpus=1 map=0 type=0 toys=0 limit=0 give=<weapon>`, `TB_WEAPONS` a set with the weapon alone, a new one

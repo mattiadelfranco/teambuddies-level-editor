@@ -177,6 +177,71 @@ def into(numbers, weapon, game, at=None):
     return numbers
 
 
+# ---- the player's weapons and a map's own set ----
+def _as_it_is(numbers, toy, game):
+    """what a set says of a toy's weapon, whatever number its shot has there"""
+    record = (numbers.get("toys") or {}).get(str(toy)) or {}
+    n = record.get("weapon", game["toys"].get(toy, {}).get("weapon"))
+    weapon = dict((numbers.get("weapons") or {}).get(str(n)) or {})
+    shot = weapon.get("shot")
+    if shot is not None and shot >= tb_weapons.SHOTS:
+        weapon["shot"] = "its own"
+    return record, weapon, (numbers.get("shots") or {}).get(str(shot))
+
+
+def in_map(numbers, weapons, game):
+    """a map's weapons that are not the game's, then the player's that it has not: [{"id": None when it is not among the
+    player's (by its name), "name", "png", "picture": the toy whose picture it has without one, "place", "toy": which one it
+    is in the map or None, "changed": the player's is not as the map has it}]"""
+    numbers, rows, left = tb_weapons.tidy(numbers or {}, game), [], list(weapons)
+    by_icon = {}
+    for t in sorted(game["toys"]):
+        by_icon.setdefault(game["toys"][t]["icon"], t)
+
+    def row(name, png, icon_, place, **more):
+        return {"name": name, "png": png, "picture": by_icon.get(icon_), "place": place, **more}
+    for toy, record in sorted(((int(t), r) for t, r in (numbers.get("toys") or {}).items()), reverse=True):
+        place = toy if toy < tb_weapons.TOYS else None
+        mine = next((w for w in left if w["name"] == record.get("name_en") and w.get("place") == place), None)
+        if mine:
+            left.remove(mine)
+        changed = bool(mine) and _as_it_is(into(numbers, mine, game, None if place is not None else toy), toy, game) != _as_it_is(numbers, toy, game)
+        icon_ = record.get("icon", game["toys"].get(toy, {}).get("icon"))
+        name = record.get("name_en") or game["toys"].get(toy, {}).get("name_en", "")
+        rows.append(row(name, record.get("icon_png"), icon_, place, id=mine["id"] if mine else None, toy=toy, changed=changed))
+    for w in left:
+        icon_ = w.get("icon")
+        if icon_ is None:
+            icon_ = game["toys"][game["weapons"][w["base"]]["toys"][0]]["icon"]
+        rows.append(row(w["name"], w.get("icon_png"), icon_, w.get("place"), id=w["id"], toy=None, changed=False))
+    return rows
+
+
+def change_map(numbers, weapons, game, id_, without):
+    """a map's set with the player's weapon `id_` in it, or None for none, and without the one that is toy `without` there (the
+    same weapon: brought up to date, with its number). {"numbers", "toy": the one it is now, "instead": the game's toy for the
+    crates that built the one taken out}"""
+    numbers = numbers or {}
+    tb_weapons.check(numbers)
+    toy = instead = None
+    if without is not None and id_ is None:
+        n = ((numbers.get("toys") or {}).get(str(without)) or {}).get("weapon")
+        like = ((numbers.get("weapons") or {}).get(str(n)) or {}).get("like")
+        if like is not None:
+            instead = game["weapons"][like]["toys"][0]
+        numbers = out_of(numbers, without, game)
+    if id_ is not None:
+        weapon = next((w for w in weapons if w["id"] == id_), None)
+        if weapon is None:
+            raise ValueError("This weapon is not among yours any more.")
+        had = new_of(numbers)
+        numbers = into(numbers, weapon, game, without if weapon.get("place") is None else None)
+        toy = weapon.get("place")
+        if toy is None:
+            toy = without if without is not None else next(t for t in new_of(numbers) if t not in had)
+    return {"numbers": numbers, "toy": toy, "instead": instead}
+
+
 # ---- the files ----
 def _folder(sets):
     return os.path.join(sets, "mine")

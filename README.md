@@ -49,7 +49,7 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
 - **Insertion, deletion and duplication** of records everywhere — the tools
   handle the section shifting and offset-table fixups the formats require
 - Two turrets at every base with one click, teams assigned
-- **Weapon workshop**: make weapons of your own from the game's: build their model from simple shapes, put your pictures on them,
+- **Weapon workshop**, a page of its own that the game's launcher opens (Weapons), and the Crates section in another tab: make weapons of your own from the game's: build their model from simple shapes, put your pictures on them,
   choose what they fire and how it looks, what they do, their sound, icon and name, seen in a buddy's hands and tried in a battle with one click; for the PC game's HD graphics, in a map (its Crates page has them too) or in a set of the launcher
 - **3D models of your own on the map**: bring in what you made in Blender or another 3D program (`.glb`, or `.obj` with its `.png`), as round
   and detailed as you like, put it down as a decoration or let an object of the map take its look; for the PC game's HD graphics

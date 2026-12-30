@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Weapon workshop · Team Buddies</title>
+<link rel="stylesheet" href="/editor.css">
+<link rel="stylesheet" href="/workshop.css">
+</head>
+<body>
+<header id="topbar">
+  <h1>Weapon workshop</h1>
+  <span class="grow"></span>
+  <button type="button" id="ws-undo" class="pill">Undo</button>
+  <button type="button" id="ws-try" class="pill" title="Starts a battle on this computer with this weapon already in hand" hidden><svg class="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>Try it in the game</button>
+  <button type="button" id="ws-export" class="pill" title="A file for the PC game with this weapon in it">Export .tbweapons</button>
+  <button type="button" id="ws-save" class="pill main">Save weapon</button>
+</header>
+<div id="workshop">
+  <aside id="ws-left">
+    <h2>My weapons</h2>
+    <p class="lead">Weapons you make. The game’s own stay as they are.</p>
+    <button type="button" class="add" id="ws-new">+ New weapon</button>
+    <div id="ws-list"></div>
+    <div class="box" id="ws-start"><h3>How it works</h3><ol><li>Pick a weapon of the game to start from.</li><li>Change its look, what it fires, its power and its sound.</li><li>Save it: it is in the launcher, for your sets and your maps.</li></ol></div>
+    <span class="grow"></span>
+    <p class="hint" id="ws-hd"><b>Needs the HD graphics.</b> Before a battle with your weapons, the game asks every player to turn HD on.</p>
+  </aside>
+  <main id="ws-stage">
+    <canvas id="ws-cv" tabindex="0" role="img" aria-label="Your weapon in a Buddy’s hands. Drag, or use the arrow keys, to turn it."></canvas>
+    <div id="ws-title"><input id="ws-name" type="text" maxlength="28" spellcheck="false" aria-label="Name of the weapon"><span id="ws-from"></span></div>
+    <div id="ws-busy" role="status" hidden>Making your model…</div>
+    <div id="ws-empty" hidden><h2>Make your first weapon</h2><p class="lead">Start from one of the game’s and make it yours: its model, its colours, what it fires, its power, its icon.</p><button type="button" class="pill main" id="ws-first">+ New weapon</button></div>
+    <div id="ws-bar"><span>Team</span><span id="ws-teams" role="group" aria-label="The Buddy’s team"></span><span class="ws-hint">Drag to turn</span><button type="button" class="round" id="ws-spin" title="See it from the other side" aria-label="See it from the other side"></button><button type="button" class="pill" id="ws-fire"></button></div>
+    <div id="toast" role="status" hidden><span></span><button type="button" class="round" id="toast-x" aria-label="Close"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  </main>
+  <aside id="ws-side" hidden></aside>
+</div>
+<script type="module" src="/js/workshop.js"></script>
+</body>
+</html>
