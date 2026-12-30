@@ -136,12 +136,14 @@ export function pickWindow({ title, sub, picture, extra }) {
 
 // opts: {title, sub, picture (an element), current (toy id), only (a group: the others can't be picked), why (the
 // reason), pair (a normal toy: offer its mega partner too), note(id) -> a warning or ''}
-// mine: the player's own weapons that are not among the toys yet, [{id, name, png or toy: its picture}]
+// mine(): the player's own weapons that are not among the toys yet, a promise of [{id, name, png or toy: its picture}]; makeOne(): opens where they are
+// made, in another tab
 // answers [toy] or [toy, mega partner], or [{id}] of `mine`; null when closed without picking
 export function pickToy(opts) {
   let picked = opts.current;
   let group = opts.only || toyGroup(picked) || 'weapon';
-  const mine = opts.only && opts.only !== 'weapon' ? [] : opts.mine || [];
+  const weaponsToo = !!opts.mine && (!opts.only || opts.only === 'weapon');
+  let mine = [];
 
   const search = el('input');
   search.type = 'text';
@@ -233,9 +235,14 @@ export function pickToy(opts) {
     const has = g => store.cat.toys.map((t, i) => i).filter(i => toyGroup(i) === g && toyName(i).toLowerCase().includes(q));
     const isOwn = i => toyGroup(i) === 'weapon' && !!store.cat.toys[i].own;      // of the player's, in the map already
     const own = shown && shown !== 'weapon' ? [] : [...has('weapon').filter(isOwn).map(card), ...mine.filter(m => m.name.toLowerCase().includes(q)).map(mineCard)];
-    if (own.length) {
-      const box = el('div', 'pk-grid');
+    if (own.length || weaponsToo && !q && (!shown || shown === 'weapon')) {
+      const box = el('div', 'pk-grid'), add = el('button', 'toy pk-new');
       box.append(...own);
+      add.type = 'button';
+      add.title = 'Opens the Weapon workshop in another tab. Save the weapon there, come back, and it is here.';
+      add.append(el('span', 'toy-pic', '+'), el('span', 'toy-name', 'New weapon ↗'));
+      add.onclick = () => opts.makeOne();
+      if (weaponsToo && !q) box.append(add);
       grid.append(el('h4', '', 'Your weapons'), box);
       if (shown) grid.append(el('h4', '', GROUPS.weapon));
     }
@@ -253,7 +260,11 @@ export function pickToy(opts) {
   }
   search.oninput = list;
 
+  const again = () => opts.mine().then(all => { if (JSON.stringify(all) !== JSON.stringify(mine)) { mine = all; list(); } }).catch(e => store.say('⚠ Your weapons could not be read: ' + e.message));
   list();
   preview();
-  return open();
+  if (!weaponsToo) return open();
+  again();
+  window.addEventListener('focus', again);      // back from where they are made
+  return open().finally(() => window.removeEventListener('focus', again));
 }
