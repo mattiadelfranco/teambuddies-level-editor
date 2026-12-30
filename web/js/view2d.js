@@ -20,6 +20,7 @@ import { openFor } from './ctxmenu.js';
 import { lines } from './mappanel.js';
 import { spots } from './spots.js';
 import { paint as paintGrid } from './gridlines.js';
+import { shows as gridShows } from './grid.js';
 import { map as MAP } from './size.js';
 import * as HDM from './hdmodels.js';
 import { standIn } from './ownmodels.js';
@@ -86,7 +87,7 @@ export function draw() {
   if (v.layers.hm) drawHeightmap();
   if (v.layers.pth) drawPth();
   if (v.layers.kinds) paintKinds(ctx, MAP.w);
-  if (v.grid) paintGrid(ctx, px);
+  if (gridShows()) paintGrid(ctx, px);
   drawSections();
   drawMarkers();
   if (PA.rect) {   // the play area: what is cut away darkened
@@ -160,7 +161,7 @@ export function draw() {
 
 // what is being placed, under the pointer
 function drawGhost() {
-  if (P.armed && cursor) drawPieces(P.armed.ghost || [], ...P.spot(...cursor));
+  if (P.armed && cursor) for (const at of P.ghosts(...cursor)) drawPieces(...at);
 }
 function drawPieces(list, ax, az) {
   for (const g of list) {

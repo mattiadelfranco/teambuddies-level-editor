@@ -15,6 +15,8 @@ import * as PATHS from './paths.js';
 import * as PANEL from './mappanel.js';
 import * as LOOK from './look.js';
 import * as GRID from './grid.js';
+import * as SYMMETRY from './symmetry.js';
+import * as SYMBAR from './symmetrybar.js';
 import * as GUIDE from './guide.js';
 import * as GENERATE from './generate.js';
 import * as V3 from './view3d.js';
@@ -197,6 +199,7 @@ export function initUI() {
   rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('pt-list')); rowsOnMap($('fx-list'));
 
   CAT.wire(); GROUND.wire(); FX.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); LOOK.wire(); GRID.wire(); GENERATE.wire(); GUIDE.wire(go);
+  SYMMETRY.wire(); SYMBAR.wire();
   initRecipes();
   CARD.onOpenPaths(() => go('paths'));
   STAGE.onSwitch(() => go('crates'));

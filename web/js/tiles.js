@@ -10,6 +10,8 @@ import { b64u8 } from './api.js';
 import { groundUnderPads } from './padoverlay.js';
 import * as CT from './copythings.js';
 import * as SF from './surface.js';
+import * as SY from './symmetry.js';
+import { QUARTER, isBent, movedTile } from './turns.js';
 import { map as MAP } from './size.js';
 
 // the 8 orientations: (du1,dv1)=M*(63,0), (du2,dv2)=M*(0,63) for the 8
@@ -346,7 +348,7 @@ export function paintAt(tx, tz, alt) {
     if (T.mode === 'shade') {
       // once per tile per stroke, or a drag would darken to black instantly
       if (T._stroked && T._stroked.has(i)) continue;
-      if (T._stroked) T._stroked.add(i);
+      if (T._stroked) for (const k of [i, ...SY.tilesLike(i)]) T._stroked.add(k);      // symmetry darkens those
       shadeTile(i, alt);
     } else if (T.mode === 'clone' && T.cloneDelta) {
       const sx = (i % MAP.n) + T.cloneDelta[0], sz = (i / MAP.n | 0) + T.cloneDelta[1];
@@ -420,17 +422,10 @@ export const thingsNow = () => (T.things && T.clip && T.clip.from === store.entr
 // triangles. (The 4 corner colours are always the same one: the game's, and what Darken makes.)
 export function turnedCopy(c) {
   const w = c.h, h = c.w, recs = new Uint8Array(c.recs.length), hm = new Int16Array(c.hm.length);
-  const from = new DataView(c.recs.buffer, c.recs.byteOffset), to = new DataView(recs.buffer);
   for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) {
-    const src = x * c.w + c.w - 1 - z, a = src * 28, b = (z * w + x) * 28;
-    recs.set(c.recs.subarray(a, a + 28), b);
-    // the picture's corners: its south-west one is written, then the ways from there to the south-east and north-west
-    const [du, dv, eu, ev] = [3, 4, 5, 6].map(k => from.getInt8(a + k));
-    to.setUint16(b, from.getUint16(a, true) + eu, true);
-    recs[b + 2] = c.recs[a + 2] + ev;
-    [-eu, -ev, du, dv].forEach((v, k) => to.setInt8(b + 3 + k, v));
-    const n = x * (c.w + 1) + c.w - 1 - z;       // its north-west corner's height
-    if (c.hm[n] + c.hm[n + c.w + 2] !== c.hm[n + 1] + c.hm[n + c.w + 1]) to.setUint32(b + 24, from.getUint32(a + 24, true) ^ 3, true);
+    const src = x * c.w + c.w - 1 - z, n = x * (c.w + 1) + c.w - 1 - z;       // n: its north-west corner's height
+    const bent = isBent(c.hm[n], c.hm[n + 1], c.hm[n + c.w + 1], c.hm[n + c.w + 2]);
+    recs.set(movedTile(QUARTER, c.recs.subarray(src * 28, src * 28 + 28), bent), (z * w + x) * 28);
   }
   for (let z = 0; z <= h; z++) for (let x = 0; x <= w; x++) hm[z * (w + 1) + x] = c.hm[x * (c.w + 1) + c.w - z];
   const kinds = new Uint8Array(c.kinds.length);

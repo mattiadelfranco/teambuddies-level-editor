@@ -11,8 +11,10 @@ const TILE = 8, HALF = 4;    // in the world's units
 // what a line is: 0 one of every tile, 1 a strong one, 2 the middle of the map
 export const rank = i => (i === map.m ? 2 : (i - map.m) % EVERY ? 0 : 1);
 // how much a line shows, 0 to 1, by the size of a tile on the screen (CSS pixels): from afar the thin ones would be a haze
-export const strength = (r, tilePx) => (r === 2 ? 1 : Math.max(0, Math.min(1, ((r ? EVERY : 1) * tilePx - 4) / 6)));
+// (with the grid hidden only the middle shows, while the map repeats around it: symmetry.js)
+export const strength = (r, tilePx) => (r === 2 ? 1 : !store.view.grid ? 0 : Math.max(0, Math.min(1, ((r ? EVERY : 1) * tilePx - 4) / 6)));
 
+export const shows = () => store.view.grid || store.view.symmetry !== 'off';
 export const snaps = () => store.view.grid && store.view.snap;
 // The place a thing put at canvas world (wx, wz) takes: on a line or in the middle of a tile. middle: for what stands only
 // on whole tiles (a pad, a crate zone), how far its own middle is from a line.

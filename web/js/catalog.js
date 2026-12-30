@@ -106,7 +106,7 @@ export function armPoint(k) {
 // each click is one more point of the route (r; -1: a new one), in the order it is walked; unit: who walks the new one
 export function armRoute(r = -1, unit = -1) {
   const col = It.routeColor(r < 0 ? store.ed.pts.s16.length : r);
-  P.arm({ label: unit >= 0 ? `Route for: ${unitName(store.cat.s6Names[store.ed.s6.records[unit][0]])}` : r < 0 ? 'New route' : 'Route ' + (r + 1), how: 'Click each point in the order it is walked, then press Stop.', many: true,
+  P.arm({ label: unit >= 0 ? `Route for: ${unitName(store.cat.s6Names[store.ed.s6.records[unit][0]])}` : r < 0 ? 'New route' : 'Route ' + (r + 1), how: 'Click each point in the order it is walked, then press Stop.', many: true, alone: true,
     img: dotPic(col), ghost: [{ dx: 0, dz: 0, square: 0.3, col }],
     put: (wx, wz) => {
       let got;

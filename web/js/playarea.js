@@ -6,6 +6,7 @@
 import { store } from './store.js';
 import { items, moveItem, deleteSelection } from './items.js';
 import * as TL from './tiles.js';
+import { alone } from './symmetry.js';
 import { map as MAP } from './size.js';
 
 export const PA = {
@@ -23,8 +24,9 @@ export function setRect(ax, az, bx, bz) {
 
 const inside = (r, tx, tz) => tx >= r[0] && tx <= r[2] && tz >= r[1] && tz <= r[3];
 
-// the cut; returns a line for the page to say, or throws with the reason
-export function apply() {
+// the cut; returns a line for the page to say, or throws with the reason. It is of the whole map: symmetry has nothing to add
+export const apply = () => alone(cut);
+function cut() {
   let r = PA.rect;
   if (!r) throw new Error('Draw the part to keep first.');
   if (r[2] - r[0] < 12 || r[3] - r[1] < 12) throw new Error('Too small: keep at least 12 x 12 tiles.');

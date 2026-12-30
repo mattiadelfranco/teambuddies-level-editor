@@ -92,7 +92,7 @@ export class Lines {
     gl.uniform1fv(at.uWide, WIDE);
     gl.depthMask(false);
     for (const [colours, edge] of [[DARK, EDGE], [LIGHT, 0]]) {
-      gl.uniform4fv(at.uCol, colours.flat());
+      gl.uniform4fv(at.uCol, colours.flatMap((c, r) => (store.view.grid || r === 2 ? c : [0, 0, 0, 0])));
       gl.uniform1f(at.uEdge, edge);
       gl.drawArrays(gl.TRIANGLES, 0, this.count);
     }

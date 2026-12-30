@@ -144,7 +144,7 @@ function addTemplate(kind) {
     render();
     const say = step.say.charAt(0).toUpperCase() + step.say.slice(1), put = p => { places.push(p); next(); };
     if (step.object) chooseObject({ label: say, stopped: cancel, had: () => places, put });
-    else P.arm({ label: say, how: 'Click it on the map.', once: true, stopped: cancel, ghost: [{ dx: 0, dz: 0, square: 2, col: '#ffc061' }], put: (x, z) => put({ x, z }) });
+    else P.arm({ alone: true, label: say, how: 'Click it on the map.', once: true, stopped: cancel, ghost: [{ dx: 0, dz: 0, square: 2, col: '#ffc061' }], put: (x, z) => put({ x, z }) });
   };
   next();
 }
@@ -260,7 +260,7 @@ export function wire() {
     }
     const s = e.target.closest('.ms-spot');
     if (!s || !s.dataset.move) return;
-    P.arm({ label: 'New place for ' + s.textContent, how: 'Click its new place on the map.', once: true, ghost: [{ dx: 0, dz: 0, square: 0.6, col: '#ffc061' }],
+    P.arm({ alone: true, label: 'New place for ' + s.textContent, how: 'Click its new place on the map.', once: true, ghost: [{ dx: 0, dz: 0, square: 0.6, col: '#ffc061' }],
       put: (wx, wz) => { store.editScript('model', m => MS.moveTo(m, s.dataset.move, wx, wz)); } });
   });
 }
