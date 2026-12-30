@@ -1,7 +1,7 @@
 // The Things section: everything that can be put on the map, with its picture, and what each click on one arms
 // (placing.js). Pictures come from thumbs.js (WebGL renders of the real models).
 import { cfg } from './api.js';
-import { room, EXTENDED } from './limits.js';
+import { room } from './limits.js';
 import { store } from './store.js';
 import * as It from './items.js';
 import * as TH from './thumbs.js';
@@ -252,8 +252,7 @@ export function render() {
   [...$('cat-list').querySelectorAll('details')].forEach((d, i) => { if (open[i]) d.open = true; });
 }
 
-const standingHint = () => `At most ${room().standing} stand on the map at once${room().more
-  ? `, or ${room().more.standing} when the battle has ${EXTENDED}` : ''}: now ${ST.standing()}.`;
+const standingHint = () => `At most ${room().standing} stand on the map at once: now ${ST.standing()}.`;
 
 function defend() {
   let id = P.armed && ST.isTurret(P.armed.kind) ? P.armed.kind : 117, n = 0;      // the one being placed, else the automatic gatling
