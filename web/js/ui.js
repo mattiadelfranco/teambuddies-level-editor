@@ -15,12 +15,16 @@ import * as PATHS from './paths.js';
 import * as PANEL from './mappanel.js';
 import * as LOOK from './look.js';
 import * as GRID from './grid.js';
+import * as SYMMETRY from './symmetry.js';
+import * as SYMBAR from './symmetrybar.js';
 import * as GUIDE from './guide.js';
 import * as GENERATE from './generate.js';
 import * as V3 from './view3d.js';
 import { setSpots } from './spots.js';
 import { dropPics, fillPics } from './hiddenpicker.js';
 import { initRecipes } from './recipes.js';
+import { wire as wireWeapons } from './weaponbox.js';
+import { wire as wireToast } from './toast.js';
 import { crateIcon, GAME_DEFAULT, isOn, sentence } from './zonecard.js';
 
 const $ = id => document.getElementById(id);
@@ -107,20 +111,7 @@ function renderCrates() {
   fillPics($('cr-extras'));
 }
 
-// ---- the message at the bottom: what was done goes by itself, what went wrong stays until it is closed ----
-let gone = 0, about = null;      // about: the step Undo would take back
-function toast() {
-  const t = $('toast'), text = store.log;
-  clearTimeout(gone);
-  t.hidden = !text;
-  if (!text) return;
-  const bad = text.includes('⚠');
-  t.classList.toggle('bad', bad);
-  t.querySelector('span').textContent = text;
-  $('toast-undo').hidden = !store.undoable;
-  about = store.undoable ? store._undo[store._undo.length - 1] : null;
-  if (!bad) gone = setTimeout(() => { t.hidden = true; }, 3500 + text.length * 45);
-}
+let about = null;      // the step that the message's Undo would take back
 
 function rowsOnMap(box) {      // the rows that stand for a thing of the map: shown on it under the pointer, selected with a click
   const all = e => { const b = e.target.closest('[data-item]'), of = b ? [b.dataset.item, ...(b.dataset.also || '').split(' ')] : []; return b ? It.items().filter(o => of.includes(o.k + o.i)) : []; };
@@ -187,7 +178,7 @@ export function initUI() {
   $('ly-coords').onchange = e => { store.view.coords = e.target.checked; $('st-pos').hidden = true; };
   for (const k of ['ground', 'obj']) $('ly-' + k).onchange = e => store.apply(s => { s.view.layers[k] = e.target.checked; }, 'layers');
 
-  $('toast-x').onclick = () => { $('toast').hidden = true; };
+  wireToast();
   $('toast-undo').onclick = () => store.undo();
 
   $('sec-crates').addEventListener('click', e => {
@@ -197,7 +188,9 @@ export function initUI() {
   rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('pt-list')); rowsOnMap($('fx-list'));
 
   CAT.wire(); GROUND.wire(); FX.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); LOOK.wire(); GRID.wire(); GENERATE.wire(); GUIDE.wire(go);
+  SYMMETRY.wire(); SYMBAR.wire();
   initRecipes();
+  wireWeapons();
   CARD.onOpenPaths(() => go('paths'));
   STAGE.onSwitch(() => go('crates'));
   CARD.onOpenPads(() => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'start' }); });
@@ -208,7 +201,11 @@ export function initUI() {
   });
 
   store.onChange(what => {
-    if (what === 'log') { toast(); return; }
+    if (what === 'log') {
+      $('toast-undo').hidden = !store.undoable;
+      about = store.undoable ? store._undo[store._undo.length - 1] : null;
+      return;
+    }
     if (what === 'again') { CARD.reopen(); return; }
     if (what === 'spots' || !store.ed) return;
     if (what === 'mission' || what === 'undo' || what === 'moved') MISSION.render();

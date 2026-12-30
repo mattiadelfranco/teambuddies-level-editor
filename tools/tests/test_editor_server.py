@@ -32,8 +32,8 @@ class ServerTest(unittest.TestCase):
         self.server = self.start()
         self.assertIn("Editor:", self.server.stdout.readline())
 
-    def start(self):
-        env = dict(os.environ, TB_EDITOR_TOKEN=TOKEN, TB_EDITOR_KEYS=KEY, TB_EDITOR_DATA=self.data.name)
+    def start(self, **more):
+        env = dict(os.environ, **more, TB_EDITOR_TOKEN=TOKEN, TB_EDITOR_KEYS=KEY, TB_EDITOR_DATA=self.data.name)
         p = subprocess.Popen([sys.executable, SERVER, str(self.port)], env=env, text=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.addCleanup(p.stdout.close)
@@ -59,6 +59,17 @@ class ServerTest(unittest.TestCase):
             answer += b
         head, _, body = answer.partition(b"\r\n\r\n")
         return int(head.split()[1]), body
+
+    def test_the_workshop_is_a_page_of_its_own(self):
+        title = lambda path: self.get(path)[1].decode().split("<title>")[1].split("</title>")[0]
+        self.assertEqual(title("/"), "Team Buddies map editor")
+        self.assertNotIn(b"workshop", self.get("/")[1].lower())
+        self.assertEqual(title("/weapons?weapon=x"), "Weapon workshop · Team Buddies")
+        self.assertEqual(self.get("/weapons", cookie=False)[0], 403)
+        self.assertEqual(self.get("/workshop.css")[0], 200)
+        self.port = free_port()                  # as the launcher starts it for the workshop alone
+        self.assertIn("Editor:", self.start(TB_EDITOR_WEAPONS="1").stdout.readline())
+        self.assertEqual(title("/?go=weapons"), "Weapon workshop · Team Buddies")
 
     def test_the_files_the_hd_look_reads(self):
         bind = lambda name, b: b"BIND" + struct.pack("<I", 1) + name.encode().ljust(32, b"\0") + struct.pack("<II", 48, len(b)) + b

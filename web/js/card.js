@@ -98,7 +98,7 @@ function zoneCard(F, i) {
       s.ed.zcfgTouched = true;
     }),
     openRule: n => openRule(n),
-    crates: room().crates, moreCrates: room().more && room().more.crates,
+    crates: room().crates,
   });
   return { title: item('cz', i).lbl };
 }

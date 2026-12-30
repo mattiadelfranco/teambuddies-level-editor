@@ -36,6 +36,8 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
     every turret type, power-up trees/buildings, world bases…)
 - **A grid** over the ground (G), in 3D and from above, counted from the middle of the map: things land on it, so every team
   can get the same distances
+- **Symmetry**: what you place, move, delete, shape or paint on a part of the map is repeated on the others, mirrored or
+  turned, in halves or in four; a map already begun can be made even from one of its parts
 - **Your own textures** on the ground: any picture becomes a tile of the map, plain ground or lava, ice, mud...,
   with edges that blend in or straight ones. The PC port shows it at its full size, to everybody who plays the map
 - **Team-owned turrets** via a tiny optional engine patch: place an auto turret,
@@ -47,7 +49,7 @@ game archive and rebuilds the ISO, and the result runs in any PSX emulator.
 - **Insertion, deletion and duplication** of records everywhere — the tools
   handle the section shifting and offset-table fixups the formats require
 - Two turrets at every base with one click, teams assigned
-- **Weapon workshop**: make weapons of your own from the game's: build their model from simple shapes, put your pictures on them,
+- **Weapon workshop**, a page of its own that the game's launcher opens (Weapons), and the Crates section in another tab: make weapons of your own from the game's: build their model from simple shapes, put your pictures on them,
   choose what they fire and how it looks, what they do, their sound, icon and name, seen in a buddy's hands and tried in a battle with one click; for the PC game's HD graphics, in a map (its Crates page has them too) or in a set of the launcher
 - **3D models of your own on the map**: bring in what you made in Blender or another 3D program (`.glb`, or `.obj` with its `.png`), as round
   and detailed as you like, put it down as a decoration or let an object of the map take its look; for the PC game's HD graphics

@@ -8,9 +8,6 @@
 <body>
 <header id="topbar">
   <h1 id="mapname">Team Buddies</h1>
-  <div class="seg" id="ws-switch" role="group" aria-label="What to make">
-    <button id="ws-map" aria-pressed="true">Map editor</button><button id="ws-open" aria-pressed="false">Weapon workshop</button>
-  </div>
   <select id="level" aria-label="Level"></select>
   <span id="hd-mark" title="This map is made for the HD graphics" hidden>HD <i>BETA</i></span>
   <span id="dirty" role="status"></span>
@@ -24,10 +21,6 @@
   <button id="build" class="pill">Build ISO</button>
   <button id="export" class="pill" title="Make a .tbmap package of the saved level, for the PC game">Export .tbmap</button>
   <button id="save" class="pill main">Save level</button>
-  <button id="ws-undo" class="pill" hidden>Undo</button>
-  <button id="ws-try" class="pill" hidden></button>
-  <button id="ws-export" class="pill" title="A file for the PC game with this weapon in it" hidden>Export .tbweapons</button>
-  <button id="ws-save" class="pill main" hidden>Save weapon</button>
   <button id="help" class="round" title="How it works" aria-label="How it works"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.7-.9 1.4v.3M12 16.5v.1"/></svg></button>
 </header>
 
@@ -181,6 +174,7 @@
         <h3>What they build</h3>
         <div id="tab-recipes"></div>
       </div>
+      <div id="cr-weapons" class="box"></div>
       <div id="cr-extras"></div>
     </section>
 
@@ -388,7 +382,14 @@
     <div id="gridbar">
       <label class="switch" title="Show or hide the grid (G). One square is one tile, and the yellow lines cross in the middle of the map"><input type="checkbox" id="grid-on"> Grid</label>
       <label class="tick" id="grid-more" title="What you place or drag lands on a line or in the middle of a tile" hidden><input type="checkbox" id="grid-snap"> Snap things to it</label>
+      <button type="button" id="sym-open" aria-expanded="false" aria-controls="sym-card" title="Repeat what you do on the other parts of the map, so that every team has the same">Symmetry: <b id="sym-now">Off</b></button>
     </div>
+    <section id="sym-card" aria-label="Symmetry" hidden>
+      <header><h3>Symmetry</h3><button class="round" id="sym-close" aria-label="Close"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <p class="hint">What you place, move, delete, shape or paint is repeated on the other parts, so every team has the same. Paths, rules and areas that hurt or heal are not.</p>
+      <div id="sym-ways"></div>
+      <div id="sym-even"><h4>Already begun the map?</h4><p class="hint">Choose the part to keep: it is copied over the others, and what was there goes. Tunnels stay as they are too.</p><div id="sym-parts"></div></div>
+    </section>
     <canvas id="minimap" width="160" height="160" title="Click to go there"></canvas>
     <section id="guide" aria-label="Your first map" hidden></section>
     <div id="readypop" hidden></div>
@@ -396,7 +397,6 @@
     <div id="st-pos" hidden></div>
   </main>
 </div>
-<div id="workshop" hidden></div>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

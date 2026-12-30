@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cfg } from '../../web/js/api.js';
-import { most, room } from '../../web/js/limits.js';
+import { room } from '../../web/js/limits.js';
 import { store } from '../../web/js/store.js';
 import * as ST from '../../web/js/statics.js';
 
@@ -21,9 +21,9 @@ test('only a PC game that can try a map has the new limits', () => {
     game(port, tries);
     assert.equal(room().kinds, kinds);
   }
-  assert.deepEqual([most('standing'), most('crates')], [18, 40]);
+  assert.deepEqual([room().standing, room().crates], [18, 40]);
   game(true, true);
-  assert.deepEqual([room().standing, most('standing'), room().crates, most('crates')], [18, 64, 40, 195]);
+  assert.deepEqual([room().standing, room().crates], [64, 195]);
 });
 
 test('kinds of vehicle: 8 on a disc image, 32 in the PC game', () => {

@@ -21,6 +21,11 @@ export const SECTION = { s0: 0, fs: 1, hw: 2, cz: 3, s6: 6, tp: 10, pu: 12, fp: 
 export const isRules = k => k === 'bc' || k === 'sw';
 // the markers that are one point of a list in store.ed.pts, and that list
 const LIST = { fs: 's1', hw: 's2', pu: 's12', fp: 's14', hp: 's15' };
+// the records of the things of kind k, in the items' order; those of the script and the waypoints have no list of their own
+export function rowsOf(k) {
+  const st = store.ed;
+  return { s0: st.s0, cz: st.s3, in: st.inst, tr: st.extra, s6: st.s6.records, tp: st.s10, hm: st.scene.placed }[k] || st.pts[LIST[k]];
+}
 const COL = { fs: '#ffd166', hw: '#7bed9f', pu: '#1dd1a1', fp: '#8c5cf5', hp: '#54a0ff' };
 const WP = 1000;         // a waypoint's index: route * WP + its place in the route
 export const wpAt = i => [Math.floor(i / WP), i % WP];

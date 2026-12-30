@@ -10,7 +10,7 @@ import { select, look } from './stage.js';
 import { selectTeam } from './card.js';
 import { save } from './mapinfo.js';
 import { cfg } from './api.js';
-import { room, most, EXTENDED, MOST_PLACED, PICTURES, TABLE } from './limits.js';
+import { room, PICTURES, TABLE } from './limits.js';
 import { map as MAP } from './size.js';
 
 const $ = id => document.getElementById(id);
@@ -19,11 +19,10 @@ let go = () => {};
 
 // the map's all vehicles and turrets, as many as a battle has room for or more: [bad, text, the first of them to show]
 function standingProblem(all) {
-  const { standing, more } = room(), top = most('standing'), them = `${all} turrets and vehicles`;
-  if (more && all > MOST_PLACED) return [true, `${them}: with more than ${MOST_PLACED} the game refuses the map.`, MOST_PLACED];
-  if (all > top) return [false, `${them}, and a battle has room for ${top}: the last ${all - top} in the map’s list will be missing.`, top];
-  if (all > standing) return [false, `${them}: all of them are there only when the battle has ${EXTENDED}. On Original there is room for ${standing}, so the last ${all - standing} in the map’s list will be missing.`, standing];
-  if (all === standing) return [false, `${them}, all that a battle has room for${more ? ` unless it has ${EXTENDED}` : ''}: until one is destroyed, crates give health and ammo instead of a vehicle.`, 0];
+  const { standing, starts } = room(), them = `${all} turrets and vehicles`;
+  if (all > standing && starts) return [true, `${them}: with more than ${standing} the game refuses the map.`, standing];
+  if (all > standing) return [false, `${them}, and a battle has room for ${standing}: the last ${all - standing} in the map’s list will be missing.`, standing];
+  if (all === standing) return [false, `${them}, all that a battle has room for: until one is destroyed, crates give health and ammo instead of a vehicle.`, 0];
   return [];
 }
 
@@ -53,8 +52,8 @@ export function problems() {
     if ([0, 1].some(k => ZC.isOn(row, k) && row[8 + k] === 1 && row[4 + k] !== 0)) say(false, `${z.lbl}: only one crate can lie there, so a new one waits until it is picked up.`, 'Show it', show(z));
     if (run.some(e => e.zone === z.i && e.starts && [0, 1].some(k => ZC.isOn(row, k) && row[4 + k] < 0))) say(false, `${z.lbl}: a rule starts it, but it has no time to stop at, so nothing falls.`, 'Show it', show(z));
   }
-  const { crates, more } = room(), asked = zones.reduce((n, z) => n + ZC.mostWaiting(ed.zcfg[z.i] || ZC.GAME_DEFAULT), 0);
-  if (more && asked > crates) say(false, `The crate zones ask for up to ${asked} crates on the map at once. With “Battle limits” on Original there is room for ${crates}, on Extended for ${more.crates}: the others wait.`, 'Show the zones', () => go('crates'));
+  const { crates, starts } = room(), asked = zones.reduce((n, z) => n + ZC.mostWaiting(ed.zcfg[z.i] || ZC.GAME_DEFAULT), 0);
+  if (starts && asked > crates) say(false, `The crate zones ask for up to ${asked} crates on the map at once, and there is room for ${crates}: the others wait.`, 'Show the zones', () => go('crates'));
   const kinds = ST.vehiclePlaces();
   if (kinds > room().kinds) say(!room().starts, `${kinds} kinds of vehicle and turret, those that crates build included: ${room().starts ? `a battle has room for ${room().kinds}, so some on the map would become another vehicle.` : `with more than ${room().kinds} the battle never starts.`}`, 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
   else if (ed.padSize === 3 && ST.leftOut().length) say(false, 'Some of the bigger piles build what 8 crates build: a battle has no room for more toys.', 'Show what crates build', () => { go('crates'); $('tab-recipes').scrollIntoView({ block: 'center' }); });
@@ -120,15 +119,16 @@ function help() {
     ['Move over it', 'Drag the ground, or click the small map. The arrow at the edge of the panel hides it, for more room'],
     ['Zoom', mac ? 'Mouse wheel, or two fingers up and down' : 'Mouse wheel'],
     ['See all of it', 'Whole map, under the disc'],
-    ['Line things up', 'Turn on Grid, at the bottom. The yellow lines cross in the middle of the map: count from them to give every team the same distances']])}
+    ['Line things up', 'Turn on Grid, at the bottom. The yellow lines cross in the middle of the map: count from them to give every team the same distances'],
+    ['Make it the same for every team', 'Turn on Symmetry, beside Grid: what you do on a part of the map is repeated on the others']])}
     <h3>With the mouse</h3>${r([['Several things at once', 'Hold Shift and drag around them, or click them one by one'], ['Copy, delete', 'Right-click a thing'], ['Stop placing', 'Esc, right-click, or the Stop button'], ['The ground, in its section', 'Right-click it to paste there, turn the copy, paint with its tile, see what it does, or change tool']])}
     <h3>With the keyboard</h3>${r([
     [k(mac ? '⌘' : 'Ctrl') + ' ' + k('Z'), 'Undo' ], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('S'), 'Save'], [k(mac ? '⌘' : 'Ctrl') + ' ' + k('D'), 'Duplicate'], [k('Delete'), 'Delete what is selected'],
     [k('Q') + ' ' + k('E'), 'Turn the map'], [k('+') + ' ' + k('−'), 'Zoom'], [k('G'), 'Show or hide the grid'], [k('Arrows'), 'Move over the map'], [k('Space') + ' and drag', 'Move over the map while you paint or shape it'],
     [k('T') + ' ' + k('C'), 'A team, a crate zone where the pointer is'], [k('H') + ' ' + k('P') + ' ' + k('V'), 'Shape the ground, paint it, put the tool down'], [k('R'), 'Turn the copy to paste, or the tile to paint with']])}
-    ${room().more ? `<h3>How much a battle holds</h3><p class="hint">Whoever starts a battle chooses “Battle limits” in the launcher. A map can count on Extended, but on Original it is played with less.</p>
-    <table class="limits"><tr><th></th><td><b>Original</b></td><td><b>Extended</b></td></tr>${TABLE.map(([what, less, more]) => `<tr><th>${what}</th><td>${less}</td><td>${more}</td></tr>`).join('')}</table>
-    <p class="hint">With either one, a map of your own has room for ${room().kinds} kinds of vehicle and turret and ${room().weapons} weapons, those that crates build included, up to 12 teams, and 4 to 12 buddies in each.</p>` : ''}
+    ${room().starts ? `<h3>How much a battle holds</h3>
+    <table class="limits">${TABLE.map(([what, most]) => `<tr><th>${what}</th><td>${most}</td></tr>`).join('')}</table>
+    <p class="hint">A map of your own has room for ${room().kinds} kinds of vehicle and turret and ${room().weapons} weapons, those that crates build included, up to 12 teams, and 4 to 12 buddies in each.</p>` : ''}
     <footer><button type="button" class="pill" data-again>Show “Your first map” again</button></footer>`;
   document.body.append(d);
   d.querySelector('.round').onclick = () => d.close();

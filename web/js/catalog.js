@@ -1,7 +1,7 @@
 // The Things section: everything that can be put on the map, with its picture, and what each click on one arms
 // (placing.js). Pictures come from thumbs.js (WebGL renders of the real models).
 import { cfg } from './api.js';
-import { room, EXTENDED } from './limits.js';
+import { room } from './limits.js';
 import { store } from './store.js';
 import * as It from './items.js';
 import * as TH from './thumbs.js';
@@ -106,7 +106,7 @@ export function armPoint(k) {
 // each click is one more point of the route (r; -1: a new one), in the order it is walked; unit: who walks the new one
 export function armRoute(r = -1, unit = -1) {
   const col = It.routeColor(r < 0 ? store.ed.pts.s16.length : r);
-  P.arm({ label: unit >= 0 ? `Route for: ${unitName(store.cat.s6Names[store.ed.s6.records[unit][0]])}` : r < 0 ? 'New route' : 'Route ' + (r + 1), how: 'Click each point in the order it is walked, then press Stop.', many: true,
+  P.arm({ label: unit >= 0 ? `Route for: ${unitName(store.cat.s6Names[store.ed.s6.records[unit][0]])}` : r < 0 ? 'New route' : 'Route ' + (r + 1), how: 'Click each point in the order it is walked, then press Stop.', many: true, alone: true,
     img: dotPic(col), ghost: [{ dx: 0, dz: 0, square: 0.3, col }],
     put: (wx, wz) => {
       let got;
@@ -252,8 +252,7 @@ export function render() {
   [...$('cat-list').querySelectorAll('details')].forEach((d, i) => { if (open[i]) d.open = true; });
 }
 
-const standingHint = () => `At most ${room().standing} stand on the map at once${room().more
-  ? `, or ${room().more.standing} when the battle has ${EXTENDED}` : ''}: now ${ST.standing()}.`;
+const standingHint = () => `At most ${room().standing} stand on the map at once: now ${ST.standing()}.`;
 
 function defend() {
   let id = P.armed && ST.isTurret(P.armed.kind) ? P.armed.kind : 117, n = 0;      // the one being placed, else the automatic gatling

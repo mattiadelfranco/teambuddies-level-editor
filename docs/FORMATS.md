@@ -190,8 +190,7 @@ blue, which builds the recipe's second column. Times are game ticks: 25 a second
   each drop makes the interval a fifth longer (`rate * 4915 >> 12`).
 - `end` other than 0 with `rate` 0 is a division by zero.
 - On a map with crate zones of its own the PC port (its `runtime/crate_zones.cpp`, from protocol 32) changes this: a drop
-  that finds no room waits for it, the blue ones first when 40 are on the map (195 when the battle has the launcher's
-  "Battle limits" on Extended), and `end` is only a time.
+  that finds no room waits for it, the blue ones first when 40 are on the map (195 from version 0.20), and `end` is only a time.
 - Each crate falls on a random cell of the zone.
 - A zone without a row (the rows go with the first zones, so only the last can lack one): both streams from the start,
   `rate` 60 (the level's `+0x4c`, 60 in all 48), `max` 5, no end.
@@ -451,9 +450,14 @@ A weapon set is the PC port's (its `docs/TBWEAPONS_FORMAT.md`): `{"weapons": {nu
   `web/js/sheet.js` puts the pictures and the plain colours of the other faces on one sheet. `hd_models` then has the same
   model with the pictures as coarse patches of colour, for a computer that can't draw the other. Such a model has no
   team's colour: when a piece has one, there are only the patches.
+- The workshop is a page of its own, `/weapons` (`web/weapons.html`, `web/js/workshop.js`): `?weapon=<id>` opens it on that weapon,
+  `?new` on the choice of a new one. With `TB_EDITOR_WEAPONS=1` the server is started for it alone, with no map, and `/` is that page too.
 - `/api/workshop`, and by POST `/api/workshop_save`, `_delete`, `_model` (an .obj to an HD drawing, by
-  `tools/hd_arm_obj.py`, or with its .png by `tools/hd_textured_obj.py`), `_build` (the pieces' faces to one, or with `png` to a textured one), `_map` (into a map's set) and `_file` (a `.tbweapons`).
-- `TB_EDITOR_WEAPONS=1` opens the workshop alone, with no map.
+  `tools/hd_arm_obj.py`, or with its .png by `tools/hd_textured_obj.py`), `_build` (the pieces' faces to one, or with `png` to a textured one)
+  and `_file` (a `.tbweapons`) are the workshop's.
+- The map editor has only what puts those weapons in a map (`web/js/mapweapons.js`, "Your weapons" in Crates). The map has a copy, found again
+  by its name: POST `/api/weapons_in_map` says which it has and whether the player's was changed since, `/api/map_weapon` puts one in, brings it up to
+  date with its number (`id` and `without`) or takes it out (`without`).
 - `TB_GAME_RUN`, set by the launcher, is how to start the game: JSON `{"args": [the game, its disc], "ini": its settings,
   "cwd": its folder}`. With it the workshop has "Try it in the game" (POST `/api/workshop_try`): the game starts with
   `--battle-now players=1 cpus=1 map=0 type=0 toys=0 limit=0 give=<weapon>`, `TB_WEAPONS` a set with the weapon alone, a new one
@@ -505,7 +509,7 @@ or a turret (**the same one twice takes two**), to each of the map's two special
 that is one, and to each kind in the extra list that is not in the array yet. A tank that follows the toys (below) is
 one of the crates' own by then and takes none, unless the recipes build no vehicle.
 
-From protocol 48 the PC port has room for **32** on a custom map, whatever the launcher's "Battle limits" says, counted the
+From protocol 48 the PC port has room for **32** on a custom map, counted the
 same way. Past them the battle starts all the same: a placed vehicle of a kind with no room becomes another one, and a
 bigger pile's toy is left out. The console's video memory holds the pictures of about 20 different ones: with the HD
 graphics off, a model past that wears another's. The editor's numbers are in `web/js/limits.js`: the new ones when the
@@ -737,7 +741,7 @@ The game reads it in two ways:
   first drop happens to have. The vehicle's model is DAT entry `1120 + index`. The pool holds 18 vehicles,
   those that crates build included. Past the 18th the loader (ENG `0x800A8780`) sets each one up at address 0, and it is
   missing; the PC port leaves them out from its protocol 35. A pile opened with all 18 standing leaves health and ammo.
-  With the launcher's "Battle limits" on Extended the port's pool holds 64, and it refuses a map that places more than 64.
+  From version 0.20 the port's pool holds 64, and it refuses a map that places more than 64.
 - **The tank that follows the toys** (the PC port's own, from its protocol 31): a record whose last `u16` is 1, 0 in all
   the game's levels, places the vehicle this battle's crates build instead of its type's. The type stays when they build
   none, and in older versions of the port: the editor writes 6, a baby tank.
