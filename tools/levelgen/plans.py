@@ -1,5 +1,7 @@
 """A plan read from a file, checked before anything is built: whoever wrote it, a person or an AI, gets told in words
 what is wrong. The format is in docs/LEVELGEN.md."""
+import tb_toys
+
 from .design import IDEAS
 from .extras import POWERS, TURRETS
 from .kit import WORLDS
@@ -10,7 +12,7 @@ KINDS = ("hill", "plateau", "hollow", "patch", "water")
 SHAPES = ("round", "square", "blob", "ring", "way", "polygon", "outline")
 KNOWN = {"name", "size", "goal", "world", "textures", "teams", "symmetry", "seed", "idea", "ground", "rim", "regions", "landmark",
          "bases", "crates", "points", "about", "pieces", "objects", "furniture", "flowers", "props",
-         "turrets", "vehicles", "jumps", "powerups", "items", "pads"}
+         "turrets", "vehicles", "jumps", "powerups", "items", "pads", "toys", "pace", "buddies", "black", "worth"}
 
 
 def _number(v, low, high, what):
@@ -127,6 +129,15 @@ def check(plan):
         raise ValueError("plan: symmetry must be 1 (none), 2 (half turn) or 4 (quarter turns)")
     if plan.get("pads", 2) not in (2, 3) or plan.get("pads") == 3 and plan["goal"] == "bombball":
         raise ValueError("plan: pads must be 2 or 3, crates wide, and 2 in bombball, which has no crates")
+    if plan.get("toys") is not None and not tb_toys.valid_pairs(plan["toys"]):
+        raise ValueError("plan: toys must be 6 pairs of toys' numbers, what each pile of crates builds")
+    _number(plan.get("pace", 1), .3, 5, "pace, times the wait between crates,")
+    _number(plan.get("buddies", 4), 4, 12, "buddies, the most a team has,")
+    _number(plan.get("worth", 1), 1, 5, "worth, the points of the flag in the middle,")
+    if plan.get("black"):
+        _number(plan["black"], 30, 600, "black, the seconds between two black crates,")
+        if plan["goal"] == "bombball":
+            raise ValueError("plan: no black crates in bombball, which has no crates")
     if plan.get("idea") and plan["idea"] not in IDEAS:
         raise ValueError(f"plan: idea must be one of {', '.join(IDEAS)}")
     _number(plan["seed"], 0, 2 ** 31, "seed")

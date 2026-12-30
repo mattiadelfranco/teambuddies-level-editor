@@ -19,6 +19,7 @@ import * as SYMMETRY from './symmetry.js';
 import * as SYMBAR from './symmetrybar.js';
 import * as GUIDE from './guide.js';
 import * as AI from './ai.js';
+import * as RANDOM from './random.js';
 import * as V3 from './view3d.js';
 import { setSpots } from './spots.js';
 import { dropPics, fillPics } from './hiddenpicker.js';
@@ -30,7 +31,7 @@ const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', 
 
 // ---- sections: each shows on the map only the things it is about ----
 const SECTIONS = {
-  ai: [[0, 3], 'teams and crate zones'], teams: [[0], 'teams'], crates: [[0, 3, 2, 12, It.SECTION.bc], 'teams and crates'], things: [[0, 6], 'teams and units'],
+  ai: [[0, 3], 'teams and crate zones'], random: [[0, 3], 'teams and crate zones'], teams: [[0], 'teams'], crates: [[0, 3, 2, 12, It.SECTION.bc], 'teams and crates'], things: [[0, 6], 'teams and units'],
   paths: [[0, 6, 10, 16], 'teams, units, routes and tunnels'],
   ground: [[0, It.SECTION.ea], 'teams and areas'], rules: [[0, 3, It.SECTION.bc], 'teams, crate zones, black crates and switches'], info: [[0], 'teams'], advanced: [null, 'what you tick'],
 };
@@ -60,9 +61,12 @@ export function go(name) {
   setSpots(null);
   GROUND.show(name === 'ground');
   AI.show(name === 'ai');
+  RANDOM.show(name === 'random');
   if (name === 'rules' && store.ed) MISSION.render();      // the areas may have changed the script
   store.apply(sections, 'layers');
   try { localStorage.tbSection = name; } catch (e) {}
+  const at = new URL(location), asked = at.searchParams.get('go');
+  if (asked && asked !== name) { at.searchParams.delete('go'); history.replaceState(null, '', at); }      // the page loads again where the player is
 }
 export function groundTool(t) { if (now !== 'ground') go('ground'); GROUND.take(t); }
 
@@ -196,7 +200,8 @@ export function initUI() {
   });
   rowsOnMap($('cr-zones')); rowsOnMap($('cr-extras')); rowsOnMap($('pt-list')); rowsOnMap($('fx-list'));
 
-  CAT.wire(); GROUND.wire(); FX.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); LOOK.wire(); GRID.wire(); SYMMETRY.wire(); SYMBAR.wire(); AI.wire(); GUIDE.wire(go);
+  CAT.wire(); GROUND.wire(); FX.wire(); TEAMS.wire(); PANEL.wire(); PATHS.wire(); MISSION.wire(); INFO.wire(); LOOK.wire(); GRID.wire(); SYMMETRY.wire(); SYMBAR.wire(); AI.wire(); RANDOM.wire(); GUIDE.wire(go);
+  for (const b of document.querySelectorAll('[data-to]')) b.onclick = () => go(b.dataset.to);
   initRecipes();
   CARD.onOpenPaths(() => go('paths'));
   STAGE.onSwitch(() => go('crates'));
@@ -235,7 +240,8 @@ export function initUI() {
   let first = 'teams';
   try { if (SECTIONS[localStorage.tbSection]) first = localStorage.tbSection; } catch (e) {}
   return () => {
-    const ai = AI.start(), asked = new URLSearchParams(location.search).get('go');      // the launcher's Create with AI
-    go(ai && asked === 'ai' ? 'ai' : first === 'ai' && !ai ? 'teams' : first);
+    const makes = ['ai', 'random'], can = AI.start(), asked = new URLSearchParams(location.search).get('go');      // the launcher's Random map and Create with AI
+    RANDOM.start();
+    go(can && makes.includes(asked) ? asked : makes.includes(first) && !can ? 'teams' : first);
   };
 }

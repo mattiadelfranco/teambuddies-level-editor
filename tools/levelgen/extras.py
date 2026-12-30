@@ -13,6 +13,8 @@ import tb_statics  # noqa: E402
 
 from . import shapes  # noqa: E402
 from .canvas import FREE, KEPT  # noqa: E402
+from .degrees import DEGREES  # noqa: E402
+from .exact import atan2, cos, hypot, sin  # noqa: E402
 from .level import Hidden, Turret, read  # noqa: E402
 from . import size as SZ
 
@@ -63,14 +65,14 @@ class Names:
 
 def facing(dx, dz):
     """the extra list's angle of something that looks that way: 0 north, 1024 east"""
-    return round(math.atan2(dx, -dz) / math.tau * 4096) & 4095
+    return round(atan2(dx, -dz) / math.tau * 4096) & 4095
 
 
 def _middle_first(t, x, z):
     if "turn" in t:
         return t["turn"] * 1024
     dx, dz = SZ.M - x, SZ.M - z
-    return facing(dx, dz) if math.hypot(dx, dz) > 12 else facing(-dx, -dz)       # in the middle: outwards
+    return facing(dx, dz) if hypot(dx, dz) > 12 else facing(-dx, -dz)       # in the middle: outwards
 
 
 def _put(b, record, x, z, angle, stand):
@@ -93,7 +95,7 @@ def _put(b, record, x, z, angle, stand):
             edges = b.bands("plateau", int(c.at[int(z), int(x)]))      # the edge the game uses most
             if edges:
                 b.draw("plateau", shapes.around(shapes.octagon(x, z, 2), b.folds), {"edge": max(range(len(edges)), key=lambda i: edges[i][2])})
-    spot = min(((math.hypot(q + .5 - x, r + .5 - z), q + .5, r + .5) for r in range(max(int(z) - 3, 1), min(int(z) + 4, SZ.N - 1))
+    spot = min(((hypot(q + .5 - x, r + .5 - z), q + .5, r + .5) for r in range(max(int(z) - 3, 1), min(int(z) + 4, SZ.N - 1))
                 for q in range(max(int(x) - 3, 1), min(int(x) + 4, SZ.N - 1))
                 if b.level_tile(q + .5, r + .5) and not b.wet(int(c.at[r, q]))), default=None)
     if x == round(x) and z == round(z) and b.even(x, z, 1) and not b.wet(int(c.at[int(z), int(x)])):
@@ -115,7 +117,7 @@ def _raw(record):
 
 def owners(pads, x, z):
     """[(how far, which base)], the nearest first: a turret belongs to the nearest"""
-    return sorted((math.hypot(px - x, pz - z), i) for i, (px, pz) in enumerate(pads))
+    return sorted((hypot(px - x, pz - z), i) for i, (px, pz) in enumerate(pads))
 
 
 def turrets(b):
@@ -139,7 +141,7 @@ def _turned(b, t, x, z):
     if "turn" not in t:
         return _middle_first(t, x, z)
     places = b.orbit(*t["at"])                               # each copy turned with its place
-    k = min(range(len(places)), key=lambda i: math.hypot(places[i][0] - x, places[i][1] - z))
+    k = min(range(len(places)), key=lambda i: hypot(places[i][0] - x, places[i][1] - z))
     return (t["turn"] * 1024 + k * 4096 // b.folds) & 4095
 
 
@@ -171,16 +173,16 @@ def jumps(b):
         if not pads:
             b.notes.append("this look has no launch pads")
             return
-        if not 6 <= math.hypot(start[0] - end[0], start[1] - end[1]) <= 45:
+        if not 6 <= hypot(start[0] - end[0], start[1] - end[1]) <= 45:
             b.notes.append(f"a launch pad throws 6 to 45 tiles far, not from {start} to {end}")
             continue
         ends = b.orbit(*end)
-        twin = [k for k, p in enumerate(ends) if math.hypot(p[0] - start[0], p[1] - start[1]) < 3]    # it throws to its own copy
+        twin = [k for k, p in enumerate(ends) if hypot(p[0] - start[0], p[1] - start[1]) < 3]    # it throws to its own copy
         got = _pad(b, pads, start)
         if not got and b.plan.get("idea") and not twin:      # the automatic designer: anywhere around will do
             for a in b.rng.permutation(12):
-                x, z = (start[0] + 9 * math.cos(a * math.pi / 6), start[1] + 9 * math.sin(a * math.pi / 6))
-                if not got and 6 < x < 58 and 6 < z < 58 and math.hypot(x - end[0], z - end[1]) > 8:
+                x, z = (start[0] + 9 * cos(a * math.pi / 6), start[1] + 9 * sin(a * math.pi / 6))
+                if not got and 6 < x < SZ.N - 6 and 6 < z < SZ.N - 6 and hypot(x - end[0], z - end[1]) > 8:
                     got = _pad(b, pads, (x, z))
                     if got:
                         t["from"] = [round(x), round(z)]     # the plan says where it is
@@ -252,7 +254,7 @@ def powerups(b):
         x, z = t["at"]
         busy = [(p, q, 2.5) for p, q in c.pads] + [(v.x, v.z, 2) for v in c.turrets] + [
             ((s[:, 1].mean() + .5) / 2, (s[:, 0].mean() + .5) / 2, 3) for s in map(np.array, c.zones)]
-        spot = min(((math.hypot(q + .5 - x, r + .5 - z) + 5 * any(math.hypot(q + .5 - p, r + .5 - v) < d for p, v, d in busy), q + .5, r + .5)
+        spot = min(((hypot(q + .5 - x, r + .5 - z) + 5 * any(hypot(q + .5 - p, r + .5 - v) < d for p, v, d in busy), q + .5, r + .5)
                     for r in range(SZ.N) for q in range(SZ.N) if abs(q + .5 - x) < 4 and abs(r + .5 - z) < 4 and b.level_tile(q + .5, r + .5) and not b.wet(int(c.at[r, q]))), default=None)
         if abs(x - SZ.M) + abs(z - SZ.M) < 1 and b.even(SZ.M, SZ.M, 1):
             spot = 0, float(SZ.M), float(SZ.M)
@@ -333,36 +335,69 @@ def able(kit, goal):
     return out
 
 
-def random_ones(rng, kit, plan, want):
-    """special things for the automatic designer: a pair of manual turrets over the middle, one that defends each base, and so on"""
-    fold, start, mine = plan["symmetry"], plan["bases"], USUAL[kit.world.name]
-    turn = float(rng.uniform(0, math.pi))
+PLAIN_POWERS = [p for p in POWERS if p and p not in ("random", "phreak", "fishy", "break weapon", "heavy boots")]    # that nobody is sorry to get
+
+
+def most_placed():
+    """turrets and vehicles a random map may have, copies included"""
+    return SZ.most(MOST) if SZ.N == 64 else min(SZ.most(MOST), ROOM - FREE)
+
+
+def random_ones(rng, kit, plan, want, crazy=DEGREES[0]):
+    """special things for the automatic designer: a pair of manual turrets over the middle, one that defends each base, and so on.
+    A crazier map has more of them and of any world; a bigger one has them farther out too"""
+    fold, start = plan["symmetry"], plan["bases"]
+    guns = tuple(TURRETS) if crazy.strange else USUAL[kit.world.name]
+    turn, wide = float(rng.uniform(0, math.pi)), (SZ.N - 64) / 2 * .6
 
     def ring(low, high, lean=0.0):
-        r = float(rng.uniform(low, high))
-        return [round(SZ.M + r * math.cos(turn + lean)), round(SZ.M + r * math.sin(turn + lean))]
+        r = float(rng.uniform(low, high + wide))
+        return [round(SZ.M + r * cos(turn + lean)), round(SZ.M + r * sin(turn + lean))]
     out = {"pads": 3} if "bigpads" in want else {}
+    room = most_placed() // fold                             # each is there as many times as the map has copies
     if "manual" in want:
-        out["turrets"] = [{"turret": str(rng.choice(mine)), "at": ring(8, 15)}]
-    if "auto" in want:
-        guards = []
-        for x, z in start:                                   # beside the way out, 7 to 9 tiles from the base
-            a = math.atan2(SZ.M - z, SZ.M - x) + float(rng.choice([-.7, .7]))
-            r = float(rng.uniform(7, 9))
-            guards.append({"turret": str(rng.choice(mine)), "auto": True, "at": [round(x + r * math.cos(a)), round(z + r * math.sin(a))]})
-        out["turrets"] = out.get("turrets", []) + guards
+        gun = str(rng.choice(guns))
+        out["turrets"] = [{"turret": gun, "at": ring(8, 15)}]
+        room -= 1
     if "vehicles" in want:
         out["vehicles"] = [{"vehicle": TOYS_TANK, "at": ring(10, 18, 1.0)}]
+        room -= 1
+    if "auto" in want and len(start) <= room:                # every base has one, or none
+        guards, kinds = [], [str(rng.choice(guns)) for _ in start]
+        for (x, z), gun_ in zip(start, kinds):               # beside the way out, 7 to 9 tiles from the base
+            a = atan2(SZ.M - z, SZ.M - x) + float(rng.choice([-.7, .7]))
+            r = float(rng.uniform(7, 9))
+            guards.append({"turret": kinds[0] if crazy.strange else gun_, "auto": True, "at": [round(x + r * cos(a)), round(z + r * sin(a))]})
+        out["turrets"] = out.get("turrets", []) + guards
+        room -= len(start)
+    for i in range(crazy.many * max(1, round(SZ.K / 2)) - 1):       # more of them, while a battle has room
+        for key, lean in (("manual", 2.0), ("vehicles", 2.6)):
+            if key not in want or not room:
+                continue
+            at = ring(12, 24, lean + 1.3 * i)
+            if key == "manual":
+                out["turrets"].append({"turret": gun, "at": at})
+            elif crazy.strange and i < 2:
+                out["vehicles"].append({"vehicle": str(rng.choice(sorted(Names(kit.data).vehicles))), "at": at})
+            else:
+                out["vehicles"].append({"vehicle": TOYS_TANK, "at": at})
+            room -= 1
     if "jumps" in want:
-        x, z = start[0]
-        a = math.atan2(SZ.M - z, SZ.M - x)
-        side = float(rng.choice([-.9, .9]))
-        out["jumps"] = [{"from": [round(x + 8 * math.cos(a + side)), round(z + 8 * math.sin(a + side))], "to": ring(6, 10, 1.6)}]
+        out["jumps"] = []
+        for i, (x, z) in enumerate(start[:crazy.many + (SZ.N > 64)]):
+            a = atan2(SZ.M - z, SZ.M - x)
+            side = float(rng.choice([-.9, .9]))
+            far = [round(x + 8 * cos(a + side)), round(z + 8 * sin(a + side))]
+            to = ring(6, 10, 1.6) if SZ.N == 64 and not i else [round(x + 26 * cos(a - side / 3)), round(z + 26 * sin(a - side / 3))]
+            out["jumps"].append({"from": far, "to": to})
     if "powerups" in want:
-        names = [p for p in POWERS if p and p not in ("random", "phreak", "fishy", "break weapon", "heavy boots")]
-        out["powerups"] = [{"at": ring(12, 20, .5 + 1.5 * i), "drops": [str(v) for v in rng.choice(names, 3, replace=False)]} for i in range(1 + (fold == 2))]
+        names = [p for p in POWERS if p] if crazy.strange else PLAIN_POWERS
+        spots = min((1 + (fold == 2)) * crazy.many * max(1, round(SZ.K / 2)), 12 // fold)
+        out["powerups"] = [{"at": ring(12, 20, .5 + 1.5 * i), "drops": [str(v) for v in rng.choice(names, 3, replace=False)],
+                            **({"every": round(60 / crazy.many)} if crazy.many > 1 else {})} for i in range(spots)]
     if "items" in want:
-        out["items"] = [{"at": ring(8, 24, .4 + .6 * i)} for i in range(4)]
+        toys = [str(v) for v in rng.choice(sorted(Names(kit.data).toys), 6, replace=False)] if crazy.strange else []
+        out["items"] = [{"at": ring(8, 24, .4 + .6 * i), **({"item": toys[i % 6]} if toys else {})} for i in range(4 * crazy.many)]
     return out
 
 

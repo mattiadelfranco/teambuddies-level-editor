@@ -103,6 +103,7 @@ class Canvas:
         self.timers, self.items = [], []           # what drops at each of powerups; the toy at each of hidden, or -1
         self.pad = 2                               # how many crates wide the pads are: 2 or 3
         self.pads, self.finale, self.posts, self.homes = [], [], [], []
+        self.centre = None                         # the place to stand nearest the middle: where the black crates fall
         self.pens, self.points, self.route = [], [], []     # of Capture and Domination (objectives.py)
         self.placed = []                       # (piece, row, column, turn), for whoever looks at the result
         self.tiles_of = Counter((int(kit.level.look[r, c]), kit.level.turn[r][c]) for r in range(64) for c in range(64))

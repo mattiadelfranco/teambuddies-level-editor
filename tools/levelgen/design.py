@@ -5,7 +5,19 @@ far from their enemies and from the crates, one crate zone is contested in the m
 """
 import numpy as np
 
-MOST_TEAMS = {"deathmatch": 6, "domination": 6, "capture": 4, "bombball": 4}      # that these designs have room for
+from .degrees import DEGREES
+from .exact import atan2, cos, hypot, sin
+from .objectives import MOST_TEAMS
+
+SMALL_MOST = 4       # teams that the layouts of the game's size have places for; for more the bases go all around
+ROOM_FOR = {64: 8, 96: 12, 120: 12}      # teams a map of each size has room for, their bases far enough from one another
+
+
+def most_teams(goal, side=64):
+    """the most teams a random map can have"""
+    return min(MOST_TEAMS[goal], ROOM_FOR[side])
+
+
 IDEAS = {}
 
 
@@ -79,27 +91,29 @@ def outlines(rng):
         ["plateau", "water", "hill", "patch"], 3, replace=False, p=[.4, .25, .2, .15])], "corners"
 
 
+def accent(rng, at):
+    """a smaller region, sometimes with another inside: a pond on a rise, a hill in a field"""
+    w, h = int(rng.integers(8, 17)), int(rng.integers(7, 13))
+    kind = str(rng.choice(["plateau", "hill", "water", "patch", "hollow"], p=[.38, .2, .2, .12, .1]))
+    out = [dict(kind=kind, shape=str(rng.choice(["blob", "round", "square"], p=[.6, .3, .1])), at=at, size=[w, h])]
+    if kind != "hill" and min(w, h) >= 9 and rng.random() < .55:
+        out.append(dict(kind=str(rng.choice(["water", "patch", "plateau", "hill"])), shape="round", at=at, size=[w - 5, h - 5]))
+    return out
+
+
 def accents(rng, n):
-    """smaller regions around the main ones, some with another inside: a pond on a rise, a hill in a field"""
+    """smaller regions around the main ones"""
     out = []
     for _ in range(n):
         a, d = rng.uniform(0, np.pi), rng.uniform(10, 27)
-        x, z = 32 + d * np.cos(a) * 1.15, 32 - d * np.sin(a) * 1.15
-        at = [int(np.clip(x, 5, 59)), int(np.clip(z, 5, 59))]
-        w, h = int(rng.integers(8, 17)), int(rng.integers(7, 13))
-        kind = str(rng.choice(["plateau", "hill", "water", "patch", "hollow"], p=[.38, .2, .2, .12, .1]))
-        out.append(dict(kind=kind, shape=str(rng.choice(["blob", "round", "square"], p=[.6, .3, .1])), at=at, size=[w, h]))
-        if kind != "hill" and min(w, h) >= 9 and rng.random() < .55:
-            out.append(dict(kind=str(rng.choice(["water", "patch", "plateau", "hill"])), shape="round", at=at, size=[w - 5, h - 5]))
+        x, z = 32 + d * cos(a) * 1.15, 32 - d * sin(a) * 1.15
+        out += accent(rng, [int(np.clip(x, 5, 59)), int(np.clip(z, 5, 59))])
     return out
 
 
 def bases(rng, where, teams):
     """where half of the teams start: the other half is across the map"""
     j = lambda v, n=2: int(v + rng.integers(-n, n + 1))   # noqa: E731
-    if teams > 4:                                           # the corners and the middle of two sides, as far apart as they go
-        e = int(rng.integers(10, 13))
-        return [[e, e], [64 - e, e], [j(32), e] if rng.random() < .5 else [e, j(32)]]
     e = int(rng.integers(12, 16))
     if teams == 2:
         return [[j(e), j(32, 8)]] if rng.random() < .5 else [[j(e + 2), j(e + 2)]]
@@ -110,37 +124,113 @@ def bases(rng, where, teams):
     return [[e, j(e, 1)], [64 - e, j(e, 1)]]
 
 
-def plan(kit, seed, teams=4, name="", what="", goal="deathmatch"):
-    """a plan for one level; the same seed gives the same plan. what: one of IDEAS, or any"""
-    rng = np.random.default_rng(seed)
+def layouts(rng, crazy, what=""):
+    """(the first idea's name, the regions of as many as the degree has, where the first wants the bases)"""
     word = what or str(rng.choice(list(IDEAS)))
     regions, where = IDEAS[word](rng)
+    for other in rng.permutation([k for k in IDEAS if k != word])[:crazy.layouts - 1]:
+        regions += IDEAS[str(other)](rng)[0]
+    return word, regions, where
+
+
+def small(rng, teams, goal, crazy, what):
+    """a layout of the size of the game's maps, as its own are: (idea, fold, regions, bases, crates, flags)"""
+    word, regions, where = layouts(rng, crazy, what)
     fold = 4 if teams == 4 and where in ("corners", "sides") and rng.random() < .15 else 2
     start = bases(rng, where, teams)
     if fold == 4:
         start = start[:1]
-        regions = regions[:2]
+        regions = regions[:2 * crazy.layouts]
     some = (2, 5) if fold == 4 else (0, 4) if goal == "capture" else (3, 8)         # Capture needs room for the pens
-    regions += accents(rng, int(rng.integers(*some)))
+    regions += accents(rng, round(int(rng.integers(*some)) * crazy.more))
     crates = [[32, 32]] if rng.random() < .75 else []
     d = int(rng.integers(13, 20))
     if fold == 4:
         crates.append([32, 32 - d])
     else:
         crates += [[32, 32 - d], [32 - d, 32]] if teams == 4 else [[32, 32 - d]]
-    if teams > 4:                               # crates of its own on every team's way to the middle
-        crates = [[32, 32]] + [[32 + (x - 32) * .55, 32 + (z - 32) * .55] for x, z in start]
-    elif rng.random() < .35:
+    if rng.random() < .35:
         crates = [[32 + (x - 32) * .55, 32 + (z - 32) * .55] for x, z in start] + crates[:1]
+    flags = []
     if goal == "domination":                    # the flags take the best places, the crates fall between them
         flags = [[32, 32]] if rng.random() < .5 else []
         turn = rng.uniform(0, np.pi)
         r = int(rng.integers(11, 18))
-        flags.append([round(32 + r * float(np.cos(turn))), round(32 + r * float(np.sin(turn)))])
+        flags.append([round(32 + r * cos(turn)), round(32 + r * sin(turn))])
         if fold == 2 and not (len(flags) == 1 and rng.random() < .3):
-            flags.append([round(32 - r * float(np.sin(turn))), round(32 + r * float(np.cos(turn)))])
+            flags.append([round(32 - r * sin(turn)), round(32 + r * cos(turn))])
         crates = [p for p in crates if p != [32, 32] or len(flags) < 3] or [[32, 32 - d]]
-    more = {"points": flags} if goal == "domination" else {}
+    return word, fold, regions, start, crates, flags
+
+
+def ring_of_bases(rng, teams, fold, side):
+    """the bases evenly round the map, along its four sides; fewer teams start nearer the middle, or they never meet"""
+    inset = 12 if teams > 4 else 12 + (side - 64) // 5
+    wide = side - 2 * inset
+    step = 4 * wide / teams
+    first, out = float(rng.uniform(0, step)), []
+    for i in range(teams // fold):
+        k, along = divmod(first + i * step, wide)
+        x, z = ((along, 0), (wide, along), (wide - along, wide), (0, wide - along))[int(k) % 4]
+        out.append([round(inset + x), round(inset + z)])
+    return out
+
+
+def shifted(regions, by):
+    """a layout of the game's size in the middle of a bigger map; what comes from the map's side still does"""
+    out = []
+    for s in regions:
+        s = dict(s)
+        if "at" in s:
+            s["at"] = [v + by for v in s["at"]]
+        if "gaps" in s:
+            s["gaps"] = [[x + by, z + by, r] for x, z, r in s["gaps"]]
+        if "points" in s:
+            s["points"] = [[x + by if x else 0, z + by] for x, z in s["points"]]
+        out.append(s)
+    return out
+
+
+DISTRICT = 19        # tiles between the smaller places of a bigger map
+CENTRE = 21          # how far its middle layout reaches
+
+
+def big(rng, teams, goal, crazy, side):
+    """a bigger map, or one with more teams: one of the layouts in the middle, and small places of the game's own
+    measures all around it, more of them and never larger ones"""
+    m = side // 2
+    word, regions, _ = layouts(rng, crazy, str(rng.choice([k for k in IDEAS if k != "outlines"])))     # outlines are 64 tiles wide
+    regions = shifted([s for s in regions if s["shape"] != "outline"], m - 32)
+    fold = 4 if teams in (4, 12) and rng.random() < .5 else 2
+    start = ring_of_bases(rng, teams, fold, side)
+    every = [(x, z) if k == 0 else (side - x, side - z) if k == 2 or fold == 2 else (side - z, x) if k == 1 else (z, side - x)
+             for x, z in start for k in range(fold)]
+    room = 14 if goal == "capture" else 11                              # Capture needs it for the pens
+    for z in range(DISTRICT // 2, m + 1, DISTRICT):
+        for x in range(DISTRICT // 2, (m if fold == 4 else side) + 1, DISTRICT):
+            at = [int(np.clip(v + rng.integers(-4, 5), 6, side - 6)) for v in (x, z)]
+            if hypot(at[0] - m, at[1] - m) > CENTRE and all(hypot(at[0] - p, at[1] - q) > room for p, q in every) and rng.random() < min(.6 * crazy.more, .95):
+                regions += accent(rng, at)
+    near = [[m + (x - m) * f, m + (z - m) * f] for x, z in start for f in [1 - 14 / max(hypot(x - m, z - m), 28)]]
+    crates = [[m, m]] + near
+    for x, z in start if teams <= 6 and side > 64 else []:              # and between two teams, so that no way is without
+        a, r = atan2(z - m, x - m) + np.pi / teams, side * float(rng.uniform(.2, .32))
+        crates.append([m + r * cos(a), m + r * sin(a)])
+    flags = []
+    if goal == "domination":
+        turn, r = float(rng.uniform(0, np.pi)), side * float(rng.uniform(.17, .27))
+        flags = [[m, m]] + [[round(m + r * cos(turn + a)), round(m + r * sin(turn + a))] for a in ((0, np.pi / 2) if fold == 2 else (0,))]
+        crates = crates[1:]
+    return word, fold, regions, start, crates, flags
+
+
+def plan(kit, seed, teams=4, name="", what="", goal="deathmatch", crazy=DEGREES[0], side=64):
+    """a plan for one level; the same seed gives the same plan. what: one of IDEAS, or any"""
+    rng = np.random.default_rng(seed)
+    word, fold, regions, start, crates, flags = small(rng, teams, goal, crazy, what) if side == 64 and teams <= SMALL_MOST else big(rng, teams, goal, crazy, side)
+    more = {"points": flags} if flags else {}
+    if side != 64:
+        more["size"] = side
     return {"name": name, "goal": goal, "world": kit.world.name, "textures": kit.entry, "teams": teams, "symmetry": fold, "seed": int(seed),
             "idea": word, "ground": int(rng.random() < .3), "rim": {"depth": round(float(rng.uniform(2, 4.2)), 1), "steps": int(rng.random() < .6)},
             "regions": regions, "landmark": bool(rng.random() < .6), "bases": start, "crates": crates,
