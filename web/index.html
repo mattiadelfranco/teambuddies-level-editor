@@ -33,7 +33,7 @@
 
 <div id="body">
   <nav id="rail" aria-label="What to edit">
-    <button class="nav" data-go="random" id="nav-random" hidden><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 8.5v.1M15.5 8.5v.1M12 12v.1M8.5 15.5v.1M15.5 15.5v.1" stroke-width="2.6"/></svg>Random</button>
+    <button class="nav" data-go="generate" id="nav-generate" hidden><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 8.5v.1M15.5 8.5v.1M12 12v.1M8.5 15.5v.1M15.5 15.5v.1" stroke-width="2.6"/></svg>Generate</button>
     <button class="nav" data-go="teams"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.5 2.6-5.6 6-5.6s6 2.1 6 5.6M16 5.2a3.2 3.2 0 0 1 0 5.8M17.5 14c2.2.8 3.5 2.6 3.5 5"/></svg>Teams</button>
     <button class="nav" data-go="crates"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 4l16 16M20 4L4 20"/></svg>Crates</button>
     <button class="nav" data-go="things"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-6M12 15c-4 0-6-2.4-6-5.2C6 6 9 3 12 3s6 3 6 6.8C18 12.6 16 15 12 15z"/></svg>Things</button>
@@ -41,118 +41,124 @@
     <button class="nav" data-go="ground"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19l6.5-11 4.5 7 2.5-4L22 19z"/></svg>Ground</button>
     <button class="nav" data-go="rules"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4.5h12l-3 4 3 4H6"/></svg>Rules</button>
     <span class="grow"></span>
-    <button class="nav" data-go="ai" id="nav-ai" hidden><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM19 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>AI</button>
     <button class="nav" data-go="info"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.1"/></svg>Map info</button>
     <button class="nav" data-go="advanced"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Advanced</button>
   </nav>
 
   <aside id="panel">
-    <section id="sec-ai" class="sec">
-      <button id="ai-back" type="button" class="link" hidden>‹ Other ways</button>
-      <div class="ai-head"><h2 id="ai-title">Create with AI</h2><span class="uses-ai">Uses AI</span>
-        <button id="ai-gear" type="button" class="round" aria-expanded="false" aria-controls="ai-settings" title="Key and model" aria-label="Key and model" hidden><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button></div>
-
-      <div id="ai-ways">
-        <p class="lead">You say in words what the map should be, and an AI draws it. It takes an AI app of yours or a paid key, and what you write is sent to the AI’s maker.</p>
-        <button type="button" class="ai-way" data-way="here"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5"/></svg><b>Ask the AI here</b><small>Write what you want and follow it as it draws. Needs a Claude API key, paid by use.</small><em id="ai-has-key" hidden>Key ready</em></button>
-        <button type="button" class="ai-way" data-way="app"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><b>Use an AI app</b><small>Claude, ChatGPT, Grok Build and others: ask in a chat there, with your own plan. No key.</small><em id="ai-has-app" hidden>Added</em></button>
-        <p class="hint">The new map takes the place of the one open here. You can always bring the old one back.</p>
-        <p class="hint ai-none">Rather without AI? <button type="button" class="link" data-to="random">Make a random map</button> on this computer, free.</p>
+    <section id="sec-generate" class="sec">
+      <h2>Generate a map</h2>
+      <p class="lead">Get a whole new map, to play as it is or to change by hand.</p>
+      <div id="gen-ways" class="seg wide" role="tablist" aria-label="Who makes the map">
+        <button id="gen-to-random" type="button" role="tab" aria-controls="gen-random" data-way="random"><b>Random</b><small>No AI, free</small></button>
+        <button id="gen-to-ai" type="button" role="tab" aria-controls="gen-ai" data-way="ai"><b>With AI</b><small>Needs an AI app or a key</small></button>
       </div>
 
-      <div id="ai-here" hidden>
-        <form id="ai-keyform" autocomplete="off">
-          <ol class="ai-steps">
-            <li><b>Get a Claude API key</b><p class="hint">On Anthropic’s site: it needs an account with credit. You pay Anthropic for what you use.</p>
-              <a class="pill" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Open the key page</a></li>
-            <li><b>Paste it here</b>
-              <div class="line"><input id="ai-key" type="password" placeholder="sk-ant-…" aria-label="Claude API key" autocomplete="off" spellcheck="false"><button class="pill main">Use this key</button></div>
-              <p class="hint">It stays on this computer.</p></li>
-          </ol>
-          <p class="hint">What you write, and pictures of the maps with the game’s own art, go to Anthropic.</p>
-        </form>
-        <div id="ai-settings" class="box" hidden>
-          <div class="field"><label for="ai-model">Model</label><select id="ai-model"></select></div>
-          <div class="field"><label>API key</label><span id="ai-end"></span><span class="grow"></span><button id="ai-forget" type="button" class="link">Remove</button></div>
-          <p class="hint">What you write, and pictures of the maps with the game’s own art, go to Anthropic. If the model declines a request, another Claude model may answer it.</p>
+      <div id="gen-random" role="tabpanel" aria-labelledby="gen-to-random">
+        <p class="lead">Your computer makes it from the choices below, in about 15 seconds. It works offline and sends nothing to anybody.</p>
+
+        <div id="rnd-now" class="box" hidden>
+          <b>This map’s code</b>
+          <div class="line rnd-code"><output id="rnd-code"></output><button id="rnd-copy" type="button" class="pill">Copy</button></div>
+          <p id="rnd-note" class="hint"></p>
+          <ul id="rnd-rules" class="hint"></ul>
         </div>
-        <div id="ai-talk" role="log" aria-live="polite"></div>
-        <form id="ai-form">
-          <label for="ai-text" id="ai-asks">What map do you want?</label>
-          <textarea id="ai-text" rows="3" maxlength="4000"></textarea>
-          <div class="ai-what-goes"></div>
+
+        <form id="rnd-form">
+          <div class="rnd-crazy">
+            <label for="rnd-degree">How crazy?</label><output id="rnd-name" for="rnd-degree"></output>
+            <input id="rnd-degree" type="range" min="0" max="4" step="1" aria-describedby="rnd-says">
+            <div class="rnd-ends" aria-hidden="true"><span>Like the original</span><span>Everything at once</span></div>
+            <p id="rnd-says" class="hint" aria-live="polite"></p>
+          </div>
+          <div class="field"><label for="rnd-goal">Battle</label><select id="rnd-goal"><option value="">Any</option><option value="deathmatch">Death Match</option><option value="domination">Domination</option><option value="capture">Capture</option><option value="bombball">Bomb Ball</option></select></div>
+          <div class="field"><label for="rnd-world">World</label><select id="rnd-world"><option value="">Any</option><option value="park">Park</option><option value="farm">Farm</option><option value="desert">Desert</option><option value="woods">Woods</option><option value="snow">Snow</option><option value="jungle">Jungle</option><option value="temple">Temple</option><option value="space">Space</option></select></div>
+          <div class="field"><label for="rnd-size">Map size</label><select id="rnd-size"><option value="0"></option><option value="64">Normal, 64 × 64 tiles</option><option value="96">Large, 96 × 96</option><option value="120">Huge, 120 × 120</option></select></div>
+          <div class="field"><label for="rnd-teams">Teams</label><select id="rnd-teams"><option value="0"></option></select></div>
+          <details>
+            <summary>What may go on the map <span id="rnd-count" class="count"></span></summary>
+            <div id="rnd-special" class="picks special"></div>
+          </details>
+          <label for="rnd-seed" class="rnd-seed">Seed or code <small>if you have one</small></label>
+          <input id="rnd-seed" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="A word, a number, or a friend’s code" aria-describedby="rnd-seed-says">
+          <p id="rnd-seed-says" class="hint"></p>
           <div class="line">
-            <button id="ai-send" class="pill main">Create the map</button>
-            <button id="ai-any" type="button" class="pill" title="The AI chooses everything">Surprise me</button>
-            <button id="ai-stop" type="button" class="pill danger" hidden>Stop</button>
+            <button id="rnd-make" class="pill main">Make the map</button>
+            <button id="rnd-stop" type="button" class="pill danger" hidden>Stop</button>
           </div>
         </form>
+        <div id="rnd-work" role="status" hidden><progress id="rnd-bar"></progress><span id="rnd-doing" class="hint"></span></div>
+        <p id="rnd-err" class="warn" role="alert" hidden></p>
+        <p class="hint">The new map takes the place of the one open here. You can always bring the old one back.</p>
+        <button id="rnd-undo" type="button" class="link" hidden>Bring back the map before</button>
       </div>
 
-      <div id="ai-app" hidden>
-        <div id="ai-apps" class="chips" role="group" aria-label="Which app"></div>
-        <p id="ai-tip" class="hint"></p>
-        <ol class="ai-steps">
-          <li id="ai-add"></li>
-          <li id="ai-again"><b></b><p class="hint"></p></li>
-          <li><b>Ask in a new chat there</b>
-            <div class="ai-copy"><textarea id="ai-say" rows="3" readonly aria-label="What to write in the app">Create a Team Buddies map: a frozen harbour for 4 teams.</textarea><button type="button" class="pill" data-copy="ai-say">Copy</button></div>
-            <p class="hint">Keep the editor open and the map appears here. Otherwise it goes to the launcher’s Maps page. The app sees pictures of the maps, made with the game’s own art.</p></li>
-        </ol>
-        <div class="ai-what-goes"></div>
-      </div>
+      <div id="gen-ai" role="tabpanel" aria-labelledby="gen-to-ai" hidden>
+        <button id="ai-back" type="button" class="link" hidden>‹ Other ways</button>
+        <div class="ai-head"><h3 id="ai-title"></h3>
+          <button id="ai-gear" type="button" class="round" aria-expanded="false" aria-controls="ai-settings" title="Key and model" aria-label="Key and model" hidden><svg class="ic" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button></div>
 
-      <details id="ai-what" open>
-        <summary>What goes on the map <span id="ai-count" class="count"></span></summary>
-        <div class="field" id="ai-mapsize-row"><label for="ai-mapsize">Map size</label><select id="ai-mapsize"><option value="64">Normal, 64 × 64 tiles (the game's own)</option><option value="96">Large, 96 × 96</option><option value="120">Huge, 120 × 120</option></select>
-          <small id="ai-mapsize-note" hidden>A larger map has more places on it, not larger ones. It plays only in a version of Team Buddies Online that knows larger maps, and everybody in an online battle needs one.</small></div>
-        <div class="look-choice">
-          <div class="field"><label>Graphics</label></div>
-          <div class="look-pick" role="radiogroup" aria-label="Graphics"></div>
+        <div id="ai-ways">
+          <p class="lead">You say in words what the map should be, and an AI draws it. It takes an AI app of yours or a paid key, and what you write is sent to the AI’s maker.</p>
+          <button type="button" class="ai-way" data-way="here"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5"/></svg><b>Ask the AI here</b><small>Write what you want and follow it as it draws. Needs a Claude API key, paid by use.</small><em id="ai-has-key" hidden>Key ready</em></button>
+          <button type="button" class="ai-way" data-way="app"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><b>Use an AI app</b><small>Claude, ChatGPT, Grok Build and others: ask in a chat there, with your own plan. No key.</small><em id="ai-has-app" hidden>Added</em></button>
+          <p class="hint">The new map takes the place of the one open here. You can always bring the old one back.</p>
         </div>
-        <div id="ai-special" class="picks special"></div>
-      </details>
-      <button id="ai-undo" type="button" class="link" hidden>Bring back the map before</button>
-    </section>
 
-    <section id="sec-random" class="sec">
-      <div class="ai-head"><h2>Random map</h2><span class="no-ai">No AI</span></div>
-      <p class="lead">Your computer makes a new map in about 15 seconds. It is free, works offline and sends nothing to anybody.</p>
-
-      <div id="rnd-now" class="box" hidden>
-        <b>This map’s code</b>
-        <div class="line rnd-code"><output id="rnd-code"></output><button id="rnd-copy" type="button" class="pill">Copy</button></div>
-        <p id="rnd-note" class="hint"></p>
-        <ul id="rnd-rules" class="hint"></ul>
-      </div>
-
-      <form id="rnd-form">
-        <div class="rnd-crazy">
-          <label for="rnd-degree">How crazy?</label><output id="rnd-name" for="rnd-degree"></output>
-          <input id="rnd-degree" type="range" min="0" max="4" step="1" aria-describedby="rnd-says">
-          <div class="rnd-ends" aria-hidden="true"><span>Like the original</span><span>Everything at once</span></div>
-          <p id="rnd-says" class="hint" aria-live="polite"></p>
+        <div id="ai-here" hidden>
+          <form id="ai-keyform" autocomplete="off">
+            <ol class="ai-steps">
+              <li><b>Get a Claude API key</b><p class="hint">On Anthropic’s site: it needs an account with credit. You pay Anthropic for what you use.</p>
+                <a class="pill" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Open the key page</a></li>
+              <li><b>Paste it here</b>
+                <div class="line"><input id="ai-key" type="password" placeholder="sk-ant-…" aria-label="Claude API key" autocomplete="off" spellcheck="false"><button class="pill main">Use this key</button></div>
+                <p class="hint">It stays on this computer.</p></li>
+            </ol>
+            <p class="hint">What you write, and pictures of the maps with the game’s own art, go to Anthropic.</p>
+          </form>
+          <div id="ai-settings" class="box" hidden>
+            <div class="field"><label for="ai-model">Model</label><select id="ai-model"></select></div>
+            <div class="field"><label>API key</label><span id="ai-end"></span><span class="grow"></span><button id="ai-forget" type="button" class="link">Remove</button></div>
+            <p class="hint">What you write, and pictures of the maps with the game’s own art, go to Anthropic. If the model declines a request, another Claude model may answer it.</p>
+          </div>
+          <div id="ai-talk" role="log" aria-live="polite"></div>
+          <form id="ai-form">
+            <label for="ai-text" id="ai-asks">What map do you want?</label>
+            <textarea id="ai-text" rows="3" maxlength="4000"></textarea>
+            <div class="ai-what-goes"></div>
+            <div class="line">
+              <button id="ai-send" class="pill main">Create the map</button>
+              <button id="ai-any" type="button" class="pill" title="The AI chooses everything">Surprise me</button>
+              <button id="ai-stop" type="button" class="pill danger" hidden>Stop</button>
+            </div>
+          </form>
         </div>
-        <div class="field"><label for="rnd-goal">Battle</label><select id="rnd-goal"><option value="">Any</option><option value="deathmatch">Death Match</option><option value="domination">Domination</option><option value="capture">Capture</option><option value="bombball">Bomb Ball</option></select></div>
-        <div class="field"><label for="rnd-world">World</label><select id="rnd-world"><option value="">Any</option><option value="park">Park</option><option value="farm">Farm</option><option value="desert">Desert</option><option value="woods">Woods</option><option value="snow">Snow</option><option value="jungle">Jungle</option><option value="temple">Temple</option><option value="space">Space</option></select></div>
-        <div class="field"><label for="rnd-size">Map size</label><select id="rnd-size"><option value="0"></option><option value="64">Normal, 64 × 64 tiles</option><option value="96">Large, 96 × 96</option><option value="120">Huge, 120 × 120</option></select></div>
-        <div class="field"><label for="rnd-teams">Teams</label><select id="rnd-teams"><option value="0"></option></select></div>
-        <details>
-          <summary>What may go on the map <span id="rnd-count" class="count"></span></summary>
-          <div id="rnd-special" class="picks special"></div>
+
+        <div id="ai-app" hidden>
+          <div id="ai-apps" class="chips" role="group" aria-label="Which app"></div>
+          <p id="ai-tip" class="hint"></p>
+          <ol class="ai-steps">
+            <li id="ai-add"></li>
+            <li id="ai-again"><b></b><p class="hint"></p></li>
+            <li><b>Ask in a new chat there</b>
+              <div class="ai-copy"><textarea id="ai-say" rows="3" readonly aria-label="What to write in the app">Create a Team Buddies map: a frozen harbour for 4 teams.</textarea><button type="button" class="pill" data-copy="ai-say">Copy</button></div>
+              <p class="hint">Keep the editor open and the map appears here. Otherwise it goes to the launcher’s Maps page. The app sees pictures of the maps, made with the game’s own art.</p></li>
+          </ol>
+          <div class="ai-what-goes"></div>
+        </div>
+
+        <details id="ai-what" open>
+          <summary>What goes on the map <span id="ai-count" class="count"></span></summary>
+          <div class="field" id="ai-mapsize-row"><label for="ai-mapsize">Map size</label><select id="ai-mapsize"><option value="64">Normal, 64 × 64 tiles (the game's own)</option><option value="96">Large, 96 × 96</option><option value="120">Huge, 120 × 120</option></select>
+            <small id="ai-mapsize-note" hidden>A larger map has more places on it, not larger ones. It plays only in a version of Team Buddies Online that knows larger maps, and everybody in an online battle needs one.</small></div>
+          <div class="look-choice">
+            <div class="field"><label>Graphics</label></div>
+            <div class="look-pick" role="radiogroup" aria-label="Graphics"></div>
+          </div>
+          <div id="ai-special" class="picks special"></div>
         </details>
-        <label for="rnd-seed" class="rnd-seed">Seed or code <small>if you have one</small></label>
-        <input id="rnd-seed" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="A word, a number, or a friend’s code" aria-describedby="rnd-seed-says">
-        <p id="rnd-seed-says" class="hint"></p>
-        <div class="line">
-          <button id="rnd-make" class="pill main">Make the map</button>
-          <button id="rnd-stop" type="button" class="pill danger" hidden>Stop</button>
-        </div>
-      </form>
-      <div id="rnd-work" role="status" hidden><progress id="rnd-bar"></progress><span id="rnd-doing" class="hint"></span></div>
-      <p id="rnd-err" class="warn" role="alert" hidden></p>
-      <p class="hint">The new map takes the place of the one open here. You can always bring the old one back.</p>
-      <button id="rnd-undo" type="button" class="link" hidden>Bring back the map before</button>
+        <button id="ai-undo" type="button" class="link" hidden>Bring back the map before</button>
+      </div>
     </section>
 
     <section id="sec-teams" class="sec">

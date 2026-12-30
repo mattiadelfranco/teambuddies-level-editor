@@ -1,4 +1,4 @@
-// Create with AI: two ways to a new map, one on the page at a time: the talk with the AI here (with the player's key) and an AI
+// Generate a map, with AI: two ways to a new map, one on the page at a time: the talk with the AI here (with the player's key) and an AI
 // app connected to the editor (tools/tb_aidesk.py answers). What goes on the map is the same for both. The server puts a finished
 // map in place of this one: this page then loads again. Maps without any AI are random.js's.
 import { api, cfg } from './api.js';
@@ -34,7 +34,8 @@ function pickWay(to) {
   for (const w of Object.keys(WAYS)) $('ai-' + w).hidden = w !== way;
   $('ai-ways').hidden = !!way;
   $('ai-back').hidden = !way;
-  $('ai-title').textContent = WAYS[way] || 'Create with AI';
+  $('ai-title').textContent = WAYS[way] || '';
+  $('ai-title').parentElement.hidden = !way;
   if (way) $('ai-' + way).querySelector('.ai-what-goes').append($('ai-what'));
   $('ai-settings').hidden = true;
   if (way !== 'here') apps();
@@ -215,13 +216,11 @@ export function dirty(on) {
 export function show(on) {
   if (on && state) { ask(); $('ai-talk').scrollTop = $('ai-talk').scrollHeight; }
 }
-export function start() {      // true when this editor can take an AI's map: one custom map, from the launcher
-  const can = !!(cfg.map && cfg.map.entry);
-  $('nav-ai').hidden = !can;
+export function start() {
   let was = '';
   try { was = localStorage.tbAiWay; app = localStorage.tbAiApp; } catch (e) {}
-  if (can) { pickWay(was); ask(); }
-  return can;
+  pickWay(was);
+  ask();
 }
 export function wire() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state) ask(); });
