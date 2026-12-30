@@ -26,6 +26,10 @@ def has_disc():
     return os.path.exists(DISC)
 
 
+# The files that the game writes of its own whether there is a disc or not, for what has to come out the same on every PC
+# (tb_randommap.py): the PC port's launcher gives their folder to an editor that has a disc. "" none
+OURS = os.environ.get("TB_GAME_DATA", "") if has_disc() else DATA
+
 PORT_MAPS = os.environ.get("TB_PORT_MAPS", "")
 # TB_EDITOR_WORK: the custom map's own folder (its edit, its ground pictures, its export)
 WORK = os.environ.get("TB_EDITOR_WORK", "")

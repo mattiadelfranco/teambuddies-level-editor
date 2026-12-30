@@ -41,6 +41,7 @@ import tb_padart  # noqa: E402
 import tb_pld  # noqa: E402
 import tb_pictures  # noqa: E402
 import tb_scene  # noqa: E402
+import tb_shelf  # noqa: E402
 import tb_weapons  # noqa: E402
 import tb_toys  # noqa: E402
 import tb_teams  # noqa: E402
@@ -544,6 +545,7 @@ def _made(r, entry, look, **more):
     """a new map's result: the level the editor opens and, when no graphics were given, the mark that the page asks
     (more: other marks with it)"""
     r["entry"] = entry
+    tb_shelf.not_given(saved_manifest(entry)["id"])
     if not look:
         path = os.path.join(MODS, entry, "tbmap.json")
         json.dump(dict(saved_manifest(entry), new=True, **more), open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)

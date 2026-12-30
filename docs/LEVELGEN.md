@@ -1,18 +1,41 @@
 # Level generator
 
-`tools/tb_levelgen.py` makes new levels in the style of the game's own, as `.tbmap` files for the editor and the PC
-port. It needs the disc's files (`tools/setup.py`) and numpy; nothing of the game is kept in this repository.
+Makes new levels in the style of the game's own, or as far from it as asked, as `.tbmap` files for the editor and the PC port:
+behind the editor's **Random map** section ([below](#random-maps-in-the-editor)), `tools/tb_levelgen.py` and
+[Create with AI](AI.md). It needs the game's files (`tools/setup.py`, or the launcher's) and numpy; nothing of the game is kept in
+this repository.
 
 ```
 python3 tools/tb_levelgen.py --world snow --out snow.tbmap --preview snow.png
 python3 tools/tb_levelgen.py --world desert --goal domination --seed 7 --out dunes.tbmap
+python3 tools/tb_levelgen.py --world farm --teams 12 --size 120 --crazy 4 --out chaos.tbmap
 python3 tools/tb_levelgen.py --world farm --save-plan plan.json --out farm.tbmap
 python3 tools/tb_levelgen.py --plan plan.json --out mine.tbmap
 ```
 
 `--special manual,powerups` puts only those special things on it (default `all`; `none`). `all` leaves out `bigpads` (3×3 crate pads), which has to be named.
 
-A level takes 5 to 20 seconds. The same options and seed give the same level.
+A level takes 5 to 20 seconds. The same options and seed give the same level from the same files: those of the disc and those that
+the game writes without one give different levels.
+
+## Random maps in the editor
+
+**No AI is in it, and nothing leaves the computer.** `web/js/random.js` is the page's section, `tools/tb_randomdesk.py` answers it and
+runs `tools/tb_randommap.py`, a program of its own that can be stopped.
+
+- **How crazy** has five degrees (`levelgen/degrees.py`). They change the ground (layouts laid over one another, more small hills and
+  ponds), what is on it (how many turrets, vehicles, power-ups, of any world) and the battle: what crates build, a rain of crates or
+  very few, black crates in the middle, the worth of the flag in the middle, Buddies in a team. The size and the teams follow the degree
+  unless they are chosen. A map asks for at most 72 Buddies in the whole battle, so that slower computers play it too; whoever starts it
+  can have more. How long the battle lasts, the health and who plays are not a map's to say.
+- Whatever the degree, a map has to pass `check.py`. While no design does, the next ones are on calmer ground.
+- **The code** (`tb_mapcode.py`), as `33JH-Z000-0Q8Q`, holds every choice and the seed. A word or a number instead is a seed for the
+  choices on the page.
+- **The same map on every PC** takes three things. The worlds are learnt from the files that the game writes of its own, never from the disc
+  (`OURS` in `tb_paths.py`; the launcher gives the folder as `TB_GAME_DATA` to an editor that has a disc). Sines and the like are
+  rounded (`levelgen/exact.py`), as each system's last digits differ. And the code says which generator made it, and what
+  the map has to come out like: when it does not, the page says so. **After a change to what comes out of a seed raise
+  `GENERATOR` in `tb_mapcode.py`** (`tests/test_randommap.py` fails until then).
 
 ## How it works
 
@@ -40,7 +63,7 @@ A plan is JSON, short enough for a person to write, or for an AI assistant given
 "a frozen moat around a keep, four teams". What an AI gets to know is in `tools/tb_ai.py`. Places are `[x, z]` in tiles: x to the east, z to the south, 0 to 64, the
 middle is `[32, 32]`. With `"size"` (a multiple of 8 from 64 to 120, tiles a side) the map is bigger and places go from 0 to
 that: the pieces, the flowers, the props and the most turrets and vehicles are counted by the ground, so a bigger map has
-more of them, of the same measures. Random designs are always 64.
+more of them, of the same measures.
 
 ```json
 {"name": "Frozen Keep", "world": "snow", "goal": "deathmatch", "teams": 4, "symmetry": 2, "seed": 21,
@@ -70,6 +93,11 @@ more of them, of the same measures. Random designs are always 64.
 | `pieces` | `[{"piece": number, "at": [x, z], "turn": 0-3}]`: pieces of the game's levels by their number (`look.py` draws the sheet) |
 | `objects` | `[{"object": name, "at": [x, z], "turn": 0-3}]`: single trees, rocks |
 | `pads` | `3`: pads of 3×3 crates for every team, with their picture and 12 piles (PC port, European disc). Default 2. Not for Bomb Ball |
+| `toys` | what crates build: 6 pairs of toys' numbers, a pair for each pile (red crates, blue ones). Default: the world's |
+| `pace` | times the wait between crates, .3 (a rain) to 5 (hardly any) |
+| `black` | seconds between the black crates that fall in the middle, with one of the map's two special toys. Not for Bomb Ball |
+| `buddies` | the most Buddies a team has, 4 to 12: the launcher proposes it |
+| `worth` | points of Domination's flag in the middle, 1 to 5 |
 | `turrets`, `vehicles`, `jumps`, `powerups`, `items` | special things: see below |
 | `textures` | the level (BUDDIES.DAT entry) whose textures are used; default: the world's first |
 | `seed` | everything the plan does not say |
@@ -107,7 +135,7 @@ two nearer each team; hills not wider than about 9 tiles; ways at least 4 tiles 
 
 ## Limits
 
-- 2, 4 or 6 teams from the designer, 2 or 4 in Capture and Bomb Ball; up to 12 in a plan, on a map larger than 64. Tried in the PC port with 2 and 4, not online.
+- 2 to 12 teams, on 64 tiles 8 at most; in Capture and Bomb Ball 4.
 - Bigger maps: tried at 120 in Death Match with pads of 2 x 2 crates; the other battles and 3 x 3 pads are not.
 - No tunnels, teleports or story missions.
 - Lava burns who walks in. The way to every base and crate zone goes round it, and the computer's units walk round it too

@@ -1,11 +1,9 @@
-// Create with AI: three ways to a new map, one on the page at a time: the talk with the AI here (with the player's key),
-// an AI app connected to the editor, a random map without AI (tools/tb_aidesk.py answers). What goes on the map is the
-// same for all three. The server puts a finished map in place of this one: this
-// page then loads again.
+// Create with AI: two ways to a new map, one on the page at a time: the talk with the AI here (with the player's key) and an AI
+// app connected to the editor (tools/tb_aidesk.py answers). What goes on the map is the same for both. The server puts a finished
+// map in place of this one: this page then loads again. Maps without any AI are random.js's.
 import { api, cfg } from './api.js';
 import { store } from './store.js';
-import { toyPicture } from './itempicker.js';
-import { drawPad } from './recipes.js';
+import { drawPicks } from './picks.js';
 import * as INFO from './mapinfo.js';
 
 const $ = id => document.getElementById(id);
@@ -15,34 +13,8 @@ const bad = e => store.say('⚠ ' + e.message);
 let unsaved = false, seen = 0, state = null, timer = 0, asking = false, way = '', talking = null;
 
 // ---- what may go on the map ----
-const PAD = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 34l16-7 16 7-16 8z" fill="#8a8f9e"/><ellipse cx="24" cy="34" rx="7" ry="3" fill="#ff5a3c"/><path d="M24 30V8M16 15l8-8 8 8" fill="none" stroke="#ecc248" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const toyNamed = name => Object.keys(store.cat.toyNames).find(i => store.cat.toyNames[i].toLowerCase() === name);
-const SPECIAL = [
-  ['manual', 'Turrets to climb on', () => toyPicture(87)], ['auto', 'Automatic turrets', () => toyPicture(100)],
-  ['vehicles', 'Vehicles', () => toyPicture(toyNamed('medium tank'))],
-  ['jumps', 'Launch pads', () => { const b = el('span', 'toy-pic'); b.innerHTML = PAD; return b; }, 'not in Park, Temple'],
-  ['powerups', 'Power-ups', () => toyPicture(toyNamed('shield'))], ['items', 'Items on the ground', () => toyPicture(toyNamed('bazooka')), 'only Bomb Ball'],
-  ['bigpads', '3 × 3 pads', () => { const b = el('span', 'toy-pic'); b.append(drawPad(3)); return b; }],
-];
-function count() {
-  const n = SPECIAL.filter(([k]) => state.special[k]).length;
-  $('ai-count').textContent = n === SPECIAL.length ? 'everything' : n ? `${n} of ${SPECIAL.length}` : 'nothing special';
-}
 function drawSpecial() {
-  $('ai-special').replaceChildren(...SPECIAL.map(([k, name, pic, only]) => {
-    const l = el('label', 'pick'), i = el('input');
-    i.type = 'checkbox';
-    i.checked = state.special[k];
-    i.onchange = () => {
-      state.special[k] = i.checked;
-      count();
-      api.ai('special', { [k]: i.checked }).catch(e => { state.special[k] = i.checked = !i.checked; count(); bad(e); });
-    };
-    l.append(i, pic(), el('span', '', name));
-    if (only) l.append(el('small', '', only));
-    return l;
-  }));
-  count();
+  drawPicks($('ai-special'), $('ai-count'), state.special, (k, on) => api.ai('special', { [k]: on }));
   const s = $('ai-mapsize');
   s.value = String(state.size || 64);
   $('ai-mapsize-note').hidden = s.value === '64';
@@ -54,8 +26,8 @@ function drawSpecial() {
   };
 }
 
-// ---- the three ways ----
-const WAYS = { here: 'Ask the AI here', app: 'Use an AI app', random: 'Random map' };
+// ---- the two ways ----
+const WAYS = { here: 'Ask the AI here', app: 'Use an AI app' };
 function pickWay(to) {
   way = WAYS[to] ? to : '';
   try { localStorage.tbAiWay = way; } catch (e) {}
@@ -64,7 +36,6 @@ function pickWay(to) {
   $('ai-back').hidden = !way;
   $('ai-title').textContent = WAYS[way] || 'Create with AI';
   if (way) $('ai-' + way).querySelector('.ai-what-goes').append($('ai-what'));
-  $('ai-mapsize-row').hidden = way === 'random';      // a random map is always the game's size
   $('ai-settings').hidden = true;
   if (way !== 'here') apps();
   if (state) render();
@@ -108,7 +79,7 @@ function render() {
   $('ai-asks').textContent = seen ? 'What should change?' : 'What map do you want?';
   $('ai-text').placeholder = seen ? 'More hills around the bases…' : 'A frozen harbour with a wreck in the middle…';
   $('ai-send').textContent = seen ? 'Send' : 'Create the map';
-  $('ai-send').disabled = $('ai-any').disabled = $('ai-roll').disabled = busy;
+  $('ai-send').disabled = $('ai-any').disabled = busy;
   $('ai-any').hidden = busy || !!seen;
   $('ai-stop').hidden = !busy;
   $('ai-undo').hidden = busy || !way || (way === 'here' && !has) || !state.before;
@@ -137,12 +108,11 @@ async function ask() {      // what is new; also tells the server whether this p
   asking = false;
   timer = setTimeout(ask, state && state.busy ? 900 : 2500);
 }
-async function act(what, body = {}, wait = '') {
-  if (unsaved && ['send', 'put', 'undo', 'random'].includes(what)) {      // what is on the page is kept, to go back to
+async function act(what, body = {}) {
+  if (unsaved && ['send', 'put', 'undo'].includes(what)) {      // what is on the page is kept, to go back to
     await INFO.save();
     if (unsaved) return false;
   }
-  if (wait) store.say(wait);
   try { await api.ai(what, body); } catch (e) { bad(e); return false; }
   asking = false;
   await ask();
@@ -263,18 +233,6 @@ export function wire() {
   $('ai-keyform').onsubmit = async e => { e.preventDefault(); const key = $('ai-key').value; if (key.trim() && await act('key', { key })) { $('ai-key').value = ''; $('ai-text').focus(); } };
   $('ai-forget').onclick = () => act('key', { key: '' });
   $('ai-model').onchange = e => act('key', { model: e.target.value });
-  $('ai-goal').onchange = () => {
-    const few = ['capture', 'bombball'].includes($('ai-goal').value), pick = $('ai-teams');      // these need a pen or a goal for every team
-    for (const o of pick.options) o.disabled = few && +o.value > 4;
-    if (few && +pick.value > 4) pick.value = '4';
-    $('ai-teams-note').textContent = few ? 'Capture and Bomb Ball maps made here are for 2 or 4 teams.' : '';
-    $('ai-teams-note').hidden = !few;
-  };
-  $('ai-roll').onclick = async () => {
-    $('ai-roll').disabled = true;
-    await act('random', { world: $('ai-world').value, goal: $('ai-goal').value, teams: +$('ai-teams').value }, 'Making a map: about ten seconds…');
-    $('ai-roll').disabled = false;
-  };
   for (const b of document.querySelectorAll('.ai-way')) b.onclick = () => { pickWay(b.dataset.way); $('ai-back').focus(); };
   $('ai-back').onclick = () => { const was = way; pickWay(''); document.querySelector(`[data-way=${was}]`).focus(); };
   $('ai-gear').onclick = () => { $('ai-settings').hidden = !$('ai-settings').hidden; render(); };

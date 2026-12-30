@@ -151,14 +151,14 @@ def broken(canvas):
     return [f"{n} corners do not match"] if n else []
 
 
-def score(canvas, kit, goals):
-    """lower is better: unlikeness to the world's own levels, plus unfairness"""
+def score(canvas, kit, goals, like=1):
+    """lower is better: unlikeness to the world's own levels, as much as that counts, plus unfairness"""
     now = play(canvas.height, canvas.surface, canvas.pads, canvas.zones)
     bad = problems(canvas, now)
     mine = of_canvas(canvas, kit)
     far = {k: abs(v - goals[k][0]) / goals[k][1] for k, v in mine.items()}
-    s = float(np.mean([min(v, 4) for v in far.values()])) + 2 * spread(now["enemy"]) + 2 * spread(now["all crates"]) + 5 * len(bad)
-    return s, bad, now, mine
+    s = like * float(np.mean([min(v, 4) for v in far.values()])) + 2 * spread(now["enemy"]) + 2 * spread(now["all crates"]) + 5 * len(bad)
+    return round(s, 6), bad, now, mine          # the best of several designs is the same one on every computer
 
 
 def goals(kit, read):

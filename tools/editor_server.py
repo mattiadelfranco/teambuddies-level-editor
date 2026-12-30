@@ -40,6 +40,8 @@ import tb_walls
 import tb_ai
 import tb_aichat
 import tb_aidesk
+import tb_mapdesk
+import tb_randomdesk
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1671,7 +1673,9 @@ def export_to_game(entry, body=None):
 WORK_LOCK = threading.Lock()
 
 
-AI = tb_aidesk.Desk(sys.modules[__name__])   # the maps an AI makes (docs/AI.md)
+MAPS = tb_mapdesk.MapDesk(sys.modules[__name__])      # what puts a map made here in place of the open one
+AI = tb_aidesk.Desk(MAPS.srv, MAPS)                  # the maps an AI makes (docs/AI.md)
+DESKS = {"ai": AI, "random": tb_randomdesk.RandomDesk(MAPS)}      # and the random ones, without any AI (docs/LEVELGEN.md)
 
 
 class Server(ThreadingHTTPServer):
@@ -1780,13 +1784,18 @@ class H(BaseHTTPRequestHandler):
             if p.startswith(WEB) and os.path.isfile(p):
                 return self._file(p)
             return self._json({"err": "not found"}, 404)
-        if self.path.startswith("/api/ai/"):   # takes WORK_LOCK itself when it touches the map: a drawing is long
-            return self._ai(AI.get, dict(parse_qsl(self.query)))
+        if self._desk():
+            return self._ask_desk(self._desk().get, dict(parse_qsl(self.query)))
         self._one_at_a_time(self._get_level)
 
-    def _ai(self, work, arg):
+    def _desk(self):
+        """the desk a request is for: it takes WORK_LOCK itself when it touches the map, a drawing is long"""
+        parts = self.path.split("/", 3)
+        return DESKS.get(parts[2]) if len(parts) == 4 and parts[1] == "api" else None
+
+    def _ask_desk(self, work, arg):
         try:
-            r = work(self.path[len("/api/ai/"):], arg)
+            r = work(self.path.split("/", 3)[3], arg)
         except (tb_ai.Problem, tb_aichat.Refused, ValueError) as e:
             return self._json({"ok": False, "err": str(e)}, 400)
         except Exception as e:
@@ -1971,8 +1980,8 @@ class H(BaseHTTPRequestHandler):
             return
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
-        if self.path.startswith("/api/ai/"):
-            return self._ai(AI.post, body)
+        if self._desk():
+            return self._ask_desk(self._desk().post, body)
         self._one_at_a_time(self._post, body)
 
     def _post(self, body):

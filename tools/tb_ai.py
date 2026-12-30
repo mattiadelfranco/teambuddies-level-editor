@@ -3,28 +3,25 @@ an AI app connected from outside (tb_mcp.py) and the box in the editor with the 
 
 The AI decides everything about the map and writes it as a plan (docs/LEVELGEN.md); tools/levelgen draws it with the
 world's own pictures, says what is wrong with it and shows it from above, so the AI looks at it and corrects it. The
-maps it tries are kept in DATA/ai-maps/ (the player's computer: they hold the disc's data).
+maps it tries are kept on the shelf (tb_shelf.py).
 """
 import base64
-import hashlib
 import io
 import json
 import os
 import random
 import re
-import secrets
-import shutil
 import sys
 import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tb_shelf  # noqa: E402
 from tb_paths import DATA, PORT_MAPS  # noqa: E402
+from tb_shelf import Problem, folder, given, info, package_as, package_mark, shelf, slug, stored  # noqa: E402
 
 BIND = os.path.join(DATA, "dat_estratto", "bind")
-SHELF = os.path.join(DATA, "ai-maps")
 SPECIAL = os.path.join(DATA, "ai-specials.json")     # the player's ticks: which special things to use
-KEEP = 60            # tried maps kept on the shelf
 TRIES = 8            # drawings of one plan to choose from
 LOCK = threading.Lock()   # one map is drawn at a time
 
@@ -192,10 +189,6 @@ TOOLS = [
 ]
 
 
-class Problem(Exception):
-    """something the AI can put right, in words"""
-
-
 def text(s):
     return {"type": "text", "text": s}
 
@@ -206,78 +199,29 @@ def picture(im, quality=86):
     return {"type": "image", "data": base64.b64encode(b.getvalue()).decode(), "mime": "image/jpeg"}
 
 
-# ------------------------------------------------------------- the shelf --
-def folder(code):
-    if not re.fullmatch(r"[0-9a-f]{8}", str(code)):
-        raise Problem(f"no map {code!r}: use the code draw_level gave")
-    return os.path.join(SHELF, code)
-
-
-def info(code):
-    try:
-        with open(os.path.join(folder(code), "info.json"), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        raise Problem(f"the map {code} is not here any more: draw it again") from None
-
-
-def shelf():
-    """every map kept: [(code, info)], the newest first"""
-    out = []
-    for c in os.listdir(SHELF) if os.path.isdir(SHELF) else []:
-        if re.fullmatch(r"[0-9a-f]{8}", c):
-            try:
-                out.append((c, info(c)))
-            except Problem:
-                pass
-    return sorted(out, key=lambda t: -t[1].get("at", 0))
-
-
-def _json(path, value=None):
-    """reads a JSON file of the shelf ({} none), or writes it"""
-    if value is None:
-        try:
-            with open(path, encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, ValueError):
-            return {}
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".new", "w", encoding="utf-8") as f:
-        json.dump(value, f, ensure_ascii=False, indent=1)
-    os.replace(path + ".new", path)
-    return value
-
-
-MADE = os.path.join(SHELF, "given.json")    # a custom map's id: the code of the map it was given
-
-
 def size_wanted():
     """the side of the maps the player asked for, in tiles: 64 until told otherwise"""
-    n = _json(SPECIAL).get("size", 64)
+    n = stored(SPECIAL).get("size", 64)
     return n if n in SIZES else 64
 
 
 def graphics_wanted():
     """the graphics of a map that is made with no map open in the editor: the player's last choice there"""
-    return "hd" if _json(SPECIAL).get("graphics") == "hd" else "sd"
+    return "hd" if stored(SPECIAL).get("graphics") == "hd" else "sd"
 
 
 def wanted():
     """the player's ticks: {kind of special thing: use it or not}, until told otherwise all of them but the larger pads"""
     from levelgen.extras import ASKED, KINDS
-    kept = _json(SPECIAL)
+    kept = stored(SPECIAL)
     return {k: bool(kept.get(k, k not in ASKED)) for k in KINDS}
 
 
 def want(ticks):
     """keeps the player's ticks"""
     n = ticks.get("size", size_wanted())
-    _json(SPECIAL, {**{k: bool(ticks.get(k, v)) for k, v in wanted().items()}, "size": n if n in SIZES else 64,
+    stored(SPECIAL, {**{k: bool(ticks.get(k, v)) for k, v in wanted().items()}, "size": n if n in SIZES else 64,
                     "graphics": ticks.get("graphics", graphics_wanted())})
-
-
-def slug(s):
-    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "map"
 
 
 # --------------------------------------------------------------- drawing --
@@ -286,28 +230,6 @@ def _levelgen():
         raise Problem("the disc's levels are not ready: open the level editor once from the launcher, then try again")
     from levelgen import build, look, make, plans, save
     return build, look, make, plans, save
-
-
-def keep(canvas, kit, plan, notes, bad, now, author="", ident=""):
-    """a drawn map onto the shelf; its code"""
-    _, _, _, _, save = _levelgen()
-    code = secrets.token_hex(4)
-    path = folder(code)
-    os.makedirs(path, exist_ok=True)
-    name = plan.get("name") or "New map"
-    if not bad:
-        save.package(canvas, kit, os.path.join(path, "map.tbmap"), name, author or "unknown",
-                     ident or f"ai.{slug(name)}", plan.get("about", ""), plan["goal"])
-    im = save.preview(canvas, kit, save.dots(plan.get("size", 64))).convert("RGB")
-    im.save(os.path.join(path, "large.jpg"), quality=88)
-    im.resize((512, 512)).save(os.path.join(path, "small.jpg"), quality=88)
-    _json(os.path.join(path, "info.json"), {"plan": plan, "bad": bad, "notes": notes, "at": time.time(), "name": name,
-                                            "enemy": [round(v, 1) for v in now["enemy"] if v != float("inf")]})
-    in_use = {v.get("code") for v in _json(MADE).values()}
-    for old, _ in shelf()[KEEP:]:
-        if old not in in_use:
-            shutil.rmtree(folder(old), ignore_errors=True)
-    return code
 
 
 def _draw(plan, tries=TRIES):
@@ -335,7 +257,7 @@ def _draw(plan, tries=TRIES):
     measures["lacks"] = [extras.KINDS[k] for k in lacks]
     from levelgen import check
     measures["empty"] = check.empty(b.canvas)
-    code = keep(b.canvas, kit, plan, b.notes, bad, measures["play"])
+    code = tb_shelf.keep(b.canvas, kit, plan, b.notes, bad, measures["play"])
     return code, plan, bad, b.notes, look.of_canvas(b.canvas, kit), measures
 
 
@@ -523,43 +445,6 @@ def save_level(desk, map="", where=""):  # noqa: A002
 COMMANDS = {f.__name__: f for f in (start_level, draw_level, change_level, look_closer, read_level, save_level)}
 
 
-def package_as(code, out, ident="", name="", author="", graphics=""):
-    """the map's package under another id, name or author, for other graphics"""
-    import zipfile
-    src = os.path.join(folder(code), "map.tbmap")
-    if not os.path.exists(src):
-        raise Problem(f"the map {code} has no finished drawing")
-    with zipfile.ZipFile(src) as z, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as o:
-        man = json.loads(z.read("manifest.json"))
-        man.update({k: v for k, v in (("id", ident), ("name", name), ("author", author), ("graphics", graphics)) if v})
-        o.writestr("manifest.json", json.dumps(man, indent=2, ensure_ascii=False))
-        for n in z.namelist():
-            if n != "manifest.json":
-                o.writestr(n, z.read(n))
-    return man
-
-
-def level_mark(files):
-    """what tells whether a map was changed after it was given: its ground and places. files: {name: bytes}"""
-    h = hashlib.sha256()
-    for end in (".PLD", ".PND"):
-        for n in sorted(files):
-            if n.upper().endswith(end):
-                h.update(files[n])
-    return h.hexdigest()[:16]
-
-
-def package_mark(path):
-    import tb_tbmap
-    with tb_tbmap.open_package(path) as z:
-        return level_mark({n: z.read(n) for n in z.namelist()})
-
-
-def given(ident, code, mark):
-    """remembers which drawing a custom map was given"""
-    _json(MADE, {**_json(MADE), ident: {"code": code, "mark": mark}})
-
-
 def new_map(code):
     """the map as a new one in the game's maps folder"""
     import tb_tbmap
@@ -583,17 +468,11 @@ class Desk:
     def put_in_editor(self, code):
         raise Problem("the level editor is not open")
 
-    @staticmethod
-    def made_here(now):
+    def made_here(self, now):
         """(code, a note) of the open map's plan, ("", "") when it was not made here"""
-        was = _json(MADE).get(now.get("id", ""), {})
-        code = was.get("code", "")
-        if not code or not os.path.exists(os.path.join(SHELF, code, "info.json")):
-            return "", ""
-        if now.get("mark") == was.get("mark"):
-            return code, ""
+        code, changed = tb_shelf.made_here(now)
         return code, (" The player has changed the map by hand since: those changes are not in this plan and are lost when "
-                      "a new drawing takes its place. Say so to the player before.")
+                      "a new drawing takes its place. Say so to the player before.") if changed else ""
 
     def open_words(self):
         now = self.open_map()
@@ -621,19 +500,3 @@ class Desk:
                 raise
             return [text(f"{name}: {x}")], True
 
-
-def at_random(world="", goal="deathmatch", teams=4):
-    """a map without any AI: the generator's own layouts, for who has no AI at hand, with the special things ticked; its code"""
-    _, _, make, _, _ = _levelgen()
-    from levelgen.design import MOST_TEAMS
-    if goal not in MOST_TEAMS or teams not in (2, 4, 6) or teams > MOST_TEAMS[goal]:
-        raise Problem("A random map is for 2, 4 or 6 teams, in Capture and Bomb Ball for 2 or 4.")
-    seed = secrets.randbelow(1 << 20)
-    with LOCK:
-        special = [k for k, on in wanted().items() if on]
-        kit = make.kit_for(BIND, world, seed=seed, goal=goal, jumps="jumps" in special)
-        b, _, measures = make.make(kit, seed, teams, 10, goal=goal, special=special)
-    plan = {k: v for k, v in b.plan.items() if k != "idea"}
-    plan["name"] = f"{kit.world.name.title()} {seed % 1000}"
-    plan.setdefault("world", kit.world.name)
-    return keep(b.canvas, kit, plan, b.notes, [], measures["play"])

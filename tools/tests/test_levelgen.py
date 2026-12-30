@@ -17,7 +17,7 @@ except ImportError:
     raise unittest.SkipTest("numpy is not installed")
 import tb_mission  # noqa: E402
 import tb_paths  # noqa: E402
-from levelgen import canvas, check, design, kit, make, objectives, plans, save, shapes  # noqa: E402
+from levelgen import canvas, check, degrees, design, kit, make, objectives, plans, save, shapes  # noqa: E402
 
 BIND = os.path.join(tb_paths.DATA, "dat_estratto", "bind")
 PLAN = {"world": "snow", "teams": 4, "symmetry": 2, "bases": [[12, 12], [52, 12]], "crates": [[32, 32]]}
@@ -82,16 +82,18 @@ class PlansTest(unittest.TestCase):
             world, entry = kit.WORLDS[0], 512
         for goal in objectives.GOALS:
             for seed in range(40):
-                teams = 2 + 2 * (seed % (design.MOST_TEAMS[goal] // 2))
-                p = design.plan(Any, seed, teams, goal=goal)
+                side = (64, 96, 120)[seed % 3]
+                teams = 2 + 2 * (seed % (design.most_teams(goal, side) // 2))
+                p = design.plan(Any, seed, teams, goal=goal, crazy=degrees.DEGREES[seed % 5], side=side)
                 self.assertEqual(plans.check(json.loads(json.dumps(p)))["teams"], teams)
 
-    def test_bases_of_six_teams_are_apart(self):
+    def test_many_bases_are_apart(self):
         for seed in range(60):
-            half = design.bases(np.random.default_rng(seed), "corners", 6)
-            every = half + [[64 - x, 64 - z] for x, z in half]
-            self.assertEqual(len(every), 6)
-            self.assertGreaterEqual(min(np.hypot(a - x, b - z) for i, (a, b) in enumerate(every) for x, z in every[:i]), 16)
+            for teams, side in ((6, 64), (8, 64), (12, 96), (12, 120)):
+                half = design.ring_of_bases(np.random.default_rng(seed), teams, 2, side)
+                every = half + [[side - x, side - z] for x, z in half]
+                self.assertEqual(len(every), teams)
+                self.assertGreaterEqual(min(np.hypot(a - x, b - z) for i, (a, b) in enumerate(every) for x, z in every[:i]), 13)
 
 
 class ScriptsTest(unittest.TestCase):
@@ -108,6 +110,15 @@ class ScriptsTest(unittest.TestCase):
         self.assertIsNone(next(r for r in many if r["t"] == 3)["teams"])                # any team: a sensor lists four at most
         self.checked(objectives.capture([(9, 55, 2), (55, 9, 2), (9, 9, 2)], 59))
         self.checked(objectives.bombball([(32, 48), (32, 16)]))
+        self.checked(objectives.deathmatch())
+        recs, start = objectives.black_crates(objectives.domination([(32, 32), (20, 11)], 4, 3), (32.5, 30.5), 60)
+        self.checked(recs)
+        of = {t: [r for r in recs if r["t"] == t] for t in (1, 4)}
+        drops = [(i, r) for i, r in enumerate(of[1]) if r["crates"]]
+        self.assertEqual([r["rearm"] for _, r in drops], [[drops[1][0]], [drops[0][0]]])      # each makes the other ready
+        self.assertEqual([of[4][r["conds"][0]]["value"] for _, r in drops], [60000, 120000])
+        self.assertEqual((of[4][start[0]]["op"], drops[1][1]["conds"][1]), (15, start[0]))      # the clock starts, and starts again
+        self.assertEqual([r["ownerPoints"] for r in of[1]].count(3), 1)                         # the flag in the middle
 
     def test_zones(self):
         self.assertEqual(objectives.zone_at(32, 48, 2), [62, 29, 4, 4])        # Bomb Ball's first goal is its pad

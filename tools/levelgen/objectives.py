@@ -12,6 +12,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tb_mission  # noqa: E402
+from .exact import cos, sin  # noqa: E402
 from . import size as SZ
 
 
@@ -43,9 +44,9 @@ def _script(kit, goal):
 
 # ------------------------------------------------------- places on the map ---
 def zone_middle(zone):
-    """a zone of a script as tiles: its middle and its width"""
+    """a zone of a script of the game's own, whose levels are all of 64 tiles, as tiles: its middle and its width"""
     x, z, w, h = zone
-    return (x + w / 2) / 2, (2 * SZ.N - 1 - z - h / 2) / 2, w / 2
+    return (x + w / 2) / 2, (2 * SZ.SIZES[0] - 1 - z - h / 2) / 2, w / 2
 
 
 def zone_at(x, z, tiles):
@@ -88,7 +89,7 @@ def place_pens(b):
     c.pens = [None] * len(c.pads)
     for i in range(0, len(c.pads), b.folds):
         x, z = c.pads[i]
-        spots = [(abs(d - 7.5) * .5 + b.rng.uniform(0, 1.5), x + d * math.cos(a), z + d * math.sin(a))
+        spots = [(abs(d - 7.5) * .5 + b.rng.uniform(0, 1.5), x + d * cos(a), z + d * sin(a))
                  for d in np.arange(6, 16, .5) for a in np.arange(0, 2 * math.pi, .2)]
         for _, px, pz in sorted(spots):
             piece, wide = found[b.rng.integers(len(found))]
@@ -139,7 +140,7 @@ def route(b, points=12):
     from .build import Failed
     wall = b.canvas.blocked() | ~b.reach
     for far in (9, 11, 7, 13, 15, 17, 5):
-        ring = [(SZ.M + far * math.cos(2 * math.pi * k / points), SZ.M + far * math.sin(2 * math.pi * k / points)) for k in range(points)]
+        ring = [(SZ.M + far * cos(2 * math.pi * k / points), SZ.M + far * sin(2 * math.pi * k / points)) for k in range(points)]
         steps = [(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t) for p, q in zip(ring, ring[1:] + ring[:1]) for t in np.arange(0, 1, .1)]
         if not any(wall[int(z), int(x)] for x, z in steps):
             return ring
@@ -150,7 +151,7 @@ def route_bytes(ring):
     """PLD s16 with one route (docs/FORMATS.md, "Waypoint record")"""
     p = np.round((np.array(ring) - SZ.M) * 512)
     ahead = np.roll(p, -1, 0) - p
-    far = np.hypot(*ahead.T)
+    far = np.sqrt((ahead * ahead).sum(1))         # whole numbers and a root: the same everywhere, which np.hypot is not
     side = np.stack([ahead[:, 1], -ahead[:, 0]], 1) / far[:, None]
     if (side * p).sum() < 0:
         side = -side
@@ -182,8 +183,8 @@ def _cond(sensor, op, value):
     return {"t": 4, "a": sensor, "op": op, "value": value, "b": -1}
 
 
-def domination(points, teams):
-    """a point taken shows its team's colour and gives it 1 every 5 seconds"""
+def domination(points, teams, worth=1):
+    """a point taken shows its team's colour and gives it 1 every 5 seconds; worth: how many the one in the middle gives"""
     n = len(points)
     at = [[int(2 * x), int(2 * SZ.N - 2 * z)] for x, z in points]
     playing = [[t, 0] for t in range(teams)] if teams <= 4 else None      # a sensor lists 4 at most; None: any team
@@ -191,7 +192,7 @@ def domination(points, teams):
         + [_sensor(i, 4, 1, playing, zone_at(*p, 2)) for i, p in enumerate(points)] \
         + [_sensor(n + i, 5, 0) for i in range(n)] \
         + [_rule(6, 0, [2 * i, 2 * i + 1], [i], [at[i]]) for i in range(n)] \
-        + [_rule(-1, 1, [2 * n + 2 * i, 2 * n + 2 * i + 1], [n + i]) for i in range(n)] \
+        + [_rule(-1, worth if points[i] == (SZ.M, SZ.M) else 1, [2 * n + 2 * i, 2 * n + 2 * i + 1], [n + i]) for i in range(n)] \
         + [c for i in range(n) for c in (_cond(i, 13, 1), _cond(n + i, 15, -1))] \
         + [c for i in range(n) for c in (_cond(n + i, 0, CLOCK), _cond(n + i, 15, -1))]
 
@@ -212,21 +213,43 @@ def bombball(pads):
     return [_sensor(i, 6, 0, [[i, 0]], zone_at(x, z, 2), i) for i, (x, z) in enumerate(pads)]
 
 
-def script(kit, canvas, goal):
-    """rules/<goal>.bin of the package"""
+def deathmatch():
+    """the battle ends when one team has anybody left: the game counts all the teams there are"""
+    return [_sensor(0, 0, 0, [[t, 0] for t in (0, 3, 2, 1)]), _cond(0, 0, 1)]
+
+
+def black_crates(recs, at, every):
+    """(records, the start's actions): recs, and a black crate that falls at a place every so many seconds: one of the map's two
+    toys and then the other, a rule each that makes the other ready again. The second starts the clock again"""
+    n = {t: sum(r["t"] == t for r in recs) for t in (1, 3, 4)}            # records name one another by their place among their type
+    clock, one, two, again = n[3], n[4], n[4] + 1, n[4] + 2
+    x, z = int(2 * at[0]), int(2 * SZ.N - 1 - 2 * at[1])
+    return recs + [_sensor(clock, 5, 0), dict(_rule(-1, 0, [one], [n[1] + 1]), crates=[[x, z, 0, 0]]), dict(_rule(-1, 0, [two, again], [n[1]]), crates=[[x, z, 0, 1]]),
+                   _cond(clock, 2, every * 1000), _cond(clock, 2, 2 * every * 1000), _cond(clock, 15, -1)], [again]
+
+
+def script(kit, canvas, goal, black=0, worth=1):
+    """rules/<goal>.bin of the package. black: seconds between two black crates, 0 none; worth: of Domination's middle flag"""
     ms = _script(kit, goal)
     m = tb_mission.to_model(ms)
     old = m["records"]
     if goal == "domination":
-        recs = domination(canvas.points, len(canvas.pads))
+        recs = domination(canvas.points, len(canvas.pads), worth)
     elif goal == "capture":
         n = len(canvas.pads)                     # the animals' health, and whose they are (an animal's team: owner + 4)
         own = [dict(r, enemies=[e for e in r["enemies"] if e < n]) for r in old if r["t"] == 8 and r["team"] < 4 + n]
         recs = [r for r in old if r["t"] == 2] + own + capture(canvas.pens, struct.unpack_from("<H", kit.level.sec[6], 4)[0])
-    else:
+    elif goal == "bombball":
         recs = bombball(canvas.pads)
-    last = next(r for r in old if r["t"] == 14)
-    n = len(canvas.pads)
-    m["records"] = recs + [dict(last, teams=list(range(n)) if n <= 4 else None, conds=[])]      # None: every team
+    else:
+        recs = deathmatch()
     m["start"] = []
+    if black:
+        recs, m["start"] = black_crates(recs, canvas.centre, black)
+    if goal == "deathmatch":
+        last = dict(next(r for r in old if r["t"] == 5), conds=[0])
+    else:
+        n = len(canvas.pads)
+        last = dict(next(r for r in old if r["t"] == 14), teams=list(range(n)) if n <= 4 else None, conds=[])      # None: every team
+    m["records"] = recs + [last]
     return tb_mission.serialize(tb_mission.from_model(m, ms))
