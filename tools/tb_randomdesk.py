@@ -1,4 +1,4 @@
-"""The page's Random map section inside the open editor (editor_server.py): runs tb_randommap.py, a program of its own that the player
+"""The Random way of the page's Generate section inside the open editor (editor_server.py): runs tb_randommap.py, a program of its own that the player
 can stop, and says how far it is. The map waits on the shelf until the page asks for it in place of the one that is open."""
 import os
 import secrets

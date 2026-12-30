@@ -1,6 +1,6 @@
 # Create with AI
 
-The editor's **Random map** section makes maps without any AI: see [LEVELGEN.md](LEVELGEN.md#random-maps-in-the-editor).
+On the page it is **With AI** in the **Generate** section. **Random**, beside it, makes maps without any AI: see [LEVELGEN.md](LEVELGEN.md#random-maps-in-the-editor).
 
 An AI invents a map: the idea, the shape of the ground, where teams fight and over what. It writes a plan
 ([LEVELGEN.md](LEVELGEN.md)), `tools/levelgen/` draws it with the game's own pictures and says what is wrong, and the AI

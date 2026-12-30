@@ -1,7 +1,7 @@
 # Level generator
 
 Makes new levels in the style of the game's own, or as far from it as asked, as `.tbmap` files for the editor and the PC port:
-behind the editor's **Random map** section ([below](#random-maps-in-the-editor)), `tools/tb_levelgen.py` and
+behind **Random** in the editor's **Generate** section ([below](#random-maps-in-the-editor)), `tools/tb_levelgen.py` and
 [Create with AI](AI.md). It needs the game's files (`tools/setup.py`, or the launcher's) and numpy; nothing of the game is kept in
 this repository.
 
@@ -20,7 +20,8 @@ the game writes without one give different levels.
 
 ## Random maps in the editor
 
-**No AI is in it, and nothing leaves the computer.** `web/js/random.js` is the page's section, `tools/tb_randomdesk.py` answers it and
+**No AI is in it, and nothing leaves the computer.** `web/js/generate.js` is the page's section, with the two ways to have a map made
+side by side, Random and With AI, each saying what it takes; `web/js/random.js` is this one's part of it, `tools/tb_randomdesk.py` answers it and
 runs `tools/tb_randommap.py`, a program of its own that can be stopped.
 
 - **How crazy** has five degrees (`levelgen/degrees.py`). They change the ground (layouts laid over one another, more small hills and
